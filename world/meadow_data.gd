@@ -1,15 +1,13 @@
 class_name BioForgeMeadowData
 extends RefCounted
-## Meadow tables for conversion slice 2.
+## Meadow home tables (slice 2; visual overrides since slice 4).
 ##
 ## Provenance: the web reference deals zone (0, 0) as meadow always
 ## (src/game/world/zones.ts), with the shipped census in
 ## src/game/world/worldGen.ts: flora 2/2/2/1/1 and fauna 2/2/1.
-## Neighboring zones in this slice are plainly marked meadow
-## placeholders until slice 4; their cast uses meadow-affinity
-## census species plus selected meadow bonus species and the web
-## counts/speeds from src/game/creatures/species.ts. Primitive
-## body dimensions and colors are DRAFT placeholders for slice 5.
+## Slice 4 deals every family from world/species_data.gd; these
+## tables survive as the hand-authored visual dress for the home
+## cast. Primitive dimensions/colors are DRAFT for slice 5.
 ##
 ## Dictionary shapes:
 ## fauna: {id:String, name:String, count:int, speed:float,

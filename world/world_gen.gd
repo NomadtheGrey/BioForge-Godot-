@@ -1,24 +1,34 @@
 class_name BioForgeWorldGen
 extends RefCounted
-## Deterministic zone dealing for conversion slice 2.
+## Deterministic zone dealing for conversion slice 4: all eleven
+## biome families, their variants, and hybrid margins.
 ##
-## Web grounding: zones are 100 m tiles centered on spawn, so
-## (-50..+50, -50..+50) is zone (0, 0), and home is always meadow
-## (src/game/world/zones.ts). Census counts, spawn-clear radii,
-## spacing, and the lantern-fern ring come from
-## src/game/world/worldGen.ts. This module owns facts only; the
-## view builds meshes from the dictionaries returned here.
+## Web grounding (src/game/world/zones.ts, biomes.ts, worldGen.ts):
+## zones are 100 m tiles centered on spawn; home is always plain
+## meadow; family rolls by Manhattan hop bands; a variant sub-roll
+## inside the family; a hybrid margin where a neighbor's family
+## pairs and the strength roll passes (home country, 0-1 hops,
+## never margins); census affinity-gated outside spawn with hybrid
+## admixture through either family; bonus flora/fauna dealt from
+## the species tables behind affinity/variant/hybrid/weather
+## gates, never in the spawn zone. The dice are the web dice
+## ported exactly (FNV-1a hashStringToSeed + mulberry32
+## createSeededRandom, src/game/engine/motion.ts), with the web
+## stream names, so the same seed string deals the same family,
+## variant, hybrid, and name here as in the web build.
 ##
-## Zone dictionary shape:
-## {coords:Vector2i, family:String, placeholder:bool, name:String,
-##  ground_color:Color, flora:Array[Dictionary],
-##  fauna:Array[Dictionary], grass:Array[Dictionary],
-##  flowers:Array[Dictionary]}
-## Entity dictionary shape:
-## {id:String, species:String, name:String, local_position:Vector2,
-##  rotation:float, scale:float, speed:float, def:Dictionary}
-## Decor dictionary shape:
-## {local_position:Vector2, rotation:float, scale:float, color:Color}
+## Honest limits: placement scatter is best-effort spacing, not
+## the web cluster-field groves; pond/river-gated species deal
+## nowhere yet (no landforms in this project — the web legacy
+## behavior); cave/ruin/structure scenery is later slices.
+## This module owns facts only; the view builds meshes.
+##
+## Zone dictionary shape: {coords, family, family_name, variant,
+##   hybrid, name, kind_label, hops, weather, ground_color,
+##   flora_density, fauna_density, flora, fauna, grass, flowers}
+## Entity dictionary shape: {id, species, name, local_position,
+##   rotation, scale, speed, def} where def carries the visual
+##   placeholder fields the view reads (form/colors/dimensions).
 
 const ZONE_SIZE := 100.0
 const ZONE_HALF_EXTENT := 50.0
@@ -29,9 +39,46 @@ const SPAWN_CLEAR_FLORA := 2.5
 const SPAWN_CLEAR_FAUNA := 3.0
 const FERN_RING_MIN_RADIUS := 6.0
 const FERN_RING_MAX_RADIUS := 16.0
-const PLACEMENT_LIMIT := 46.0 # DRAFT margin inside the 100 m zone
-const GRASS_TUFTS_PER_ZONE := 150 # DRAFT dressing density
-const FLOWERS_PER_ZONE := 36 # DRAFT dressing density
+const CENSUS_LIMIT := 46.0 # DRAFT margin inside the 100 m zone
+const BONUS_LIMIT := 44.0 # web bonus scatter bound (worldGen.ts)
+const GRASS_TUFTS_BASE := 150 # DRAFT dressing density at meadow density
+const FLOWERS_BASE := 36 # DRAFT dressing density at meadow density
+
+
+## The web PRNG (mulberry32), ported bit-exact: 32-bit state,
+## imul low words via masking. Same seed, same stream, forever.
+class WebRng:
+	extends RefCounted
+	var _state: int
+
+	func _init(seed_value: int) -> void:
+		_state = seed_value & 0xffffffff
+
+	func next_float() -> float:
+		_state = (_state + 0x6d2b79f5) & 0xffffffff
+		var t := _state
+		t = _imul(t ^ (t >> 15), t | 1)
+		t = (t ^ ((t + _imul(t ^ (t >> 7), t | 61)) & 0xffffffff)) & 0xffffffff
+		return float((t ^ (t >> 14)) & 0xffffffff) / 4294967296.0
+
+	func range_float(low: float, high: float) -> float:
+		return low + next_float() * (high - low)
+
+	func pick_index(count: int) -> int:
+		return mini(count - 1, int(next_float() * float(count)))
+
+	func _imul(a: int, b: int) -> int:
+		return (a * b) & 0xffffffff
+
+
+static func hash_text(text: String) -> int:
+	# FNV-1a, the web hashStringToSeed. ASCII seed strings hash
+	# identically byte-wise and char-code-wise.
+	var hash_value := 0x811c9dc5
+	for i in range(text.length()):
+		hash_value = (hash_value ^ text.unicode_at(i)) & 0xffffffff
+		hash_value = (hash_value * 0x01000193) & 0xffffffff
+	return hash_value
 
 
 static func zone_coords_at(world_position: Vector3) -> Vector2i:
@@ -51,123 +98,800 @@ static func display_coords(coords: Vector2i) -> Vector2i:
 	return Vector2i(coords.x, -coords.y)
 
 
-static func zone_name(world_seed: String, coords: Vector2i) -> String:
-	var rng := _rng_for(world_seed, coords, "zone-name")
-	var first: String = BioForgeMeadowData.NAME_FIRST[rng.randi_range(0, BioForgeMeadowData.NAME_FIRST.size() - 1)]
-	var second: String = BioForgeMeadowData.NAME_SECOND[rng.randi_range(0, BioForgeMeadowData.NAME_SECOND.size() - 1)]
-	return first + " " + second
+static func zone_hops(coords: Vector2i) -> int:
+	return absi(coords.x) + absi(coords.y)
 
 
-static func generate_zone(world_seed: String, coords: Vector2i) -> Dictionary:
-	var is_home := coords == Vector2i.ZERO
-	var flora_defs: Array[Dictionary] = BioForgeMeadowData.MEADOW_FLORA
-	var fauna_defs: Array[Dictionary] = BioForgeMeadowData.MEADOW_FAUNA
-	if is_home:
-		flora_defs = BioForgeMeadowData.HOME_FLORA
-		fauna_defs = BioForgeMeadowData.HOME_FAUNA
+## A zone's pure family roll (zones.ts zoneBiomeAt).
+static func family_at(world_seed: String, coords: Vector2i) -> String:
+	var hops := zone_hops(coords)
+	if hops == 0:
+		return "meadow"
+	var band: Dictionary = BioForgeBiomeData.BANDS[BioForgeBiomeData.BANDS.size() - 1]
+	for candidate: Dictionary in BioForgeBiomeData.BANDS:
+		if hops <= int(candidate["max_hops"]):
+			band = candidate
+			break
+	var rng := _stream(world_seed, "zone-biome", coords, true)
+	var table: Array = band["table"]
+	var total := 0.0
+	for entry: Array in table:
+		total += float(entry[1])
+	var roll := rng.next_float() * total
+	for entry: Array in table:
+		roll -= float(entry[1])
+		if roll <= 0.0:
+			return String(entry[0])
+	return String(table[table.size() - 1][0])
 
-	var flora_rng := _rng_for(world_seed, coords, "flora")
-	var fauna_rng := _rng_for(world_seed, coords, "fauna")
-	var decor_rng := _rng_for(world_seed, coords, "decor")
-	var flora_positions: Array[Vector2] = []
-	var fauna_positions: Array[Vector2] = []
-	var flora: Array[Dictionary] = []
-	var fauna: Array[Dictionary] = []
 
-	for def: Dictionary in flora_defs:
-		var count: int = def["count"]
-		for index in range(count):
-			var position := _place(flora_rng, flora_positions, FLORA_MIN_SPACING, SPAWN_CLEAR_FLORA)
-			if String(def["id"]) == "lantern_fern":
-				position = _place_fern(flora_rng, flora_positions)
-			flora_positions.append(position)
-			flora.append(_entity(def, index, position, flora_rng))
+## A zone's variant sub-roll (zones.ts zoneVariantAt). Plain
+## family wins against weight 1; rarity weights the rest.
+static func variant_at(world_seed: String, coords: Vector2i) -> Dictionary:
+	var hops := zone_hops(coords)
+	if hops == 0:
+		return {}
+	var options: Array[Dictionary] = []
+	for def: Dictionary in BioForgeBiomeData.variants_for_family(family_at(world_seed, coords)):
+		if hops >= int(def["min_hops"]):
+			options.append(def)
+	if options.is_empty():
+		return {}
+	var rng := _stream(world_seed, "zone-variant", coords, true)
+	var total := 1.0
+	for def: Dictionary in options:
+		total += float(BioForgeBiomeData.RARITY_ROLL_WEIGHT[String(def["rarity"])])
+	var roll := rng.next_float() * total
+	if roll < 1.0:
+		return {}
+	roll -= 1.0
+	for def: Dictionary in options:
+		roll -= float(BioForgeBiomeData.RARITY_ROLL_WEIGHT[String(def["rarity"])])
+		if roll <= 0.0:
+			return def
+	return options[options.size() - 1]
 
-	for def: Dictionary in fauna_defs:
-		var count: int = def["count"]
-		for index in range(count):
-			var position := _place(fauna_rng, fauna_positions, FAUNA_MIN_SPACING, SPAWN_CLEAR_FAUNA)
-			fauna_positions.append(position)
-			fauna.append(_entity(def, index, position, fauna_rng))
 
-	var tint_rng := _rng_for(world_seed, coords, "ground-tint")
-	var ground_color := BioForgeMeadowData.GROUND_TINT.lerp(
-		Color(0.34, 0.52, 0.24),
-		tint_rng.randf_range(0.35, 0.75)
+## The pair table's answer (biomes.ts hybridForPair): named,
+## default blend, or {} for same-family / impossible pairs.
+static func hybrid_for_pair(a: String, b: String) -> Dictionary:
+	if a == b:
+		return {}
+	var key := a + "|" + b
+	if b < a:
+		key = b + "|" + a
+	if BioForgeBiomeData.NO_HYBRID_PAIRS.has(key):
+		return {}
+	for def: Dictionary in BioForgeBiomeData.NAMED_HYBRIDS:
+		if String(def["id"]) == key:
+			return def
+	var second := b
+	if b < a:
+		second = a
+	return {
+		"id": key,
+		"name": "The " + second.capitalize() + " Marches",
+		"tint_hex": "", "tint_strength": 0.0,
+		"flora_mult": 1.0, "fauna_mult": 1.0,
+		"strength": BioForgeBiomeData.DEFAULT_HYBRID_STRENGTH,
+	}
+
+
+## A zone's hybrid margin (zones.ts zoneHybridAt): neighbors'
+## pure family rolls, one strength roll, strongest pair wins.
+static func hybrid_at(world_seed: String, coords: Vector2i) -> Dictionary:
+	if zone_hops(coords) < 2:
+		return {}
+	var family := family_at(world_seed, coords)
+	var roll := _stream(world_seed, "zone-hybrid", coords, true).next_float()
+	var best: Dictionary = {}
+	for offset: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var neighbor_family := family_at(world_seed, coords + offset)
+		if neighbor_family == family:
+			continue
+		var def := hybrid_for_pair(family, neighbor_family)
+		if def.is_empty():
+			continue
+		if roll >= float(def["strength"]):
+			continue
+		if best.is_empty() or float(def["strength"]) > float(best["def"]["strength"]):
+			best = {"def": def, "primary": family, "secondary": neighbor_family}
+	return best
+
+
+## A zone's weather (zones.ts zoneWeatherAt), variant overrides
+## first, then hybrid margins, then family defaults. Ported
+## faithfully, including the web 'stillwhite' case name that
+## never matches the frost_stillwhite variant id — frost family
+## snow covers that zone either way.
+static func weather_at(world_seed: String, coords: Vector2i) -> String:
+	var hybrid := hybrid_at(world_seed, coords)
+	var variant: Dictionary = {}
+	if hybrid.is_empty():
+		variant = variant_at(world_seed, coords)
+	if not variant.is_empty():
+		match String(variant["id"]):
+			"skyfall_basin":
+				return "uprain"
+			"mirror_marsh":
+				return "none"
+			"ashen_drift":
+				return "ash"
+			"stillwhite":
+				return "snow"
+			"magnetic_dunes":
+				return "ash"
+			"charged_flats":
+				return "rain"
+	if not hybrid.is_empty():
+		match String(hybrid["def"]["id"]):
+			"ember|storm":
+				return "rain"
+			"frost|rootwood":
+				return "snow"
+			"frost|wetland":
+				return "snow"
+	match family_at(world_seed, coords):
+		"storm":
+			return "rain"
+		"frost":
+			return "snow"
+		"ember":
+			return "ash"
+		"wetland":
+			return "rain"
+	return "none"
+
+
+## Everything identity-shaped about a zone, without dealing life.
+static func zone_info(world_seed: String, coords: Vector2i) -> Dictionary:
+	var family := family_at(world_seed, coords)
+	var family_def := BioForgeBiomeData.family(family)
+	var hybrid := hybrid_at(world_seed, coords)
+	var variant: Dictionary = {}
+	if hybrid.is_empty():
+		variant = variant_at(world_seed, coords)
+
+	var name_first: Array = family_def["name_first"]
+	var name_second: Array = family_def["name_second"]
+	if not variant.is_empty():
+		name_first = variant["name_first"]
+		name_second = variant["name_second"]
+	if not hybrid.is_empty():
+		var secondary_def := BioForgeBiomeData.family(String(hybrid["secondary"]))
+		name_first = []
+		name_second = []
+		name_first.append_array(family_def["name_first"])
+		name_first.append_array(secondary_def["name_first"])
+		name_second.append_array(family_def["name_second"])
+		name_second.append_array(secondary_def["name_second"])
+	var name_rng := _stream(world_seed, "zone-name", coords, true)
+	var zone_name := String(name_first[name_rng.pick_index(name_first.size())]) \
+		+ " " + String(name_second[name_rng.pick_index(name_second.size())])
+
+	var kind_label := String(family_def["name"])
+	if not variant.is_empty():
+		kind_label = String(variant["name"])
+	if not hybrid.is_empty():
+		kind_label = String(hybrid["def"]["name"])
+
+	# Face tint: variant replaces family; hybrid blends or carries
+	# its explicit tint (biomes.ts hybridTint). Ground dress is
+	# DRAFT: family ground leaning toward the face tint.
+	var tint: Color = family_def["tint"]
+	var tint_strength: float = family_def["tint_strength"]
+	var ground: Color = family_def["ground"]
+	var flora_density: float = family_def["flora_density"]
+	var fauna_density: float = family_def["fauna_density"]
+	if not variant.is_empty():
+		tint = variant["tint"]
+		tint_strength = float(variant["tint_strength"])
+		flora_density *= float(variant["flora_mult"])
+		fauna_density *= float(variant["fauna_mult"])
+	if not hybrid.is_empty():
+		var secondary_def := BioForgeBiomeData.family(String(hybrid["secondary"]))
+		var hybrid_def: Dictionary = hybrid["def"]
+		if String(hybrid_def["tint_hex"]).is_empty():
+			tint = (tint + Color(secondary_def["tint"])) * 0.5
+			tint_strength = (tint_strength + float(secondary_def["tint_strength"])) * 0.5
+			ground = (ground + Color(secondary_def["ground"])) * 0.5
+		if not String(hybrid_def["tint_hex"]).is_empty():
+			tint = Color.html(String(hybrid_def["tint_hex"]))
+			tint_strength = float(hybrid_def["tint_strength"])
+		flora_density = (flora_density + float(secondary_def["flora_density"])) * 0.5 \
+			* float(hybrid_def["flora_mult"])
+		fauna_density = (fauna_density + float(secondary_def["fauna_density"])) * 0.5 \
+			* float(hybrid_def["fauna_mult"])
+
+	var tint_rng := _stream(world_seed, "ground-tint", coords, false)
+	var ground_color := ground.lerp(tint, tint_strength * 0.55)
+	ground_color = ground_color.lerp(
+		ground_color.lightened(0.12), tint_rng.range_float(0.0, 0.35)
 	)
-	# Neighbor variation is intentionally modest: these are meadow
-	# placeholders, not the other ten families wearing paint.
-	if not is_home:
-		ground_color = ground_color.lerp(Color(0.42, 0.56, 0.28), 0.18)
 
 	return {
 		"coords": coords,
-		"family": BioForgeMeadowData.FAMILY_ID,
-		"placeholder": not is_home,
-		"name": zone_name(world_seed, coords),
+		"family": family,
+		"family_name": String(family_def["name"]),
+		"variant": variant,
+		"hybrid": hybrid,
+		"name": zone_name,
+		"kind_label": kind_label,
+		"hops": zone_hops(coords),
+		"weather": weather_at(world_seed, coords),
 		"ground_color": ground_color,
-		"flora": flora,
-		"fauna": fauna,
-		"grass": _decor(decor_rng, GRASS_TUFTS_PER_ZONE, true),
-		"flowers": _decor(decor_rng, FLOWERS_PER_ZONE, false),
+		"flora_density": flora_density,
+		"fauna_density": fauna_density,
+		"placeholder": false,
 	}
 
 
-static func _entity(def: Dictionary, index: int, position: Vector2, rng: RandomNumberGenerator) -> Dictionary:
-	var speed: float = def.get("speed", 0.0)
-	var jitter: float = def.get("speed_jitter", 0.0)
-	if speed > 0.0:
-		speed *= 1.0 + rng.randf_range(-jitter, jitter)
-	return {
-		"id": String(def["id"]) + "_" + str(index + 1),
-		"species": String(def["id"]),
-		"name": String(def["name"]),
-		"local_position": position,
-		"rotation": rng.randf_range(0.0, TAU),
-		"scale": rng.randf_range(0.9, 1.1), # DRAFT visual variation
-		"speed": speed,
-		"def": def,
-	}
+static func generate_zone(world_seed: String, coords: Vector2i) -> Dictionary:
+	var info := zone_info(world_seed, coords)
+	var is_home := coords == Vector2i.ZERO
+	var flora: Array[Dictionary] = []
+	var fauna: Array[Dictionary] = []
+	var flora_positions: Array[Vector2] = []
+	var fauna_positions: Array[Vector2] = []
+	var counter := [0]
+
+	_deal_census(world_seed, coords, info, flora, fauna, flora_positions, fauna_positions, counter)
+	if not is_home:
+		_deal_radar(world_seed, coords, info, flora, fauna, flora_positions, fauna_positions, counter)
+		_deal_variant_stands(world_seed, coords, info, flora, fauna, flora_positions, fauna_positions, counter)
+		_deal_bonus_fauna(world_seed, coords, info, fauna, fauna_positions, counter)
+		_deal_bonus_flora(world_seed, coords, info, flora, flora_positions, counter)
+		_deal_family_stands(world_seed, coords, info, flora, flora_positions, counter)
+
+	var decor_rng := _stream(world_seed, "decor", coords, false)
+	var family_def := BioForgeBiomeData.family(String(info["family"]))
+	var grass_count := int(round(GRASS_TUFTS_BASE * float(info["flora_density"]) / 1.2))
+	var flower_count := int(round(FLOWERS_BASE * float(info["flora_density"]) / 1.2))
+	info["flora"] = flora
+	info["fauna"] = fauna
+	info["grass"] = _decor(decor_rng, grass_count, family_def["decor_a"])
+	info["flowers"] = _decor(decor_rng, flower_count, family_def["decor_b"])
+	return info
 
 
-static func _decor(rng: RandomNumberGenerator, count: int, is_grass: bool) -> Array[Dictionary]:
-	var items: Array[Dictionary] = []
-	var flower_colors: Array[Color] = [
-		Color(0.98, 0.82, 0.35),
-		Color(0.96, 0.52, 0.72),
-		Color(0.72, 0.62, 1.0),
-		Color(0.96, 0.94, 0.86),
+static func _deal_census(
+	world_seed: String, coords: Vector2i, info: Dictionary,
+	flora: Array[Dictionary], fauna: Array[Dictionary],
+	flora_positions: Array[Vector2], fauna_positions: Array[Vector2],
+	counter: Array
+) -> void:
+	var is_home := coords == Vector2i.ZERO
+	var flora_rng := _stream(world_seed, "flora:census", coords, false)
+	var fauna_rng := _stream(world_seed, "fauna:census", coords, false)
+	# Lantern ferns first, on their ring (web guarantee by
+	# construction), in every zone as in the web dealing.
+	for index in range(2):
+		var fern_pos := _place_fern(flora_rng, flora_positions)
+		flora_positions.append(fern_pos)
+		flora.append(_flora_entity("lantern_fern", fern_pos, flora_rng, info, counter, 1.0))
+	for census: Dictionary in BioForgeSpeciesData.FLORA_CENSUS:
+		if String(census["id"]) == "lantern_fern":
+			continue
+		if not is_home and not _affinity_matches(census["biomes"], info):
+			continue
+		for index in range(int(census["count"])):
+			var pos := _place(flora_rng, flora_positions, FLORA_MIN_SPACING, SPAWN_CLEAR_FLORA, CENSUS_LIMIT)
+			flora_positions.append(pos)
+			flora.append(_flora_entity(String(census["id"]), pos, flora_rng, info, counter, 1.0))
+	for census: Dictionary in BioForgeSpeciesData.FAUNA_CENSUS:
+		if not is_home and not _affinity_matches(census["biomes"], info):
+			continue
+		for index in range(int(census["count"])):
+			var pos := _place(fauna_rng, fauna_positions, FAUNA_MIN_SPACING, SPAWN_CLEAR_FAUNA, CENSUS_LIMIT)
+			fauna_positions.append(pos)
+			fauna.append(_fauna_entity(
+				String(census["id"]), pos, fauna_rng, info, counter,
+				float(census["speed"]), float(census["jitter"])
+			))
+
+
+static func _deal_radar(
+	world_seed: String, coords: Vector2i, info: Dictionary,
+	flora: Array[Dictionary], fauna: Array[Dictionary],
+	flora_positions: Array[Vector2], fauna_positions: Array[Vector2],
+	counter: Array
+) -> void:
+	# Radar species (worldGen.ts): Echo Reed in wetland, Vesper
+	# Glider in meadow/fungal, never home.
+	if String(info["family"]) == "wetland":
+		_deal_stand(world_seed, coords, info, "flora:echoreed",
+			[{"id": "echo_reed", "count": 2, "spacing": 1.2, "min_radius": 8.0, "scale": 1.0}],
+			flora, flora_positions, counter)
+	if String(info["family"]) == "meadow" or String(info["family"]) == "fungal":
+		var rng := _stream(world_seed, "fauna:vesper", coords, false)
+		var pos := _place(rng, fauna_positions, 3.0, 10.0, BONUS_LIMIT)
+		fauna_positions.append(pos)
+		fauna.append(_fauna_entity("vesper_glider", pos, rng, info, counter, 2.6, 0.15))
+
+
+static func _deal_variant_stands(
+	world_seed: String, coords: Vector2i, info: Dictionary,
+	flora: Array[Dictionary], fauna: Array[Dictionary],
+	flora_positions: Array[Vector2], fauna_positions: Array[Vector2],
+	counter: Array
+) -> void:
+	var variant: Dictionary = info["variant"]
+	var hybrid: Dictionary = info["hybrid"]
+	if not hybrid.is_empty():
+		var signature := String(BioForgeSpeciesData.HYBRID_SIGNATURE[String(hybrid["secondary"])])
+		_deal_stand(world_seed, coords, info, "flora:hybridstand",
+			[{"id": signature, "count": 5, "spacing": 2.0, "min_radius": 0.0, "scale": 1.1}],
+			flora, flora_positions, counter)
+		return
+	match String(variant.get("id", "")):
+		"fungal_hollow":
+			_deal_stand(world_seed, coords, info, "flora:hollowshrooms", [
+				{"id": "antenna_shroom", "count": 5, "spacing": 2.4, "min_radius": 10.0, "scale": 2.2},
+				{"id": "visor_shroom", "count": 4, "spacing": 2.4, "min_radius": 10.0, "scale": 2.2},
+				{"id": "shelf_shroom", "count": 3, "spacing": 2.4, "min_radius": 10.0, "scale": 2.2},
+			], flora, flora_positions, counter)
+		"mycelium_web":
+			_deal_web_ring(world_seed, coords, info, flora, flora_positions, counter)
+		"glowfen":
+			_deal_stand(world_seed, coords, info, "flora:glowfen",
+				[{"id": "glow_fungus", "count": 6, "spacing": 1.7, "min_radius": 0.0, "scale": 1.5}],
+				flora, flora_positions, counter)
+		"mirror_marsh":
+			_deal_stand(world_seed, coords, info, "flora:mirrorlily",
+				[{"id": "mirror_lily", "count": 8, "spacing": 2.2, "min_radius": 8.0, "scale": 1.25}],
+				flora, flora_positions, counter)
+			var moth_rng := _stream(world_seed, "fauna:mirrormoth", coords, false)
+			for index in range(3):
+				var pos := _place(moth_rng, fauna_positions, 4.0, 10.0, BONUS_LIMIT)
+				fauna_positions.append(pos)
+				fauna.append(_fauna_entity("mirror_moth", pos, moth_rng, info, counter, 1.1, 0.1))
+		"ember_scar":
+			_deal_stand(world_seed, coords, info, "flora:cinderbloom",
+				[{"id": "cinder_bloom", "count": 6, "spacing": 2.0, "min_radius": 8.0, "scale": 1.35}],
+				flora, flora_positions, counter)
+		"obsidian_garden":
+			_deal_stand(world_seed, coords, info, "flora:obsidianbloom",
+				[{"id": "obsidian_bloom", "count": 6, "spacing": 2.0, "min_radius": 8.0, "scale": 1.25}],
+				flora, flora_positions, counter)
+		"saltglass_prism":
+			_deal_stand(world_seed, coords, info, "flora:prismreed",
+				[{"id": "prism_reed", "count": 7, "spacing": 2.0, "min_radius": 8.0, "scale": 1.3}],
+				flora, flora_positions, counter)
+		"frost_fangs":
+			_deal_stand(world_seed, coords, info, "flora:rimespire",
+				[{"id": "rime_spire", "count": 6, "spacing": 2.2, "min_radius": 8.0, "scale": 1.45}],
+				flora, flora_positions, counter)
+
+
+static func _deal_family_stands(
+	world_seed: String, coords: Vector2i, info: Dictionary,
+	flora: Array[Dictionary], flora_positions: Array[Vector2],
+	counter: Array
+) -> void:
+	var variant_id := String(info["variant"].get("id", ""))
+	match String(info["family"]):
+		"rootwood":
+			var target := 3
+			if variant_id == "rootwood_rootfall":
+				target = 8
+			if variant_id == "rootwood_canopy":
+				target = 5
+			if variant_id == "rootwood_underroot":
+				target = 4
+			_deal_stand(world_seed, coords, info, "flora:heartroot",
+				[{"id": "heartroot", "count": target, "spacing": 2.4, "min_radius": 8.0, "scale": 1.4}],
+				flora, flora_positions, counter)
+		"precursor":
+			_deal_spiral(world_seed, coords, info, flora, flora_positions, counter)
+		"living":
+			var dusk_count := 8
+			if variant_id == "welcoming_valley":
+				dusk_count = 11
+			if variant_id == "twominded_valley":
+				dusk_count = 9
+			if variant_id == "hungry_valley":
+				dusk_count = 7
+			_deal_stand(world_seed, coords, info, "flora:duskgrass",
+				[{"id": "dusk_grass", "count": dusk_count, "spacing": 1.3, "min_radius": 0.0, "scale": 1.2}],
+				flora, flora_positions, counter)
+			# One heartbloom at the valley's heart point, every
+			# Living zone (zones.ts livingHeartAt).
+			var heart_rng := _stream(world_seed, "zone-livingheart", coords, true)
+			var heart := Vector2(
+				heart_rng.range_float(-22.0, 22.0),
+				heart_rng.range_float(-22.0, 22.0)
+			)
+			flora_positions.append(heart)
+			flora.append(_flora_entity("heartbloom", heart, heart_rng, info, counter, 1.6))
+		"storm":
+			var reed_count := 4
+			if variant_id == "magnetic_dunes":
+				reed_count = 8
+			if variant_id == "charged_flats":
+				reed_count = 6
+			if variant_id == "skyfall_basin":
+				reed_count = 5
+			_deal_stand(world_seed, coords, info, "flora:stormcatcher",
+				[{"id": "stormcatcher", "count": reed_count, "spacing": 1.4, "min_radius": 0.0, "scale": 1.2}],
+				flora, flora_positions, counter)
+		"bone":
+			var grave_count := 4
+			if variant_id == "marrow_flats":
+				grave_count = 9
+			if variant_id == "leviathan_graveyard":
+				grave_count = 7
+			if variant_id == "bonefields":
+				grave_count = 5
+			_deal_stand(world_seed, coords, info, "flora:gravebloom",
+				[{"id": "gravebloom", "count": grave_count, "spacing": 1.4, "min_radius": 0.0, "scale": 1.15}],
+				flora, flora_positions, counter)
+
+
+static func _deal_bonus_fauna(
+	world_seed: String, coords: Vector2i, info: Dictionary,
+	fauna: Array[Dictionary], fauna_positions: Array[Vector2],
+	counter: Array
+) -> void:
+	var pressure := _wild_pressure_density(info)
+	for def: Dictionary in BioForgeSpeciesData.fauna_defs():
+		if int(def["count"]) <= 0:
+			continue
+		if bool(def["pond"]) or bool(def["river"]):
+			continue # no landforms yet: pond/river life deals nowhere
+		if not _bonus_gates_pass(def, info):
+			continue
+		var rng := _stream(world_seed, "fauna:bonus:" + String(def["id"]), coords, false)
+		var want := int(def["count"])
+		if bool(def["hunts"]):
+			# Distance-gradient density swell, stochastic rounding
+			# on the species' own stream (worldGen.ts slice 50).
+			want += int(floor(float(want) * (pressure - 1.0) + rng.next_float()))
+		for index in range(want):
+			var pos := _place(rng, fauna_positions, float(def["spacing"]), float(def["min_radius"]), BONUS_LIMIT)
+			fauna_positions.append(pos)
+			fauna.append(_fauna_entity(
+				String(def["id"]), pos, rng, info, counter,
+				float(def["speed"]), float(def["jitter"])
+			))
+
+
+static func _deal_bonus_flora(
+	world_seed: String, coords: Vector2i, info: Dictionary,
+	flora: Array[Dictionary], flora_positions: Array[Vector2],
+	counter: Array
+) -> void:
+	for def: Dictionary in BioForgeSpeciesData.flora_defs():
+		if int(def["count"]) <= 0:
+			continue
+		if bool(def["pond"]):
+			continue # no landforms yet: pond flora deals nowhere
+		if not _bonus_gates_pass(def, info):
+			continue
+		var rng := _stream(world_seed, "flora:bonus:" + String(def["id"]), coords, false)
+		for index in range(int(def["count"])):
+			var pos := _place(rng, flora_positions, float(def["spacing"]), float(def["min_radius"]), BONUS_LIMIT)
+			flora_positions.append(pos)
+			flora.append(_flora_entity(
+				String(def["id"]), pos, rng, info, counter, float(def["scale"])
+			))
+
+
+static func _bonus_gates_pass(def: Dictionary, info: Dictionary) -> bool:
+	if not _affinity_matches(def["biomes"], info):
+		return false
+	var variant_gate := String(def["variant"])
+	if not variant_gate.is_empty() and String(info["variant"].get("id", "")) != variant_gate:
+		return false
+	var hybrid_gate: Array = def["hybrid"]
+	if not hybrid_gate.is_empty():
+		var hybrid: Dictionary = info["hybrid"]
+		if hybrid.is_empty():
+			return false
+		var pair: Array[String] = [String(hybrid["primary"]), String(hybrid["secondary"])]
+		if not pair.has(String(hybrid_gate[0])) or not pair.has(String(hybrid_gate[1])):
+			return false
+	var weather_gate := String(def["weather"])
+	if not weather_gate.is_empty() and String(info["weather"]) != weather_gate:
+		return false
+	return true
+
+
+static func _affinity_matches(biomes: Array, info: Dictionary) -> bool:
+	if biomes.has("*"):
+		return true
+	if biomes.has(String(info["family"])):
+		return true
+	var hybrid: Dictionary = info["hybrid"]
+	if not hybrid.is_empty() and biomes.has(String(hybrid["secondary"])):
+		return true
+	return false
+
+
+## Distance-gradient density axis (worldGen.ts wildPressureFor).
+static func _wild_pressure_density(info: Dictionary) -> float:
+	var family_def := BioForgeBiomeData.family(String(info["family"]))
+	var tier := int(family_def["tier"])
+	var tier_base := 1.0
+	if tier >= 3:
+		tier_base = 1.5
+	if tier == 2:
+		tier_base = 1.25
+	var wild_steps := maxi(0, int(info["hops"]) - 5)
+	return minf(2.0, tier_base * (1.0 + 0.1 * float(wild_steps)))
+
+
+static func _deal_stand(
+	world_seed: String, coords: Vector2i, info: Dictionary,
+	stream_name: String, stands: Array,
+	flora: Array[Dictionary], flora_positions: Array[Vector2],
+	counter: Array
+) -> void:
+	var rng := _stream(world_seed, stream_name, coords, false)
+	for stand: Dictionary in stands:
+		for index in range(int(stand["count"])):
+			var pos := _place(
+				rng, flora_positions, float(stand["spacing"]),
+				float(stand["min_radius"]), BONUS_LIMIT
+			)
+			flora_positions.append(pos)
+			flora.append(_flora_entity(
+				String(stand["id"]), pos, rng, info, counter, float(stand["scale"])
+			))
+
+
+static func _deal_web_ring(
+	world_seed: String, coords: Vector2i, info: Dictionary,
+	flora: Array[Dictionary], flora_positions: Array[Vector2],
+	counter: Array
+) -> void:
+	# The Mycelium Web plants its giants in a ring: the network
+	# made visible (worldGen.ts).
+	var kinds: Array[String] = [
+		"antenna_shroom", "visor_shroom", "shelf_shroom", "antenna_shroom",
+		"shelf_shroom", "visor_shroom", "antenna_shroom", "shelf_shroom",
+		"visor_shroom", "antenna_shroom",
 	]
+	var rng := _stream(world_seed, "flora:webshrooms", coords, false)
+	var center := Vector2(rng.range_float(-16.0, 16.0), rng.range_float(-16.0, 16.0))
+	var radius := 9.0 + rng.next_float() * 5.0
+	var start := rng.next_float() * TAU
+	for index in range(kinds.size()):
+		var angle := start + float(index) / float(kinds.size()) * TAU
+		var pos := center + Vector2(cos(angle), sin(angle)) * radius
+		pos += Vector2(rng.range_float(-1.1, 1.1), rng.range_float(-1.1, 1.1))
+		flora_positions.append(pos)
+		flora.append(_flora_entity(kinds[index], pos, rng, info, counter, 2.0))
+
+
+static func _deal_spiral(
+	world_seed: String, coords: Vector2i, info: Dictionary,
+	flora: Array[Dictionary], flora_positions: Array[Vector2],
+	counter: Array
+) -> void:
+	# Precursor bloom spirals: planted in visible order, feral
+	# jitter in the Untended (worldGen.ts).
+	var variant_id := String(info["variant"].get("id", ""))
+	var count := 6
+	if variant_id == "precursor_tending":
+		count = 12
+	if variant_id == "precursor_garden":
+		count = 9
+	if variant_id == "precursor_untended":
+		count = 7
+	var jitter := 0.25
+	if variant_id == "precursor_untended":
+		jitter = 1.6
+	var rng := _stream(world_seed, "flora:precursorbloom", coords, false)
+	var center := Vector2(rng.range_float(-18.0, 18.0), rng.range_float(-18.0, 18.0))
+	var start := rng.next_float() * TAU
 	for index in range(count):
-		var color := Color(0.24, 0.56, 0.24).lerp(Color(0.48, 0.72, 0.28), rng.randf())
-		if not is_grass:
-			color = flower_colors[rng.randi_range(0, flower_colors.size() - 1)]
+		var t := float(index) / float(maxi(1, count - 1))
+		var angle := start + t * PI * 3.2
+		var radius := 2.5 + t * 9.0
+		var pos := center + Vector2(cos(angle), sin(angle)) * radius
+		pos += Vector2(rng.range_float(-jitter, jitter), rng.range_float(-jitter, jitter))
+		flora_positions.append(pos)
+		flora.append(_flora_entity("precursor_bloom", pos, rng, info, counter, 1.2))
+
+
+static func _flora_entity(
+	id: String, pos: Vector2, rng: WebRng, info: Dictionary,
+	counter: Array, scale_band: float
+) -> Dictionary:
+	counter[0] = int(counter[0]) + 1
+	var def := BioForgeSpeciesData.flora_def(id)
+	return {
+		"id": id + "_" + str(counter[0]),
+		"species": id,
+		"name": String(def.get("name", id)),
+		"local_position": pos,
+		"rotation": rng.next_float() * TAU,
+		"scale": scale_band * rng.range_float(0.85, 1.15),
+		"speed": 0.0,
+		"def": _flora_visual(id, def, info),
+	}
+
+
+static func _fauna_entity(
+	id: String, pos: Vector2, rng: WebRng, info: Dictionary,
+	counter: Array, speed: float, jitter: float
+) -> Dictionary:
+	counter[0] = int(counter[0]) + 1
+	var def := BioForgeSpeciesData.fauna_def(id)
+	var dealt_speed := speed + rng.range_float(-jitter, jitter)
+	return {
+		"id": id + "_" + str(counter[0]),
+		"species": id,
+		"name": String(def.get("name", id)),
+		"local_position": pos,
+		"rotation": rng.next_float() * TAU,
+		"scale": rng.range_float(0.9, 1.1),
+		"speed": dealt_speed,
+		"def": _fauna_visual(id, def, info),
+	}
+
+
+## Representative primitive dress per flora species (DRAFT):
+## form by kind/keyword, colors from the family palette shifted
+## by a species hash. Real flora meshes are a later slice; the
+## census and cast are the exact part.
+static func _flora_visual(id: String, def: Dictionary, info: Dictionary) -> Dictionary:
+	for home: Dictionary in BioForgeMeadowData.HOME_FLORA:
+		if String(home["id"]) == id:
+			return home
+	var family_def := BioForgeBiomeData.family(String(info["family"]))
+	var frac := float(hash_text(id) % 1000) / 1000.0
+	var form := "bloom"
+	var stem_height := 0.9
+	var crown := Vector3(0.42, 0.42, 0.42)
+	if String(def.get("kind", "")) == "fungus":
+		form = "shroom"
+		stem_height = 0.7
+		crown = Vector3(0.55, 0.30, 0.55)
+	if id.contains("reed") or id.contains("grass") or id.contains("sedge"):
+		form = "reed"
+		stem_height = 1.5
+		crown = Vector3(0.16, 0.55, 0.16)
+	if id.contains("fern"):
+		form = "fern"
+		stem_height = 0.7
+		crown = Vector3(0.8, 0.5, 0.8)
+	if id.contains("tree") or id.contains("root") or id.contains("weaver"):
+		form = "tree"
+		stem_height = 2.6
+		crown = Vector3(1.2, 1.0, 1.2)
+	if id.contains("spire") or id.contains("crystal") or id.contains("prism") or id.contains("obsidian") or id.contains("fang"):
+		form = "crystal"
+		stem_height = 0.4
+		crown = Vector3(0.34, 1.15, 0.34)
+	if id.contains("trap") or id.contains("gulp") or id.contains("maw"):
+		form = "trap"
+		stem_height = 0.6
+		crown = Vector3(0.66, 0.4, 0.82)
+	if id.contains("lily") or id.contains("pad"):
+		form = "lily"
+		stem_height = 0.25
+		crown = Vector3(0.85, 0.12, 0.85)
+	if id.contains("vine") or id.contains("creeper"):
+		form = "vine"
+		stem_height = 1.8
+		crown = Vector3(0.3, 0.9, 0.3)
+	var crown_color: Color = family_def["decor_b"]
+	crown_color = Color.from_hsv(
+		fposmod(crown_color.h + (frac - 0.5) * 0.22, 1.0),
+		clampf(crown_color.s * (0.75 + frac * 0.5), 0.0, 1.0),
+		clampf(crown_color.v * (0.8 + frac * 0.4), 0.0, 1.0)
+	)
+	var stem_color: Color = family_def["decor_a"]
+	stem_color = stem_color.darkened(0.25 + frac * 0.2)
+	return {
+		"id": id, "name": String(def.get("name", id)), "form": form,
+		"stem_height": stem_height * (0.8 + frac * 0.5),
+		"crown_scale": crown,
+		"stem_color": stem_color, "crown_color": crown_color,
+	}
+
+
+## Placeholder body dress per fauna profile (DRAFT, slice 5 owns
+## real bodies): scale/legs/feature by profile, colors from the
+## family palette shifted by a species hash, bulk from health.
+static func _fauna_visual(id: String, def: Dictionary, info: Dictionary) -> Dictionary:
+	for home: Dictionary in BioForgeMeadowData.HOME_FAUNA:
+		if String(home["id"]) == id:
+			return home
+	for meadow: Dictionary in BioForgeMeadowData.MEADOW_FAUNA:
+		if String(meadow["id"]) == id:
+			return meadow
+	var family_def := BioForgeBiomeData.family(String(info["family"]))
+	var frac := float(hash_text(id) % 1000) / 1000.0
+	var profile := String(def.get("profile", "grazer"))
+	var body := Vector3(0.55, 0.5, 0.9)
+	var legs := 4
+	var feature := "crest"
+	match profile:
+		"grazer", "territorial":
+			body = Vector3(0.68, 0.62, 1.1)
+			feature = "horns"
+		"predator":
+			body = Vector3(0.52, 0.5, 1.25)
+			feature = "spikes"
+		"rodent", "hare":
+			body = Vector3(0.4, 0.34, 0.68)
+			feature = "ears"
+		"insect":
+			body = Vector3(0.42, 0.36, 0.8)
+			legs = 6
+			feature = "wings"
+		"flyer", "glider", "bird":
+			body = Vector3(0.42, 0.4, 0.85)
+			legs = 2
+			feature = "wings"
+		"amphibian", "lizard":
+			body = Vector3(0.55, 0.36, 0.95)
+			feature = "crest"
+		"turtle":
+			body = Vector3(0.85, 0.42, 1.05)
+			feature = "shell"
+		"serpent":
+			body = Vector3(0.3, 0.28, 1.6)
+			legs = 0
+			feature = "crest"
+		"slug":
+			body = Vector3(0.5, 0.34, 1.0)
+			legs = 0
+			feature = "ears"
+		"drifter", "colony", "radial":
+			body = Vector3(0.62, 0.58, 0.62)
+			legs = 0
+			feature = "puff"
+	var health := float(def.get("health", 60))
+	var bulk := clampf(sqrt(health / 90.0), 0.55, 2.4)
+	body *= bulk * (0.85 + frac * 0.3)
+	var body_color: Color = family_def["decor_a"]
+	body_color = Color.from_hsv(
+		fposmod(body_color.h + (frac - 0.5) * 0.3, 1.0),
+		clampf(body_color.s * (0.55 + frac * 0.6), 0.05, 1.0),
+		clampf(body_color.v * (0.65 + frac * 0.55), 0.08, 1.0)
+	)
+	var accent: Color = family_def["decor_b"]
+	return {
+		"id": id, "name": String(def.get("name", id)),
+		"body_scale": body, "body_color": body_color,
+		"accent_color": accent, "leg_count": legs,
+		"feature": feature,
+	}
+
+
+static func _decor(rng: WebRng, count: int, base: Color) -> Array[Dictionary]:
+	var items: Array[Dictionary] = []
+	for index in range(count):
+		var color := base.lerp(base.lightened(0.35), rng.next_float())
 		items.append({
 			"local_position": Vector2(
-				rng.randf_range(-PLACEMENT_LIMIT, PLACEMENT_LIMIT),
-				rng.randf_range(-PLACEMENT_LIMIT, PLACEMENT_LIMIT)
+				rng.range_float(-CENSUS_LIMIT, CENSUS_LIMIT),
+				rng.range_float(-CENSUS_LIMIT, CENSUS_LIMIT)
 			),
-			"rotation": rng.randf_range(0.0, TAU),
-			"scale": rng.randf_range(0.75, 1.35),
+			"rotation": rng.next_float() * TAU,
+			"scale": rng.range_float(0.75, 1.35),
 			"color": color,
 		})
 	return items
 
 
+## Best-effort spacing placement: full counts deal (the census is
+## a promise), spacing yields only when the ground is crowded.
 static func _place(
-	rng: RandomNumberGenerator,
-	existing: Array[Vector2],
-	min_spacing: float,
-	spawn_clear: float
+	rng: WebRng, existing: Array[Vector2],
+	min_spacing: float, min_radius: float, limit: float
 ) -> Vector2:
-	var best := Vector2.ZERO
+	var best := Vector2(limit * 0.5, 0.0)
 	var best_score := -1.0
-	for attempt in range(200):
+	for attempt in range(160):
 		var candidate := Vector2(
-			rng.randf_range(-PLACEMENT_LIMIT, PLACEMENT_LIMIT),
-			rng.randf_range(-PLACEMENT_LIMIT, PLACEMENT_LIMIT)
+			rng.range_float(-limit, limit),
+			rng.range_float(-limit, limit)
 		)
-		if candidate.length() < spawn_clear:
+		if candidate.length() < min_radius:
 			continue
 		var nearest := 999.0
 		for other: Vector2 in existing:
@@ -180,10 +904,10 @@ static func _place(
 	return best
 
 
-static func _place_fern(rng: RandomNumberGenerator, existing: Array[Vector2]) -> Vector2:
-	for attempt in range(200):
-		var angle := rng.randf_range(0.0, TAU)
-		var radius := rng.randf_range(FERN_RING_MIN_RADIUS, FERN_RING_MAX_RADIUS)
+static func _place_fern(rng: WebRng, existing: Array[Vector2]) -> Vector2:
+	for attempt in range(160):
+		var angle := rng.next_float() * TAU
+		var radius := rng.range_float(FERN_RING_MIN_RADIUS, FERN_RING_MAX_RADIUS)
 		var candidate := Vector2(cos(angle), sin(angle)) * radius
 		var clear := true
 		for other: Vector2 in existing:
@@ -194,17 +918,15 @@ static func _place_fern(rng: RandomNumberGenerator, existing: Array[Vector2]) ->
 	return Vector2(FERN_RING_MIN_RADIUS, 0.0)
 
 
-static func _rng_for(world_seed: String, coords: Vector2i, stream: String) -> RandomNumberGenerator:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash_text(world_seed + ":" + stream + ":" + str(coords.x) + "," + str(coords.y))
-	return rng
-
-
-static func hash_text(text: String) -> int:
-	# A small explicit hash keeps dealing stable across engine
-	# versions; each stream and zone receives an independent seed.
-	var hash_value := 2166136261
-	for byte: int in text.to_utf8_buffer():
-		hash_value = int(hash_value ^ byte)
-		hash_value = int((hash_value * 16777619) & 0xffffffff)
-	return hash_value
+## Web stream seeding: identity streams hash
+## "seed:stream:zx,zz"; dealing streams hash "seed:stream@zx,zz"
+## (spawn zone keeps legacy names in the web build — home census
+## here is dealt by its own stream either way).
+static func _stream(world_seed: String, stream_name: String, coords: Vector2i, identity: bool) -> WebRng:
+	if identity:
+		return WebRng.new(hash_text(
+			world_seed + ":" + stream_name + ":" + str(coords.x) + "," + str(coords.y)
+		))
+	return WebRng.new(hash_text(
+		world_seed + ":" + stream_name + "@" + str(coords.x) + "," + str(coords.y)
+	))

@@ -1,28 +1,32 @@
 class_name BioForgeWorldView
 extends Node3D
-## Renderer and wander simulation for conversion slice 2.
+## Renderer and wander simulation for conversion slices 2-4.
 ##
 ## BioForgeWorldGen owns the dealt facts. This view turns those
-## facts into primitive meshes and advances creature wander state;
-## it does not deal species or invent census numbers. Wander keeps
-## the web shape from src/hooks/useWorldEntities.ts: targets are
-## re-rolled within a 12 m square, arrival is 0.4 m, and pauses
-## separate walks. Pause durations and zone-bound clamping are
+## facts into primitive meshes and advances creature wander
+## state; it does not deal species or invent census numbers.
+## Wander keeps the web shape from src/hooks/useWorldEntities.ts:
+## targets re-rolled within a 12 m square, arrival 0.4 m, pauses
+## between walks. Pause durations and zone-bound clamping are
 ## DRAFT conversion adaptations for the loaded-zone simulation.
 ##
+## Slice 4 performance shape: flora and fauna render through
+## per-zone MultiMesh buckets (stems, crown shapes, bodies,
+## heads, legs, features) with instance colors, so a full
+## 3x3 neighborhood of dealt life costs dozens of draw calls,
+## not thousands of nodes. Creature transforms update in place.
+##
 ## Zone record shape: {data:Dictionary, node:Node3D,
-##   creatures:Array[Dictionary]}
-## Creature record shape: {entity:Dictionary, node:Node3D,
+##   creatures:Array[Dictionary], buckets:Dictionary}
+## Creature record shape: {entity:Dictionary,
 ##   local_position:Vector2, target:Vector2, pause:float,
-##   phase:float, rng:RandomNumberGenerator}
+##   phase:float, heading:float, rng:RandomNumberGenerator,
+##   body_index:int, leg_start:int, feature_start:int}
 
 const LOAD_RADIUS := 1 # DRAFT: home plus immediate neighbors (3x3)
 const WANDER_RADIUS := 12.0
 const WANDER_ARRIVAL := 0.4
 const WANDER_LIMIT := 46.0 # DRAFT zone-bound margin
-const ORBIT_RADIUS := 36.0 # DRAFT slice-2 composed view
-const ORBIT_HEIGHT := 24.0 # DRAFT slice-2 composed view
-const ORBIT_SPEED := 0.035 # DRAFT radians per second
 
 var world_seed: String = BioForgeWorldGen.DEFAULT_WORLD_SEED
 var orbit_enabled := true
@@ -30,6 +34,7 @@ var orbit_enabled := true
 var _camera: Camera3D
 var _zones: Dictionary = {}
 var _materials: Dictionary = {}
+var _meshes: Dictionary = {}
 var _orbit_angle := 0.65
 var _elapsed := 0.0
 
@@ -76,9 +81,11 @@ func creature_count() -> int:
 func creature_positions() -> Array[Vector3]:
 	var positions: Array[Vector3] = []
 	for record: Dictionary in _zones.values():
+		var data: Dictionary = record["data"]
+		var center := BioForgeWorldGen.zone_center(data["coords"])
 		for creature: Dictionary in record["creatures"]:
-			var node: Node3D = creature["node"]
-			positions.append(node.global_position)
+			var local_position: Vector2 = creature["local_position"]
+			positions.append(center + Vector3(local_position.x, 0.0, local_position.y))
 	return positions
 
 
@@ -98,18 +105,16 @@ func _process(delta: float) -> void:
 func step_simulation(delta: float) -> void:
 	_elapsed += delta
 	for record: Dictionary in _zones.values():
-		var data: Dictionary = record["data"]
-		var coords: Vector2i = data["coords"]
 		for creature: Dictionary in record["creatures"]:
-			_step_creature(creature, coords, delta)
+			_step_creature(record, creature, delta)
 
 
-func _step_creature(creature: Dictionary, coords: Vector2i, delta: float) -> void:
+func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> void:
 	var rng: RandomNumberGenerator = creature["rng"]
 	var pause: float = creature["pause"]
 	if pause > 0.0:
 		creature["pause"] = maxf(0.0, pause - delta)
-		_place_creature(creature, coords, false)
+		_place_creature(record, creature, false)
 		return
 
 	var position: Vector2 = creature["local_position"]
@@ -122,7 +127,7 @@ func _step_creature(creature: Dictionary, coords: Vector2i, delta: float) -> voi
 			rng.randf_range(-WANDER_RADIUS * 0.5, WANDER_RADIUS * 0.5),
 			rng.randf_range(-WANDER_RADIUS * 0.5, WANDER_RADIUS * 0.5)
 		))
-		_place_creature(creature, coords, false)
+		_place_creature(record, creature, false)
 		return
 
 	var entity: Dictionary = creature["entity"]
@@ -130,23 +135,108 @@ func _step_creature(creature: Dictionary, coords: Vector2i, delta: float) -> voi
 	var step := minf(distance, speed * delta)
 	position += to_target.normalized() * step
 	creature["local_position"] = _clamp_wander(position)
-	var node: Node3D = creature["node"]
-	node.rotation.y = atan2(to_target.x, to_target.y)
-	_place_creature(creature, coords, true)
+	creature["heading"] = atan2(to_target.x, to_target.y)
+	_place_creature(record, creature, true)
 
 
-func _place_creature(creature: Dictionary, coords: Vector2i, moving: bool) -> void:
-	var node: Node3D = creature["node"]
+## Writes one creature's body/head/leg/feature instance
+## transforms into its zone buckets. Offsets are authored in
+## creature space (+Z forward) and yawed by heading.
+func _place_creature(record: Dictionary, creature: Dictionary, moving: bool) -> void:
+	var buckets: Dictionary = record["buckets"]
+	var entity: Dictionary = creature["entity"]
+	var def: Dictionary = entity["def"]
+	var body_scale: Vector3 = def["body_scale"]
+	var scale_factor: float = entity["scale"]
 	var local_position: Vector2 = creature["local_position"]
 	var phase: float = creature["phase"]
 	var bob := 0.0
 	if moving:
 		bob = absf(sin(_elapsed * 7.0 + phase)) * 0.05 # DRAFT gait bob
-	node.global_position = BioForgeWorldGen.zone_center(coords) + Vector3(
-		local_position.x,
-		bob,
-		local_position.y
-	)
+	var origin := Vector3(local_position.x, bob, local_position.y)
+	var yaw := Basis(Vector3.UP, float(creature["heading"]))
+	var index: int = creature["body_index"]
+
+	_set_instance(buckets["body"], index,
+		origin + yaw * Vector3(0.0, (body_scale.y + 0.28) * scale_factor, 0.0),
+		yaw, body_scale * 2.0 * scale_factor)
+	_set_instance(buckets["head"], index,
+		origin + yaw * Vector3(0.0, (body_scale.y + 0.48) * scale_factor, (body_scale.z + 0.18) * scale_factor),
+		yaw, Vector3(body_scale.x, body_scale.y, body_scale.x) * 1.15 * scale_factor)
+
+	var leg_count: int = def["leg_count"]
+	for leg_index in range(leg_count):
+		var side := -1.0
+		if leg_index % 2 == 1:
+			side = 1.0
+		var row := float(leg_index / 2)
+		var rows := maxf(1.0, float((leg_count + 1) / 2))
+		var z := 0.0
+		if rows > 1.0:
+			z = lerpf(-body_scale.z * 0.65, body_scale.z * 0.65, row / (rows - 1.0))
+		_set_instance(buckets["leg"], int(creature["leg_start"]) + leg_index,
+			origin + yaw * Vector3(side * body_scale.x * 0.72, 0.28, z) * scale_factor,
+			yaw, Vector3(0.13, 0.55, 0.13) * scale_factor)
+
+	_place_feature(buckets, creature, origin, yaw, body_scale, scale_factor)
+
+
+func _place_feature(
+	buckets: Dictionary, creature: Dictionary, origin: Vector3,
+	yaw: Basis, body_scale: Vector3, scale_factor: float
+) -> void:
+	var entity: Dictionary = creature["entity"]
+	var def: Dictionary = entity["def"]
+	var feature := String(def["feature"])
+	var start: int = creature["feature_start"]
+	if feature == "puff":
+		_set_instance(buckets["torus"], start,
+			origin + yaw * Vector3(0.0, body_scale.y * 2.0 + 0.42, 0.0) * scale_factor,
+			yaw * Basis(Vector3.RIGHT, PI * 0.5),
+			Vector3(0.92, 0.92, 0.24) * scale_factor)
+		return
+	if feature == "ears" or feature == "horns":
+		for side_index in range(2):
+			var side := -1.0
+			if side_index == 1:
+				side = 1.0
+			_set_instance(buckets["cone"], start + side_index,
+				origin + yaw * Vector3(
+					side * body_scale.x * 0.55,
+					body_scale.y * 2.0 + 0.35,
+					body_scale.z + 0.12
+				) * scale_factor,
+				yaw * Basis(Vector3.BACK, -side * 0.35),
+				Vector3(0.22, 0.42, 0.22) * scale_factor)
+		return
+	if feature == "spikes" or feature == "shell" or feature == "broad_back" or feature == "crest":
+		_set_instance(buckets["box"], start,
+			origin + yaw * Vector3(0.0, body_scale.y * 2.0 + 0.32, 0.0) * scale_factor,
+			yaw,
+			Vector3(body_scale.x * 1.25, 0.18, body_scale.z * 1.45) * scale_factor)
+		return
+	if feature == "beak":
+		_set_instance(buckets["cone"], start,
+			origin + yaw * Vector3(0.0, body_scale.y + 0.48, body_scale.z + 0.55) * scale_factor,
+			yaw * Basis(Vector3.RIGHT, PI * 0.5),
+			Vector3(0.26, 0.42, 0.26) * scale_factor)
+		return
+	if feature == "wings" or feature == "hopper":
+		for side_index in range(2):
+			var side := -1.0
+			if side_index == 1:
+				side = 1.0
+			_set_instance(buckets["box"], start + side_index,
+				origin + yaw * Vector3(side * 0.48, body_scale.y + 0.55, -0.05) * scale_factor,
+				yaw * Basis(Vector3.BACK, side * 0.35),
+				Vector3(0.72, 0.05, 0.34) * scale_factor)
+
+
+func _set_instance(
+	multi: MultiMesh, index: int, origin: Vector3,
+	rotation: Basis, scale_value: Vector3
+) -> void:
+	multi.set_instance_transform(index, Transform3D(rotation.scaled(scale_value), origin))
 
 
 func _clamp_wander(position: Vector2) -> Vector2:
@@ -159,11 +249,9 @@ func _clamp_wander(position: Vector2) -> Vector2:
 func _update_orbit(delta: float) -> void:
 	if _camera == null:
 		return
-	_orbit_angle += delta * ORBIT_SPEED
+	_orbit_angle += delta * 0.035 # DRAFT composed-view speed
 	_camera.global_position = Vector3(
-		sin(_orbit_angle) * ORBIT_RADIUS,
-		ORBIT_HEIGHT,
-		cos(_orbit_angle) * ORBIT_RADIUS
+		sin(_orbit_angle) * 36.0, 24.0, cos(_orbit_angle) * 36.0
 	)
 	_camera.look_at(Vector3(0.0, 1.0, 0.0), Vector3.UP)
 
@@ -176,47 +264,23 @@ func _build_zone(coords: Vector2i) -> void:
 	add_child(zone_node)
 	_build_ground(zone_node, data)
 	_build_decor(zone_node, data)
-	for entity: Dictionary in data["flora"]:
-		zone_node.add_child(_build_flora(entity))
-
-	var creatures: Array[Dictionary] = []
-	for entity: Dictionary in data["fauna"]:
-		var node := _build_creature(entity)
-		zone_node.add_child(node)
-		var local_position: Vector2 = entity["local_position"]
-		var rng := RandomNumberGenerator.new()
-		rng.seed = BioForgeWorldGen.hash_text(
-			world_seed + ":wander:" + str(coords.x) + "," + str(coords.y) + ":" + String(entity["id"])
-		)
-		var creature := {
-			"entity": entity,
-			"node": node,
-			"local_position": local_position,
-			"target": _clamp_wander(local_position + Vector2(
-				rng.randf_range(-6.0, 6.0),
-				rng.randf_range(-6.0, 6.0)
-			)),
-			"pause": rng.randf_range(0.0, 2.0),
-			"phase": rng.randf_range(0.0, TAU),
-			"rng": rng,
-		}
-		creatures.append(creature)
-		node.rotation.y = float(entity["rotation"])
-		_place_creature(creature, coords, false)
-
-	_zones[_zone_key(coords)] = {
+	_build_flora(zone_node, data)
+	var built := _build_fauna(zone_node, data, coords)
+	var record := {
 		"data": data,
 		"node": zone_node,
-		"creatures": creatures,
+		"creatures": built["creatures"],
+		"buckets": built["buckets"],
 	}
+	_zones[_zone_key(coords)] = record
+	for creature: Dictionary in record["creatures"]:
+		_place_creature(record, creature, false)
 
 
 func _build_ground(parent: Node3D, data: Dictionary) -> void:
-	var mesh := PlaneMesh.new()
-	mesh.size = Vector2(BioForgeWorldGen.ZONE_SIZE, BioForgeWorldGen.ZONE_SIZE)
 	var ground := MeshInstance3D.new()
 	ground.name = "Ground"
-	ground.mesh = mesh
+	ground.mesh = _mesh("ground")
 	ground.material_override = _material(data["ground_color"])
 	parent.add_child(ground)
 
@@ -232,54 +296,205 @@ func _build_ground(parent: Node3D, data: Dictionary) -> void:
 	body.add_child(collision)
 	parent.add_child(body)
 
-	# Low corner posts make the 100 m zone grid legible from the
-	# slice-2 orbit without pretending to be a fence or a wall.
+	# Low corner posts make the 100 m zone grid legible without
+	# pretending to be a fence or a wall.
+	var posts: Array[Dictionary] = []
 	for corner: Vector2 in [
 		Vector2(-49.0, -49.0), Vector2(49.0, -49.0),
 		Vector2(-49.0, 49.0), Vector2(49.0, 49.0),
 	]:
-		var post_mesh := CylinderMesh.new()
-		post_mesh.top_radius = 0.16
-		post_mesh.bottom_radius = 0.22
-		post_mesh.height = 1.4
-		var post := MeshInstance3D.new()
-		post.mesh = post_mesh
-		post.material_override = _material(Color(0.45, 0.34, 0.22))
-		post.position = Vector3(corner.x, 0.7, corner.y)
-		parent.add_child(post)
+		posts.append({
+			"local_position": corner, "rotation": 0.0,
+			"scale": 1.0, "color": Color(0.45, 0.34, 0.22),
+		})
+	parent.add_child(_multi_mesh("cylinder", posts, 0.7, Vector3(0.4, 1.4, 0.4)))
 
 
 func _build_decor(parent: Node3D, data: Dictionary) -> void:
-	var grass_mesh := CylinderMesh.new()
-	grass_mesh.top_radius = 0.0
-	grass_mesh.bottom_radius = 0.22
-	grass_mesh.height = 0.75
-	grass_mesh.radial_segments = 6
-	parent.add_child(_multi_mesh(grass_mesh, data["grass"], 0.36))
-
-	var flower_mesh := SphereMesh.new()
-	flower_mesh.radius = 0.13
-	flower_mesh.height = 0.26
-	flower_mesh.radial_segments = 8
-	flower_mesh.rings = 4
-	parent.add_child(_multi_mesh(flower_mesh, data["flowers"], 0.42))
+	parent.add_child(_multi_mesh("cone", data["grass"], 0.36, Vector3(0.44, 0.75, 0.44)))
+	parent.add_child(_multi_mesh("sphere", data["flowers"], 0.42, Vector3(0.26, 0.26, 0.26)))
 
 
-func _multi_mesh(mesh: Mesh, items: Array, y_offset: float) -> MultiMeshInstance3D:
+## Flora through buckets: one stem MultiMesh, crowns bucketed by
+## shape. Fern fronds and trap jaws are extra crown instances.
+func _build_flora(parent: Node3D, data: Dictionary) -> void:
+	var stems: Array[Dictionary] = []
+	var crowns: Dictionary = {"sphere": [], "cone": [], "box": [], "cylinder": []}
+	for entity: Dictionary in data["flora"]:
+		var def: Dictionary = entity["def"]
+		var pos: Vector2 = entity["local_position"]
+		var scale_factor: float = entity["scale"]
+		var stem_height: float = def["stem_height"] * scale_factor
+		stems.append({
+			"origin": Vector3(pos.x, stem_height * 0.5, pos.y),
+			"rotation": float(entity["rotation"]),
+			"scale": Vector3(0.2, stem_height, 0.2),
+			"color": def["stem_color"],
+		})
+		var crown_scale: Vector3 = def["crown_scale"]
+		var form := String(def["form"])
+		if form == "fern":
+			for index in range(6):
+				var angle := TAU * float(index) / 6.0
+				crowns["cone"].append({
+					"origin": Vector3(
+						pos.x + cos(angle) * 0.28 * scale_factor,
+						stem_height + 0.28 * scale_factor,
+						pos.y + sin(angle) * 0.28 * scale_factor
+					),
+					"basis": Basis(Vector3.UP, float(entity["rotation"]))
+						* Basis(Vector3(sin(angle), 0.0, -cos(angle)).normalized(), 0.75),
+					"scale": Vector3(0.18, 1.15, 0.18) * scale_factor,
+					"color": def["crown_color"],
+				})
+			continue
+		if form == "trap":
+			for side: float in [-1.0, 1.0]:
+				crowns["box"].append({
+					"origin": Vector3(pos.x, stem_height + 0.18 * scale_factor, pos.y + side * 0.24 * scale_factor),
+					"basis": Basis(Vector3.UP, float(entity["rotation"])) * Basis(Vector3.RIGHT, side * 0.42),
+					"scale": crown_scale * scale_factor,
+					"color": def["crown_color"],
+				})
+			continue
+		var bucket := "sphere"
+		if form == "shroom" or form == "bloom" or form == "tree":
+			bucket = "sphere"
+		if form == "crystal":
+			bucket = "cone"
+		if form == "reed" or form == "vine":
+			bucket = "cylinder"
+		if form == "lily":
+			bucket = "box"
+		crowns[bucket].append({
+			"origin": Vector3(pos.x, stem_height + crown_scale.y * 0.55 * scale_factor, pos.y),
+			"rotation": float(entity["rotation"]),
+			"scale": crown_scale * 2.0 * scale_factor,
+			"color": def["crown_color"],
+		})
+	parent.add_child(_bucket_mesh("cylinder", stems))
+	for bucket: String in crowns.keys():
+		if not crowns[bucket].is_empty():
+			parent.add_child(_bucket_mesh(bucket, crowns[bucket]))
+
+
+## Fauna through buckets: bodies, heads, legs, feature shapes.
+## Returns creature records plus the bucket MultiMeshes their
+## transforms live in.
+func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Dictionary:
+	var fauna: Array = data["fauna"]
+	var leg_total := 0
+	var feature_totals := {"cone": 0, "box": 0, "torus": 0}
+	for entity: Dictionary in fauna:
+		var def: Dictionary = entity["def"]
+		leg_total += int(def["leg_count"])
+		var feature := String(def["feature"])
+		if feature == "puff":
+			feature_totals["torus"] += 1
+		if feature == "ears" or feature == "horns" or feature == "wings" or feature == "hopper":
+			var bucket := "cone"
+			if feature == "wings" or feature == "hopper":
+				bucket = "box"
+			feature_totals[bucket] += 2
+		if feature == "spikes" or feature == "shell" or feature == "broad_back" or feature == "crest":
+			feature_totals["box"] += 1
+		if feature == "beak":
+			feature_totals["cone"] += 1
+
+	var buckets := {
+		"body": _empty_multi("sphere", fauna.size()),
+		"head": _empty_multi("sphere", fauna.size()),
+		"leg": _empty_multi("cylinder", leg_total),
+		"cone": _empty_multi("cone", feature_totals["cone"]),
+		"box": _empty_multi("box", feature_totals["box"]),
+		"torus": _empty_multi("torus", feature_totals["torus"]),
+	}
+	for bucket: String in buckets.keys():
+		var instance := MultiMeshInstance3D.new()
+		instance.multimesh = buckets[bucket]
+		instance.material_override = _material(Color.WHITE)
+		parent.add_child(instance)
+
+	var creatures: Array[Dictionary] = []
+	var leg_cursor := 0
+	var feature_cursors := {"cone": 0, "box": 0, "torus": 0}
+	for index in range(fauna.size()):
+		var entity: Dictionary = fauna[index]
+		var def: Dictionary = entity["def"]
+		var local_position: Vector2 = entity["local_position"]
+		var rng := RandomNumberGenerator.new()
+		rng.seed = BioForgeWorldGen.hash_text(
+			world_seed + ":wander:" + str(coords.x) + "," + str(coords.y) + ":" + String(entity["id"])
+		)
+		var feature := String(def["feature"])
+		var feature_bucket := ""
+		var feature_count := 0
+		if feature == "puff":
+			feature_bucket = "torus"
+			feature_count = 1
+		if feature == "ears" or feature == "horns" or feature == "beak":
+			feature_bucket = "cone"
+			feature_count = 1
+			if feature != "beak":
+				feature_count = 2
+		if feature == "spikes" or feature == "shell" or feature == "broad_back" or feature == "crest":
+			feature_bucket = "box"
+			feature_count = 1
+		if feature == "wings" or feature == "hopper":
+			feature_bucket = "box"
+			feature_count = 2
+		var feature_start := 0
+		if not feature_bucket.is_empty():
+			feature_start = feature_cursors[feature_bucket]
+			feature_cursors[feature_bucket] += feature_count
+			for offset in range(feature_count):
+				buckets[feature_bucket].set_instance_color(
+					feature_start + offset, def["accent_color"]
+				)
+		buckets["body"].set_instance_color(index, def["body_color"])
+		buckets["head"].set_instance_color(index, def["accent_color"])
+		for offset in range(int(def["leg_count"])):
+			buckets["leg"].set_instance_color(leg_cursor + offset, def["accent_color"])
+		creatures.append({
+			"entity": entity,
+			"local_position": local_position,
+			"target": _clamp_wander(local_position + Vector2(
+				rng.randf_range(-6.0, 6.0), rng.randf_range(-6.0, 6.0)
+			)),
+			"pause": rng.randf_range(0.0, 2.0),
+			"phase": rng.randf_range(0.0, TAU),
+			"heading": float(entity["rotation"]),
+			"rng": rng,
+			"body_index": index,
+			"leg_start": leg_cursor,
+			"feature_start": feature_start,
+		})
+		leg_cursor += int(def["leg_count"])
+	return {"creatures": creatures, "buckets": buckets}
+
+
+func _empty_multi(mesh_key: String, count: int) -> MultiMesh:
 	var multi := MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
 	multi.use_colors = true
-	multi.mesh = mesh
-	multi.instance_count = items.size()
+	multi.mesh = _mesh(mesh_key)
+	multi.instance_count = count
+	return multi
+
+
+## Static bucket from authored instance dictionaries:
+## {origin:Vector3, scale:Vector3, color:Color,
+##  rotation:float (yaw) or basis:Basis}
+func _bucket_mesh(mesh_key: String, items: Array) -> MultiMeshInstance3D:
+	var multi := _empty_multi(mesh_key, items.size())
 	for index in range(items.size()):
 		var item: Dictionary = items[index]
-		var local_position: Vector2 = item["local_position"]
-		var basis := Basis(Vector3.UP, float(item["rotation"])).scaled(
-			Vector3.ONE * float(item["scale"])
-		)
+		var basis := Basis(Vector3.UP, float(item.get("rotation", 0.0)))
+		if item.has("basis"):
+			basis = item["basis"]
 		multi.set_instance_transform(
 			index,
-			Transform3D(basis, Vector3(local_position.x, y_offset, local_position.y))
+			Transform3D(basis.scaled(item["scale"]), item["origin"])
 		)
 		multi.set_instance_color(index, item["color"])
 	var instance := MultiMeshInstance3D.new()
@@ -288,188 +503,65 @@ func _multi_mesh(mesh: Mesh, items: Array, y_offset: float) -> MultiMeshInstance
 	return instance
 
 
-func _build_flora(entity: Dictionary) -> Node3D:
-	var def: Dictionary = entity["def"]
-	var root := Node3D.new()
-	root.name = String(entity["name"])
-	var local_position: Vector2 = entity["local_position"]
-	root.position = Vector3(local_position.x, 0.0, local_position.y)
-	root.rotation.y = float(entity["rotation"])
-	root.scale = Vector3.ONE * float(entity["scale"])
-
-	var stem_height: float = def["stem_height"]
-	var stem_mesh := CylinderMesh.new()
-	stem_mesh.top_radius = 0.07
-	stem_mesh.bottom_radius = 0.13
-	stem_mesh.height = stem_height
-	stem_mesh.radial_segments = 7
-	var stem := MeshInstance3D.new()
-	stem.mesh = stem_mesh
-	stem.material_override = _material(def["stem_color"])
-	stem.position.y = stem_height * 0.5
-	root.add_child(stem)
-
-	var crown_scale: Vector3 = def["crown_scale"]
-	var form := String(def["form"])
-	if form == "fern":
-		for index in range(6):
-			var frond_mesh := CylinderMesh.new()
-			frond_mesh.top_radius = 0.0
-			frond_mesh.bottom_radius = 0.09
-			frond_mesh.height = 1.15
-			frond_mesh.radial_segments = 5
-			var frond := MeshInstance3D.new()
-			frond.mesh = frond_mesh
-			frond.material_override = _material(def["crown_color"])
-			var angle := TAU * float(index) / 6.0
-			frond.position = Vector3(cos(angle) * 0.28, stem_height + 0.28, sin(angle) * 0.28)
-			frond.rotation = Vector3(sin(angle) * 0.75, 0.0, -cos(angle) * 0.75)
-			root.add_child(frond)
-		return root
-	if form == "trap":
-		for side in [-1.0, 1.0]:
-			var jaw_mesh := BoxMesh.new()
-			jaw_mesh.size = crown_scale
-			var jaw := MeshInstance3D.new()
-			jaw.mesh = jaw_mesh
-			jaw.material_override = _material(def["crown_color"])
-			jaw.position = Vector3(0.0, stem_height + 0.18, side * 0.24)
-			jaw.rotation.x = side * 0.42
-			root.add_child(jaw)
-		return root
-
-	var crown_mesh := SphereMesh.new()
-	crown_mesh.radius = 0.5
-	crown_mesh.height = 1.0
-	crown_mesh.radial_segments = 12
-	crown_mesh.rings = 6
-	var crown := MeshInstance3D.new()
-	crown.mesh = crown_mesh
-	crown.material_override = _material(def["crown_color"])
-	crown.scale = crown_scale * 2.0
-	crown.position.y = stem_height + crown_scale.y * 0.55
-	root.add_child(crown)
-	return root
+func _multi_mesh(
+	mesh_key: String, items: Array, y_offset: float, base_scale: Vector3
+) -> MultiMeshInstance3D:
+	var authored: Array[Dictionary] = []
+	for item: Dictionary in items:
+		var local_position: Vector2 = item["local_position"]
+		authored.append({
+			"origin": Vector3(local_position.x, y_offset, local_position.y),
+			"rotation": float(item["rotation"]),
+			"scale": base_scale * float(item["scale"]),
+			"color": item["color"],
+		})
+	return _bucket_mesh(mesh_key, authored)
 
 
-func _build_creature(entity: Dictionary) -> Node3D:
-	var def: Dictionary = entity["def"]
-	var root := Node3D.new()
-	root.name = String(entity["name"])
-	root.scale = Vector3.ONE * float(entity["scale"])
-	var body_scale: Vector3 = def["body_scale"]
-	var body_mesh := SphereMesh.new()
-	body_mesh.radius = 0.5
-	body_mesh.height = 1.0
-	body_mesh.radial_segments = 14
-	body_mesh.rings = 8
-	var body := MeshInstance3D.new()
-	body.mesh = body_mesh
-	body.material_override = _material(def["body_color"])
-	body.scale = body_scale * 2.0
-	body.position.y = body_scale.y + 0.28
-	root.add_child(body)
-
-	var head_mesh := SphereMesh.new()
-	head_mesh.radius = 0.5
-	head_mesh.height = 1.0
-	head_mesh.radial_segments = 12
-	head_mesh.rings = 6
-	var head := MeshInstance3D.new()
-	head.mesh = head_mesh
-	head.material_override = _material(def["accent_color"])
-	head.scale = Vector3(body_scale.x, body_scale.y, body_scale.x) * 1.15
-	head.position = Vector3(0.0, body_scale.y + 0.48, body_scale.z + 0.18)
-	root.add_child(head)
-
-	var leg_count: int = def["leg_count"]
-	for index in range(leg_count):
-		var leg_mesh := CylinderMesh.new()
-		leg_mesh.top_radius = 0.055
-		leg_mesh.bottom_radius = 0.07
-		leg_mesh.height = 0.55
-		leg_mesh.radial_segments = 6
-		var leg := MeshInstance3D.new()
-		leg.mesh = leg_mesh
-		leg.material_override = _material(def["accent_color"])
-		var side := -1.0
-		if index % 2 == 1:
-			side = 1.0
-		var row := float(index / 2)
-		var rows := maxf(1.0, float((leg_count + 1) / 2))
-		var z := lerpf(-body_scale.z * 0.65, body_scale.z * 0.65, row / maxf(1.0, rows - 1.0))
-		if rows <= 1.0:
-			z = 0.0
-		leg.position = Vector3(side * body_scale.x * 0.72, 0.28, z)
-		root.add_child(leg)
-
-	_build_feature(root, def, body_scale)
-	return root
-
-
-func _build_feature(root: Node3D, def: Dictionary, body_scale: Vector3) -> void:
-	var feature := String(def["feature"])
-	if feature == "puff":
-		var halo_mesh := TorusMesh.new()
-		halo_mesh.inner_radius = 0.34
-		halo_mesh.outer_radius = 0.46
-		var halo := MeshInstance3D.new()
-		halo.mesh = halo_mesh
-		halo.material_override = _material(def["accent_color"])
-		halo.position.y = body_scale.y * 2.0 + 0.42
-		halo.rotation.x = PI * 0.5
-		root.add_child(halo)
-		return
-	if feature == "ears" or feature == "horns":
-		for side in [-1.0, 1.0]:
-			var ear_mesh := CylinderMesh.new()
-			ear_mesh.top_radius = 0.0
-			ear_mesh.bottom_radius = 0.11
-			ear_mesh.height = 0.42
-			ear_mesh.radial_segments = 6
-			var ear := MeshInstance3D.new()
-			ear.mesh = ear_mesh
-			ear.material_override = _material(def["accent_color"])
-			ear.position = Vector3(
-				side * body_scale.x * 0.55,
-				body_scale.y * 2.0 + 0.35,
-				body_scale.z + 0.12
-			)
-			ear.rotation.z = -side * 0.35
-			root.add_child(ear)
-		return
-	if feature == "spikes" or feature == "shell" or feature == "broad_back":
-		var crest_mesh := BoxMesh.new()
-		crest_mesh.size = Vector3(body_scale.x * 1.25, 0.18, body_scale.z * 1.45)
-		var crest := MeshInstance3D.new()
-		crest.mesh = crest_mesh
-		crest.material_override = _material(def["accent_color"])
-		crest.position.y = body_scale.y * 2.0 + 0.32
-		root.add_child(crest)
-		return
-	if feature == "beak":
-		var beak_mesh := CylinderMesh.new()
-		beak_mesh.top_radius = 0.0
-		beak_mesh.bottom_radius = 0.13
-		beak_mesh.height = 0.42
-		beak_mesh.radial_segments = 6
-		var beak := MeshInstance3D.new()
-		beak.mesh = beak_mesh
-		beak.material_override = _material(def["accent_color"])
-		beak.position = Vector3(0.0, body_scale.y + 0.48, body_scale.z + 0.55)
-		beak.rotation.x = PI * 0.5
-		root.add_child(beak)
-		return
-	if feature == "hopper":
-		for side in [-1.0, 1.0]:
-			var wing_mesh := BoxMesh.new()
-			wing_mesh.size = Vector3(0.72, 0.05, 0.34)
-			var wing := MeshInstance3D.new()
-			wing.mesh = wing_mesh
-			wing.material_override = _material(def["accent_color"])
-			wing.position = Vector3(side * 0.48, body_scale.y + 0.55, -0.05)
-			wing.rotation.z = side * 0.35
-			root.add_child(wing)
+## Shared unit meshes (radius/height 1, centered): instance
+## scale carries every dimension, so buckets never allocate
+## per-entity geometry.
+func _mesh(key: String) -> Mesh:
+	if _meshes.has(key):
+		return _meshes[key]
+	var mesh: Mesh
+	match key:
+		"ground":
+			var plane := PlaneMesh.new()
+			plane.size = Vector2(BioForgeWorldGen.ZONE_SIZE, BioForgeWorldGen.ZONE_SIZE)
+			mesh = plane
+		"sphere":
+			var sphere := SphereMesh.new()
+			sphere.radius = 0.5
+			sphere.height = 1.0
+			sphere.radial_segments = 12
+			sphere.rings = 6
+			mesh = sphere
+		"cone":
+			var cone := CylinderMesh.new()
+			cone.top_radius = 0.0
+			cone.bottom_radius = 0.5
+			cone.height = 1.0
+			cone.radial_segments = 8
+			mesh = cone
+		"cylinder":
+			var cylinder := CylinderMesh.new()
+			cylinder.top_radius = 0.5
+			cylinder.bottom_radius = 0.5
+			cylinder.height = 1.0
+			cylinder.radial_segments = 8
+			mesh = cylinder
+		"box":
+			var box := BoxMesh.new()
+			box.size = Vector3.ONE
+			mesh = box
+		"torus":
+			var torus := TorusMesh.new()
+			torus.inner_radius = 0.36
+			torus.outer_radius = 0.5
+			mesh = torus
+	_meshes[key] = mesh
+	return mesh
 
 
 func _material(color: Color) -> StandardMaterial3D:

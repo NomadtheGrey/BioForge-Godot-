@@ -22,7 +22,11 @@ carry over as data; body-building code gets rewritten in GDScript
       (First-person WASD/arrows, mouse capture look, sprint/jump,
       health/stamina bars, zone readout, touch drag + hold-move.
       Landed on wip 2026-12-13.)
-- [ ] 4. Remaining biome families (10) + flora/fungus.
+- [x] 4. Remaining biome families (10) + flora/fungus.
+      (All 11 families + variants + hybrid margins by the web
+      algorithm and dice; census + bonus tables extracted from
+      flora.ts/species.ts; MultiMesh rendering. Landed on wip
+      2026-12-13.)
 - [ ] 5. Creature bodies per family (procedural GDScript).
 - [ ] 6. One Law of Life: wild layers, census, absence clock.
 - [ ] 7. Pens + managed breeding (Clarissa's request).
@@ -30,5 +34,5 @@ carry over as data; body-building code gets rewritten in GDScript
 - [ ] 9. Saves, settings, export presets (web/.exe/.apk).
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-13: slices 2 and 3 landed on wip; slice 4
-awaits Adam's word.
+Status as of 2026-12-13: slices 1-4 landed on wip; slice 5
+(creature bodies) awaits Adam's word.
