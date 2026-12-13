@@ -33,11 +33,34 @@ carry over as data; body-building code gets rewritten in GDScript
       to data, replayed through MultiMesh shape buckets.
       All 11 families landed 2026-12-13: 194/194 species,
       1062 parts.
-- [ ] 6. One Law of Life: wild layers, census, absence clock.
+- [x] 6. One Law of Life: wild layers, census, absence clock.
+      (Pure resolver ported from web immigration.ts: wandering
+      transfers, wild births, far-country stranger, Moments,
+      shared age field. Parked snapshots persist in a small
+      user:// JSON — the minimal slice-9 predecessor, not a
+      save system. Landed on wip 2026-12-13.)
 - [ ] 7. Pens + managed breeding (Clarissa's request).
 - [ ] 8. Crafting/recipes, tools, structures/base building.
 - [ ] 9. Saves, settings, export presets (web/.exe/.apk).
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-13: slices 1-5 landed on wip;
-slice 6 (One Law of Life) awaits Adam's word.
+Status as of 2026-12-13: slices 1-6 landed on wip;
+slice 7 (pens + managed breeding) awaits Adam's word.
+
+Canonical conversion record: the tracker home
+(~/workspace/bioforge-godot/CONVERSION.md); this repo copy is
+the checklist plus the known-gaps list below.
+
+## Known gaps / later (fidelity notes from slice 5)
+- BURROW MOUSE has no bespoke body — it never had one in the web
+  build either (no case in creatureMeshes; renders the default
+  amber sphere). Adam to rule: design it a real body later, or
+  keep the honest sphere. (Jotted 2026-12-13 at Adam's ask.)
+- GLOW PASS not yet: emissive parts (glowing eyes, lantern bits)
+  have their color baked into albedo — bright, but no bloom.
+  Fix is a WorldEnvironment glow (bloom) + emissive bucket with
+  energy > 1. Cheap; unscheduled.
+- Capsules read as ellipsoids; tapered cylinders lose taper;
+  spiral_moth's tube spiral reads as a flat torus.
+- No swim/dive/steam/Brownian motion flavors yet; pond/river
+  species deal nowhere until landforms exist.

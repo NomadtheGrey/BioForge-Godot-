@@ -2,7 +2,8 @@ extends Node3D
 ## BioForge (Godot) — main scene wiring.
 ##
 ## Slice 4 connects the seeded eleven-family world, first-person player,
-## and HUD; slice 5 gave all 194 species their web bodies.
+## and HUD; slice 5 gave all 194 species their web bodies; slice 6
+## set the One Law of Life running (wandering, births, far country).
 ## World dealing/rendering/wander live in world/, movement
 ## and vitals in player/player_controller.gd, and bars/touch
 ## controls in hud/hud.gd. This file only wires signals and zone
@@ -25,7 +26,7 @@ func _ready() -> void:
 	_hud.touch_look.connect(_player.apply_touch_look)
 	_hud.jump_requested.connect(_player.queue_jump)
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Godot conversion — slice 5 done: all 194 species wear their web bodies. Walk out and the land changes. Click to look, Esc releases, Shift sprints, Space jumps.")
+	_hud.set_status("Godot conversion — slice 6 done: the One Law of Life runs. Zones you leave refill by wandering, births, and the far country. Walk out and the land changes. Click to look, Esc releases, Shift sprints, Space jumps.")
 	_update_zone_label(Vector2i.ZERO)
 
 

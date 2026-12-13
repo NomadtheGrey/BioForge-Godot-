@@ -15,8 +15,8 @@ Android from one project).
 - **Branch discipline:** all work lands on `wip`; `main` changes
   only by a wip→main merge on Adam's word.
 
-Status: slice 4 — all eleven biome families dealt by the web
-algorithm (variants and hybrid margins included), flora/fungus
-and fauna census from the web tables, first-person walking.
-Creature bodies are placeholders until slice 5; see the
+Status: slice 6 — all eleven biome families dealt by the web
+algorithm, all 194 species wearing their web bodies, and the
+One Law of Life running: zones refill by wandering, wild
+births, and the far country on the absence clock. See the
 checklist.
