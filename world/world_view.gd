@@ -44,10 +44,20 @@ extends Node3D
 ## far country, on the absence clock. The parked store is the
 ## minimal slice-9 predecessor, not a save system.
 ##
+## Parity P2b, flora cheap-life (Adam, 2026-12-13): plants move
+## — DRAFT sway per plant, the petal-mill hub spin and the
+## puffbell hour ported from web (BioForgeFloraLife owns the
+## census and the math). Flora instance transforms now update
+## per frame like fauna; the puffbell reads the sky phase, so
+## main wires the sky in (null-safe: fresh-morning phase).
+##
 ## Zone record shape: {data:Dictionary, node:Node3D,
 ##   creatures:Array[Dictionary], buckets:Dictionary,
-##   fauna_nodes:Array[Node], census:Dictionary,
+##   fauna_nodes:Array[Node], plants:Array[Dictionary],
+##   flora_buckets:Dictionary, census:Dictionary,
 ##   prey_rose_at_ms:int, removed:Array, settled:Array}
+## Plant record shape: {entity:Dictionary, phase:float,
+##   height:float, mature:bool, part_slots:Array}
 ## Creature record shape: {entity:Dictionary,
 ##   local_position:Vector2, target:Vector2, pause:float,
 ##   phase:float, heading:float, lean:float,
@@ -70,6 +80,9 @@ const FLORA_GROWTH_SCALE := 0.87
 
 var world_seed: String = BioForgeWorldGen.DEFAULT_WORLD_SEED
 var orbit_enabled := true
+## The sky, wired by main: flora cheap-life reads its phase
+## (puffbell hour). Null in headless tests that skip the sky.
+var sky: BioForgeSky
 ## Injectable parked-store path + clock, for the driven test;
 ## production leaves both at their defaults.
 var parked_path: String = BioForgeParkedSnapshots.DEFAULT_PATH
@@ -234,6 +247,75 @@ func step_simulation(delta: float) -> void:
 	for record: Dictionary in _zones.values():
 		for creature: Dictionary in record["creatures"]:
 			_step_creature(record, creature, delta)
+		for plant: Dictionary in record["plants"]:
+			_place_plant(record, plant)
+
+
+## One plant's instance transforms for this frame (P2b): sway
+## tilt on the whole plant, hub spin on petal-mill hub parts,
+## the puffbell hour on bell and ring. Math lives in
+## BioForgeFloraLife; this only composes and writes instances.
+func _place_plant(record: Dictionary, plant: Dictionary) -> void:
+	var buckets: Dictionary = record["flora_buckets"]
+	var species: String = plant["species"]
+	var origin: Vector3 = plant["origin"]
+	var life: Basis = plant["yaw"]
+	life = life * BioForgeFloraLife.sway_basis(
+		_elapsed, float(plant["phase"]), float(plant["height"]))
+	life = life.scaled(Vector3.ONE * float(plant["scale_factor"]))
+	var spin := Basis.IDENTITY
+	if species == "petal_mill":
+		spin = Basis(Vector3.UP, BioForgeFloraLife.spin_angle(
+			_elapsed, float(plant["phase"])))
+	var puff: Dictionary = {}
+	if species == "puffbell" and bool(plant["mature"]):
+		var day_phase := BioForgeSky.FRESH_PHASE
+		if sky != null:
+			day_phase = sky.phase
+		puff = BioForgeFloraLife.puff_state(day_phase)
+	for slot: Array in plant["part_slots"]:
+		var part: Dictionary = slot[2]
+		var placed := part
+		if species == "petal_mill" and absf(
+				(part["pos"] as Vector3).y
+				- BioForgeFloraLife.PETAL_HUB_Y) < 0.01:
+			# Hub parts orbit the hub center in plant space:
+			# rotate position and basis around the hub axis.
+			placed = part.duplicate()
+			var hub := Vector3(0.0, BioForgeFloraLife.PETAL_HUB_Y, 0.0)
+			placed["pos"] = hub + spin * ((part["pos"] as Vector3) - hub)
+			placed["basis"] = spin * (part["basis"] as Basis)
+		if not puff.is_empty():
+			placed = _puff_part(part, puff, buckets, slot)
+		buckets[slot[0]].set_instance_transform(
+			int(slot[1]),
+			BioForgeBodyBuilder.part_transform(placed, origin, life, 0.0)
+		)
+
+
+## Puffbell bell/ring adjustment (web puffBell/puffRing): the
+## bell swells in place, the ring breathes outward and fades.
+## Ring opacity rides instance color alpha; returns the part
+## to place (stalk passes through untouched).
+func _puff_part(
+	part: Dictionary, puff: Dictionary, buckets: Dictionary, slot: Array
+) -> Dictionary:
+	var shape := String(part["shape"])
+	if shape == "sphere":
+		var bell := part.duplicate()
+		bell["extents"] = (part["extents"] as Vector3) \
+			* float(puff["bell_scale"])
+		return bell
+	if shape == "torus":
+		var ring := part.duplicate()
+		var ring_scale := float(puff["ring_scale"])
+		ring["extents"] = (part["extents"] as Vector3) * Vector3(
+			ring_scale, ring_scale, 1.0)
+		var color: Color = part["color"]
+		color.a = float(puff["ring_opacity"])
+		buckets[slot[0]].set_instance_color(int(slot[1]), color)
+		return ring
+	return part
 
 
 func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> void:
@@ -503,7 +585,7 @@ func _build_zone(coords: Vector2i) -> void:
 	zone_node.position = BioForgeWorldGen.zone_center(coords)
 	add_child(zone_node)
 	_build_ground(zone_node, data)
-	_build_flora(zone_node, data)
+	var flora_built := _build_flora(zone_node, data, coords)
 	var built := _build_fauna(zone_node, data, coords)
 	var record := {
 		"data": data,
@@ -511,6 +593,8 @@ func _build_zone(coords: Vector2i) -> void:
 		"creatures": built["creatures"],
 		"buckets": built["buckets"],
 		"fauna_nodes": built["nodes"],
+		"plants": flora_built["plants"],
+		"flora_buckets": flora_built["buckets"],
 		"census": census,
 		"prey_rose_at_ms": prey_rose_at_ms,
 		"removed": removed,
@@ -519,6 +603,8 @@ func _build_zone(coords: Vector2i) -> void:
 	_zones[_zone_key(coords)] = record
 	for creature: Dictionary in record["creatures"]:
 		_place_creature(record, creature, false)
+	for plant: Dictionary in record["plants"]:
+		_place_plant(record, plant)
 
 
 ## Adjacent parked zones as law donors. A loaded neighbor donates
@@ -617,51 +703,69 @@ func _build_ground(parent: Node3D, data: Dictionary) -> void:
 ## Flora through buckets: every dealt plant replays its exact
 ## web part list (BioForgeFloraBuilder) into shape buckets, glow
 ## parts into emissive buckets with per-instance custom data —
-## the fauna machinery, standing still. Flora stays non-solid
-## (web law); there is no collision here to add.
-func _build_flora(parent: Node3D, data: Dictionary) -> void:
-	var entries: Dictionary = {}
+## the fauna machinery. Since P2b the plants also keep records
+## (phase, height, part slots) so cheap-life can move them;
+## transforms are placed by _place_plant, not baked here.
+## Flora stays non-solid (web law); no collision to add.
+func _build_flora(parent: Node3D, data: Dictionary, coords: Vector2i) -> Dictionary:
+	var part_totals: Dictionary = {}
+	var heights: Dictionary = {}
 	for entity: Dictionary in data["flora"]:
 		var species := String(entity["species"])
 		if not BioForgeFloraBuilder.has_body(species):
 			continue
-		var pos: Vector2 = entity["local_position"]
-		var origin := Vector3(pos.x, 0.0, pos.y)
-		var life := Basis(Vector3.UP, float(entity["rotation"]))
-		life = life.scaled(
-			Vector3.ONE * float(entity["scale"]) * FLORA_GROWTH_SCALE)
 		var body := BioForgeFloraBuilder.body_for(species)
+		if not heights.has(species):
+			heights[species] = BioForgeFloraLife.body_height(body)
 		for part: Dictionary in body["parts"]:
 			var key := BioForgeBodyBuilder.bucket_key(part)
-			if not entries.has(key):
-				entries[key] = []
-			entries[key].append({
-				"transform": BioForgeBodyBuilder.part_transform(
-					part, origin, life, 0.0),
-				"color": part["color"],
-				"emissive": part["emissive"],
-				"emissive_intensity": part["emissive_intensity"],
-			})
-	for key: String in entries.keys():
-		var items: Array = entries[key]
+			part_totals[key] = int(part_totals.get(key, 0)) + 1
+	var buckets: Dictionary = {}
+	for key: String in part_totals.keys():
 		var glow := key.ends_with("_glow")
 		var multi := _empty_multi(
 			key.trim_prefix("part_").trim_suffix("_glow")
 				.trim_suffix("_alpha"),
-			items.size(), glow)
-		for index in range(items.size()):
-			var item: Dictionary = items[index]
-			multi.set_instance_transform(index, item["transform"])
-			multi.set_instance_color(index, item["color"])
-			if glow:
-				var emissive: Color = item["emissive"]
-				emissive.a = float(item["emissive_intensity"])
-				multi.set_instance_custom_data(index, emissive)
+			int(part_totals[key]), glow)
+		buckets[key] = multi
 		var instance := MultiMeshInstance3D.new()
 		instance.multimesh = multi
 		instance.material_override = _bucket_material(
 			key.contains("_alpha"), glow)
 		parent.add_child(instance)
+	var plants: Array[Dictionary] = []
+	var part_cursors: Dictionary = {}
+	for entity: Dictionary in data["flora"]:
+		var species := String(entity["species"])
+		if not BioForgeFloraBuilder.has_body(species):
+			continue
+		var body := BioForgeFloraBuilder.body_for(species)
+		var part_slots: Array = []
+		for part: Dictionary in body["parts"]:
+			var key := BioForgeBodyBuilder.bucket_key(part)
+			var slot_index := int(part_cursors.get(key, 0))
+			part_cursors[key] = slot_index + 1
+			buckets[key].set_instance_color(slot_index, part["color"])
+			if key.ends_with("_glow"):
+				var emissive: Color = part["emissive"]
+				emissive.a = float(part["emissive_intensity"])
+				buckets[key].set_instance_custom_data(slot_index, emissive)
+			part_slots.append([key, slot_index, part])
+		var pos: Vector2 = entity["local_position"]
+		plants.append({
+			"entity": entity,
+			"species": species,
+			"origin": Vector3(pos.x, 0.0, pos.y),
+			"yaw": Basis(Vector3.UP, float(entity["rotation"])),
+			"scale_factor": float(entity["scale"]) * FLORA_GROWTH_SCALE,
+			"phase": BioForgeFloraLife.phase_for(
+				world_seed, coords, String(entity["id"])),
+			"height": float(heights[species]),
+			"mature": BioForgeFloraLife.puffbell_mature(
+				world_seed, coords, String(entity["id"])),
+			"part_slots": part_slots,
+		})
+	return {"plants": plants, "buckets": buckets}
 
 
 ## Fauna through buckets. Bodied species (slice 5) allocate

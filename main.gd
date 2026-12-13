@@ -30,6 +30,7 @@ var _clock_accum := 0.0
 
 func _ready() -> void:
 	_world.orbit_enabled = false
+	_world.sky = _sky
 	_world.setup(BioForgeWorldGen.DEFAULT_WORLD_SEED, _player.camera())
 	_sky.setup(_player.camera(), _environment.environment)
 	_sky.set_world_day_float(_world.world_day_float())
@@ -39,7 +40,7 @@ func _ready() -> void:
 	_hud.touch_look.connect(_player.apply_touch_look)
 	_hud.jump_requested.connect(_player.queue_jump)
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Godot conversion — parity P2: the sky is back. Binary suns cross the day, the ringed giant rides the night, and the glowie bits carry the dark. Zones you leave refill by wandering, births, and the far country. Click to look, Esc releases, Shift sprints, Space jumps.")
+	_hud.set_status("Godot conversion — parity P2b: the plants move. Petal mills spin, puffbells keep the hour, and the whole field sways. Zones you leave refill by wandering, births, and the far country. Click to look, Esc releases, Shift sprints, Space jumps.")
 	_update_zone_label(Vector2i.ZERO)
 
 

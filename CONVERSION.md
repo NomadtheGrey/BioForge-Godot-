@@ -46,7 +46,8 @@ carry over as data; body-building code gets rewritten in GDScript
 - [ ] 10. itch page update / Steam decision.
 
 Status as of 2026-12-13: slices 1-6 landed on wip, glow pass,
-flora fix, and parity P2 day/night/sky landed. Parity order
+flora fix, parity P2 day/night/sky, and P2b flora cheap-life
+(sway, petal-mill spin, puffbell hour) landed. Parity order
 (Adam): flora → day/night/sky → water → creature motion →
 structures → tools/crafting → saves → sound; terrain PARKED;
 pens behind parity.
