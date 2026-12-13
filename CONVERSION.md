@@ -1,0 +1,29 @@
+# BioForge → Godot conversion — checklist
+
+Decision: Adam, 2026-12-13. Repo: NomadtheGrey/BioForge-Godot-
+(note trailing hyphen). Web BioForge stays live as reference.
+Reason: Godot maintainability/turnaround + multi-platform exports
+(web/.exe/.apk). Marketing remains weakest link; hook work parallel.
+
+## Creature models
+No model files to convert — creatures are procedural Three.js code.
+Species designs/data (216 species, 11 biome families, hybrid graph)
+carry over as data; body-building code gets rewritten in GDScript
+(primitives/ArrayMesh), family by family.
+
+## Slices (discrete, verified, playable each step)
+- [x] 1. Scaffold: Godot 4.7 project, manifesto, wiring-only main,
+      WIP branch discipline, conversion checklist in repo.
+      (Landed on wip 2026-12-13; headless boot clean.)
+- [ ] 2. World gen + one biome family + creature spawn/wander.
+- [ ] 3. Player controller + camera + HUD basics.
+- [ ] 4. Remaining biome families (10) + flora/fungus.
+- [ ] 5. Creature bodies per family (procedural GDScript).
+- [ ] 6. One Law of Life: wild layers, census, absence clock.
+- [ ] 7. Pens + managed breeding (Clarissa's request).
+- [ ] 8. Crafting/recipes, tools, structures/base building.
+- [ ] 9. Saves, settings, export presets (web/.exe/.apk).
+- [ ] 10. itch page update / Steam decision.
+
+Status as of 2026-12-13: slice 1 scaffold landed on wip; slice 2
+awaits Adam's word.

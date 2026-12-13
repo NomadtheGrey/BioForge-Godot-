@@ -1,0 +1,27 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly.
+;
+; BioForge — the Godot conversion (Adam's decision, 2026-12-13).
+; The web build (NomadtheGrey/BioForge) stays live as the reference
+; implementation; this project re-grows it slice by slice. See
+; CONVERSION.md for the checklist and CODE_MANIFESTO.md for the law.
+
+config_version=5
+
+[application]
+
+config/name="BioForge"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[display]
+
+window/size/viewport_width=1152
+window/size/viewport_height=648
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
