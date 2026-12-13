@@ -6,14 +6,17 @@ extends RefCounted
 ## bespoke per-species mesh cases (src/game/creatures/
 ## creatureMeshes.ts + creatureMeshesLate.ts) by
 ## ~/workspace/bioforge-godot/extract_bodies.py. Part shape,
-## extents, position, basis and color are the web numbers;
-## emissive is baked into color (MultiMesh instance colors
-## carry no emissive), capsule reads as ellipsoid, tapered
-## cylinders lose their taper — representative, not exact.
+## extents, position, basis and base color are the web
+## numbers. Glow pass 2026-12-13: parts whose web material
+## glows carry an eighth field (emissive_hex,intensity) and
+## bloom through emissive buckets. Capsule reads as
+## ellipsoid, tapered cylinders lose their taper —
+## representative, not exact.
 ## Flight altitude/bob/flap from species.ts/speciesLate.ts.
 ##
 ## Row format: species|altitude,bob_height,bob_rate,flap_rate
 ## Part format: shape|extents|pos|basis_cols|color|alpha|flag
+##   [|emissive_hex,emissive_intensity]  (glow parts only)
 ## flag wL/wR = wing (flaps when the species has a flap rate).
 
 const ROWS: Array[String] = [

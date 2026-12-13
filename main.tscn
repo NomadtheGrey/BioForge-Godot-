@@ -1,9 +1,21 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://world/world_view.gd" id="2_world"]
 [ext_resource type="Script" path="res://player/player_controller.gd" id="3_player"]
 [ext_resource type="Script" path="res://hud/hud.gd" id="4_hud"]
+
+[sub_resource type="Environment" id="Environment_glow"]
+background_mode = 1
+background_color = Color(0.045, 0.085, 0.15, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.55, 0.62, 0.7, 1)
+ambient_light_energy = 0.45
+glow_enabled = true
+glow_intensity = 0.5
+glow_strength = 1.1
+glow_bloom = 0.1
+glow_hdr_threshold = 1.0
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.35
@@ -32,6 +44,9 @@ corner_radius_bottom_left = 4
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_glow")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 0.643, -0.766, 0, 0.766, 0.643, 0, 10, 0)

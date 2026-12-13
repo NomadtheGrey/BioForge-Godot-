@@ -12,18 +12,24 @@ extends RefCounted
 ## keyed by shape. The builder reads species data and owns no
 ## game state; wander and placement live in the world view.
 ##
-## Fidelity: part shape/extents/position/basis/color are the web
-## numbers. Emissive is baked into color, capsules read as
-## ellipsoids, tapered cylinders lose their taper, and the one
-## TubeGeometry spiral reads as a flat torus — representative,
-## not exact.
+## Fidelity: part shape/extents/position/basis/base color are
+## the web numbers. Glow pass (2026-12-13): parts whose web
+## material glows carry emissive color + intensity and ride
+## emissive buckets that bloom (world_view glow shader).
+## Capsules read as ellipsoids, tapered cylinders lose their
+## taper, and the one TubeGeometry spiral reads as a flat
+## torus — representative, not exact.
 ##
 ## Species dictionary shape:
 ## {altitude:float, bob_height:float, bob_rate:float,
 ##  flap_rate:float, parts:Array[Dictionary]}
 ## Part dictionary shape:
 ## {shape:String, extents:Vector3, pos:Vector3, basis:Basis,
-##  color:Color, alpha:float, flag:String}
+##  color:Color, alpha:float, flag:String,
+##  emissive:Color, emissive_intensity:float}
+## Row format: shape|extents|pos|basis_cols|color|alpha|flag
+## with an optional eighth field emissive_hex,intensity on
+## glowing parts; seven-field rows parse as non-glowing.
 
 # Family body tables landed so far; grows one entry per slice 5
 # family landing, in hop order. (Static var, not const: class
@@ -58,13 +64,18 @@ static func bodied_species() -> Array:
 
 
 ## Bucket key for a part: shape, split by transparency so alpha
-## parts ride a blending material and opaque parts never sort.
-## Prefixed so part buckets never collide with the placeholder
-## feature buckets (cone/box/torus) in the same zone record.
+## parts ride a blending material and opaque parts never sort,
+## and by glow so emissive parts ride the emissive shader
+## bucket. Prefixed so part buckets never collide with the
+## placeholder feature buckets (cone/box/torus) in the same
+## zone record. Key shape: part_<shape>[_alpha][_glow].
 static func bucket_key(part: Dictionary) -> String:
+	var key := "part_" + String(part["shape"])
 	if float(part["alpha"]) < 0.999:
-		return "part_" + String(part["shape"]) + "_alpha"
-	return "part_" + String(part["shape"])
+		key += "_alpha"
+	if float(part.get("emissive_intensity", 0.0)) > 0.0:
+		key += "_glow"
+	return key
 
 
 ## Instance transform for one part of one creature. Creature
@@ -129,7 +140,8 @@ static func _parse_rows(rows: Array) -> void:
 	var current: Dictionary = {}
 	for row: String in rows:
 		var fields := row.split("|")
-		# A species header has exactly two fields; parts have seven.
+		# A species header has exactly two fields; parts have
+		# seven, or eight when the part glows (emissive field).
 		if fields.size() == 2:
 			var flight := fields[1].split(",")
 			current = {
@@ -149,6 +161,12 @@ static func _parse_rows(rows: Array) -> void:
 		)
 		var color := Color.html(fields[4])
 		color.a = float(fields[5])
+		var emissive := Color.BLACK
+		var emissive_intensity := 0.0
+		if fields.size() >= 8:
+			var glow_fields := fields[7].split(",")
+			emissive = Color.html(glow_fields[0])
+			emissive_intensity = float(glow_fields[1])
 		(current["parts"] as Array).append({
 			"shape": fields[0],
 			"extents": _vec3(fields[1]),
@@ -157,6 +175,8 @@ static func _parse_rows(rows: Array) -> void:
 			"color": color,
 			"alpha": float(fields[5]),
 			"flag": fields[6],
+			"emissive": emissive,
+			"emissive_intensity": emissive_intensity,
 		})
 
 

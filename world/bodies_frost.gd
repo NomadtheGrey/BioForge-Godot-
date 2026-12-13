@@ -6,14 +6,17 @@ extends RefCounted
 ## bespoke per-species mesh cases (src/game/creatures/
 ## creatureMeshes.ts + creatureMeshesLate.ts) by
 ## ~/workspace/bioforge-godot/extract_bodies.py. Part shape,
-## extents, position, basis and color are the web numbers;
-## emissive is baked into color (MultiMesh instance colors
-## carry no emissive), capsule reads as ellipsoid, tapered
-## cylinders lose their taper — representative, not exact.
+## extents, position, basis and base color are the web
+## numbers. Glow pass 2026-12-13: parts whose web material
+## glows carry an eighth field (emissive_hex,intensity) and
+## bloom through emissive buckets. Capsule reads as
+## ellipsoid, tapered cylinders lose their taper —
+## representative, not exact.
 ## Flight altitude/bob/flap from species.ts/speciesLate.ts.
 ##
 ## Row format: species|altitude,bob_height,bob_rate,flap_rate
 ## Part format: shape|extents|pos|basis_cols|color|alpha|flag
+##   [|emissive_hex,emissive_intensity]  (glow parts only)
 ## flag wL/wR = wing (flaps when the species has a flap rate).
 
 const ROWS: Array[String] = [
@@ -43,10 +46,10 @@ const ROWS: Array[String] = [
 	"frost_stag|0,0,0,0",
 	"sphere|1.1,2.1,1.1|0,1.05,0|1,0,0,0,0,1,0,-1,0|94a3b8|1|",
 	"sphere|0.48,0.54,0.78|0,1.35,0.95|1,0,0,0,1,0,0,0,1|94a3b8|1|",
-	"cone|0.1,0.7,0.1|-0.22,1.85,0.85|0.8776,0.4794,0,-0.4794,0.8776,0,0,0,1|eeffff|1|",
-	"cone|0.07,0.4,0.07|-0.38,1.95,0.82|0.6216,0.7833,0,-0.7833,0.6216,0,0,0,1|eeffff|1|",
-	"cone|0.1,0.7,0.1|0.22,1.85,0.85|0.8776,-0.4794,0,0.4794,0.8776,0,0,0,1|eeffff|1|",
-	"cone|0.07,0.4,0.07|0.38,1.95,0.82|0.6216,-0.7833,0,0.7833,0.6216,0,0,0,1|eeffff|1|",
+	"cone|0.1,0.7,0.1|-0.22,1.85,0.85|0.8776,0.4794,0,-0.4794,0.8776,0,0,0,1|e0f2fe|1||38bdf8,0.25",
+	"cone|0.07,0.4,0.07|-0.38,1.95,0.82|0.6216,0.7833,0,-0.7833,0.6216,0,0,0,1|e0f2fe|1||38bdf8,0.25",
+	"cone|0.1,0.7,0.1|0.22,1.85,0.85|0.8776,-0.4794,0,0.4794,0.8776,0,0,0,1|e0f2fe|1||38bdf8,0.25",
+	"cone|0.07,0.4,0.07|0.38,1.95,0.82|0.6216,-0.7833,0,0.7833,0.6216,0,0,0,1|e0f2fe|1||38bdf8,0.25",
 	"grave_owl|2.7,0.25,1.7,4.2",
 	"sphere|0.323,0.357,0.323|0,0,0|1,0,0,0,1,0,0,0,1|f5f5f4|1|",
 	"sphere|0.22,0.22,0.121|0,0.05,0.1|1,0,0,0,1,0,0,0,1|ffffff|1|",
@@ -76,8 +79,8 @@ const ROWS: Array[String] = [
 	"cylinder|0.012,0.17,0.012|0.06,0.08,-0.05|1,0,0,0,1,0,0,0,1|94a3b8|1|",
 	"sphere|0.05,0.02,0.08|0.06,0.01,-0.05|1,0,0,0,1,0,0,0,1|f8fafc|1|",
 	"rime_puff|0,0,0,0",
-	"sphere|0.8,0.8,0.8|0,0.4,0|1,0,0,0,1,0,0,0,1|e4ffff|1|",
-	"sphere|0.22,0.22,0.22|0,0.9,0.18|1,0,0,0,1,0,0,0,1|0bffff|1|",
+	"sphere|0.8,0.8,0.8|0,0.4,0|1,0,0,0,1,0,0,0,1|e0f2fe|1||0c4a6e,0.3",
+	"sphere|0.22,0.22,0.22|0,0.9,0.18|1,0,0,0,1,0,0,0,1|06b6d4|1||06b6d4,0.9",
 	"seep_midge|0.7,0.15,3,14",
 	"sphere|0.04,0.04,0.04|0,0,0|1,0,0,0,1,0,0,0,1|e0f2fe|1|",
 	"plane|0.07,0.03,0|-0.04,0.01,0|1,0,0,0,0,-1,0,1,0|f8fafc|0.6|wL",

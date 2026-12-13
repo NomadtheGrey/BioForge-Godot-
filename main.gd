@@ -4,6 +4,9 @@ extends Node3D
 ## Slice 4 connects the seeded eleven-family world, first-person player,
 ## and HUD; slice 5 gave all 194 species their web bodies; slice 6
 ## set the One Law of Life running (wandering, births, far country).
+## The glow pass (2026-12-13) put a WorldEnvironment in the scene:
+## sky + ambient + bloom for emissive parts. Numbers DRAFT; no day
+## cycle yet, so bloom is always on.
 ## World dealing/rendering/wander live in world/, movement
 ## and vitals in player/player_controller.gd, and bars/touch
 ## controls in hud/hud.gd. This file only wires signals and zone
@@ -26,7 +29,7 @@ func _ready() -> void:
 	_hud.touch_look.connect(_player.apply_touch_look)
 	_hud.jump_requested.connect(_player.queue_jump)
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Godot conversion — slice 6 done: the One Law of Life runs. Zones you leave refill by wandering, births, and the far country. Walk out and the land changes. Click to look, Esc releases, Shift sprints, Space jumps.")
+	_hud.set_status("Godot conversion — slice 6 done, glow pass in: the One Law of Life runs and bioluminescence blooms. Zones you leave refill by wandering, births, and the far country. Walk out and the land changes. Click to look, Esc releases, Shift sprints, Space jumps.")
 	_update_zone_label(Vector2i.ZERO)
 
 

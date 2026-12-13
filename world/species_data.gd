@@ -47,6 +47,97 @@ const HYBRID_SIGNATURE := {
 	"living": "dusk_grass",
 }
 
+# Glow pass (2026-12-13): flora species whose web mesh case
+# (floraMeshes.ts + floraMeshesLate.ts) carries an emissive
+# material, with the dominant emissive color,intensity (highest
+# intensity, then most uses; bell_bloom glows via the shared
+# default bell, biolumViolet). Flora dress here is still
+# representative primitives, so the crown glows whole — the web
+# part-level truth arrives with real flora meshes.
+const FLORA_GLOW := {
+	"amber_bloom": "92400e,0.3",
+	"antenna_shroom": "7c3aed,0.9",
+	"bell_bloom": "a855f7,0.85",
+	"bog_lantern": "65a30d,0.9",
+	"bounce_shroom": "a855f7,0.85",
+	"charnel_bloom": "b45309,0.5",
+	"cinder_bloom": "ff7a2a,1.2",
+	"coal_cap": "ea580c,0.25",
+	"compass_cress": "155e75,0.35",
+	"dark_cap": "1d4ed8,0.4",
+	"doorstep_rose": "9f1239,0.35",
+	"dusk_grass": "a21caf,0.5",
+	"echo_reed": "0f766e,0.5",
+	"ember_ivy": "ea580c,0.5",
+	"flame_lily": "991b1b,0.4",
+	"forge_bloom": "ea580c,0.55",
+	"ghost_orchid": "94a3b8,0.3",
+	"glass_cap": "0e7490,0.6",
+	"glass_fern": "0e7490,0.5",
+	"gloam_fern": "0f766e,0.55",
+	"gloom_cap": "2563eb,0.8",
+	"glow_fungus": "06b6d4,0.9",
+	"glow_spore_cluster": "06b6d4,0.9",
+	"glowcap": "22c55e,1.1",
+	"glyph_cap": "4d7c0f,0.5",
+	"grave_vine": "94a3b8,0.25",
+	"gravebloom": "b9832f,0.7",
+	"gulp_lily": "9d174d,0.3",
+	"heartbloom": "dc2626,1.2",
+	"hearth_cap": "9a3412,0.3",
+	"hearthroot": "9a3412,0.35",
+	"heartroot": "59331a,0.35",
+	"ice_grass": "1d4ed8,0.6",
+	"lake_jelly": "16a34a,0.5",
+	"lantern_fern": "06b6d4,0.9",
+	"lightcreep": "65a30d,0.7",
+	"meltcap": "a855f7,0.3",
+	"mirror_cap": "334155,0.4",
+	"mirror_lily": "d97706,0.7",
+	"mirror_reed": "0369a1,0.5",
+	"night_candle": "854d0e,0.25",
+	"obsidian_bloom": "7c3aed,1.1",
+	"petal_mill": "ec4899,0.85",
+	"precursor_bloom": "d9a41f,0.9",
+	"prism_cluster": "a855f7,0.85",
+	"prism_reed": "5eead4,0.7",
+	"puffbell": "7e22ce,0.25",
+	"quiver_cap": "155e75,0.3",
+	"raincatcher": "0369a1,0.3",
+	"ribbon_moss": "06b6d4,0.9",
+	"rime_spire": "a5d8ff,0.5",
+	"saltcap": "155e75,0.35",
+	"saltroot": "155e75,0.4",
+	"sap_weaver": "f59e0b,0.8",
+	"scar_cap": "7f1d1d,0.3",
+	"smoke_tree": "ea580c,0.9",
+	"snap_trap": "7f1d1d,0.4",
+	"snowbell": "38bdf8,0.3",
+	"song_cap": "1d4ed8,0.25",
+	"static_cap": "a16207,0.35",
+	"stormcap": "7c3aed,0.35",
+	"stormcatcher": "f59e0b,1.1",
+	"stormroot": "d97706,0.8",
+	"sump_cap": "16a34a,0.8",
+	"sun_cap": "a16207,0.3",
+	"sunshard_cluster": "f59e0b,0.8",
+	"tending_vine": "f59e0b,1.0",
+	"thaw_rose": "be185d,0.25",
+	"vent_rose": "d97706,0.7",
+	"wrongbloom": "d97706,0.6",
+	"zot_star": "a16207,0.4",
+}
+
+
+## Emissive truth for a flora species: {color:Color,
+## intensity:float}, or {} when the species does not glow.
+static func flora_glow(id: String) -> Dictionary:
+	if not FLORA_GLOW.has(id):
+		return {}
+	var fields := String(FLORA_GLOW[id]).split(",")
+	return {"color": Color.html(fields[0]), "intensity": float(fields[1])}
+
+
 const FLORA_ROWS: Array[String] = [
 	"gulp_lily|Gulp Lily|flora|wetland|mirror_marsh|||0|3|10|4|1.1",
 	"waygrass|Waygrass|flora|meadow,storm,bone,saltglass||||0|4|6|3|1.0",

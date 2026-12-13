@@ -45,8 +45,9 @@ carry over as data; body-building code gets rewritten in GDScript
 - [ ] 9. Saves, settings, export presets (web/.exe/.apk).
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-13: slices 1-6 landed on wip;
-slice 7 (pens + managed breeding) awaits Adam's word.
+Status as of 2026-12-13: slices 1-6 landed on wip, glow pass
+landed (emissive bloom); slice 7 (pens + managed breeding)
+awaits Adam's word.
 
 Canonical conversion record: the tracker home
 (~/workspace/bioforge-godot/CONVERSION.md); this repo copy is
@@ -57,10 +58,11 @@ the checklist plus the known-gaps list below.
   build either (no case in creatureMeshes; renders the default
   amber sphere). Adam to rule: design it a real body later, or
   keep the honest sphere. (Jotted 2026-12-13 at Adam's ask.)
-- GLOW PASS not yet: emissive parts (glowing eyes, lantern bits)
-  have their color baked into albedo — bright, but no bloom.
-  Fix is a WorldEnvironment glow (bloom) + emissive bucket with
-  energy > 1. Cheap; unscheduled.
+- GLOW PASS DONE 2026-12-13 (Adam's word): emissive truth
+  re-extracted from the web cases (181 parts / 60 fauna species;
+  71 flora species crown-glow), emissive buckets + shader +
+  WorldEnvironment bloom. Numbers DRAFT; bloom always on (no
+  day cycle yet). Burrow Mouse left flat per Adam's ruling.
 - Capsules read as ellipsoids; tapered cylinders lose taper;
   spiral_moth's tube spiral reads as a flat torus.
 - No swim/dive/steam/Brownian motion flavors yet; pond/river
