@@ -41,11 +41,14 @@ func _ready() -> void:
 	_hud.touch_look.connect(_player.apply_touch_look)
 	_hud.jump_requested.connect(_player.queue_jump)
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Godot conversion — parity P3: water. Ponds and rivers deal exactly as the web seed deals them — lava in ember country, brine on the saltglass, swimmers home at last. Wade slow, swim slower, mind the lava. Click to look, Esc releases, Shift sprints, Space jumps.")
+	_hud.set_status("Godot conversion — parity P4: creature motion. The wild wanders on web chances, idles with a bounded Brownian wiggle, blink hares blink, hunters stop and regard you. Click to look, Esc releases, Shift sprints, Space jumps.")
 	_update_zone_label(Vector2i.ZERO)
 
 
 func _process(delta: float) -> void:
+	# Hunter alert regard reads the player's position (P4).
+	_world.player_position = _player.global_position
+	_world.has_player = true
 	# The world's clock (web HUD day/night row): Day is the
 	# wall-clock age, the dial is the sun's phase. Refreshed on
 	# the same once-a-second tick the web panel recomputes on.

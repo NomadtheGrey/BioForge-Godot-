@@ -19,8 +19,13 @@ extends Node3D
 ## (BioForgeBodyBuilder) render as their web part lists through
 ## shape buckets; species whose family has not landed yet keep
 ## the slice 2/4 placeholder dress (body/head/legs/feature).
-## Cheap life only: gait bob, turn lean, idle breathing, wing
-## flap and flight bob from the web flight specs, the puff hop.
+## Cheap life: wing flap and flight bob from the web flight
+## specs, the puff hop. Parity P4 batch 1 (2026-12-13) added
+## the web wander model, Brownian idle wiggle, blink hare,
+## hermit day-hold, boiler-crab steam, and hunter alert
+## regard (BioForgeCreatureMotion owns the census and math),
+## and retired the DRAFT gait bob / turn lean / breathing —
+## web creatures have none of them.
 ##
 ## Glow pass (2026-12-13, Adam's word): emissive creature and
 ## flora parts ride emissive buckets — per-instance
@@ -69,8 +74,9 @@ extends Node3D
 ## Plant record shape: {entity:Dictionary, phase:float,
 ##   height:float, mature:bool, part_slots:Array}
 ## Creature record shape: {entity:Dictionary,
-##   local_position:Vector2, target:Vector2, pause:float,
-##   phase:float, heading:float, lean:float,
+##   local_position:Vector2, target:Vector2,
+##   phase:float, heading:float, alert:bool,
+##   wiggle:Dictionary, steam_slot:int,
 ##   rng:RandomNumberGenerator, body_index:int, leg_start:int,
 ##   feature_start:int, part_slots:Array}
 ## Part slot shape: [bucket_key:String, index:int, part:Dictionary]
@@ -93,6 +99,11 @@ var orbit_enabled := true
 ## The sky, wired by main: flora cheap-life reads its phase
 ## (puffbell hour). Null in headless tests that skip the sky.
 var sky: BioForgeSky
+## The player's world position, wired by main each frame:
+## hunter alert regard reads it. Null-safe via has_player —
+## headless tests that skip the player get no regard.
+var player_position := Vector3.ZERO
+var has_player := false
 ## Injectable parked-store path + clock, for the driven test;
 ## production leaves both at their defaults.
 var parked_path: String = BioForgeParkedSnapshots.DEFAULT_PATH
@@ -338,52 +349,82 @@ func _puff_part(
 func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> void:
 	# Live aging on the shared field (web useWorldEntities): one
 	# game day is 600 s; parked aging is the resolver's office.
-	var live_entity: Dictionary = creature["entity"]
-	if live_entity.has("age_days"):
-		live_entity["age_days"] = float(live_entity["age_days"]) + delta / 600.0
+	var entity: Dictionary = creature["entity"]
+	if entity.has("age_days"):
+		entity["age_days"] = float(entity["age_days"]) + delta / 600.0
+	# Idle wiggle advances every frame, alert or ambling: it is
+	# how the body is drawn, never where it stands.
+	BioForgeCreatureMotion.wiggle_step(creature["wiggle"], delta)
 	var rng: RandomNumberGenerator = creature["rng"]
-	var pause: float = creature["pause"]
-	if pause > 0.0:
-		creature["pause"] = maxf(0.0, pause - delta)
-		creature["lean"] = lerpf(float(creature["lean"]), 0.0, minf(1.0, delta * 4.0))
+	var position: Vector2 = creature["local_position"]
+	var species := String(creature["species"])
+
+	# Hunter alert regard (web danger doctrine): a wild hunter
+	# inside its aggro range stops and faces you, in every
+	# difficulty. Chase and bite wait for modes (batch 3);
+	# the tell lands now. Provoked-only giants never regard.
+	var alert := false
+	var alert_range := float(creature["alert_range"])
+	if has_player and alert_range > 0.0:
+		var center := BioForgeWorldGen.zone_center(record["data"]["coords"])
+		var player_local := Vector2(
+			player_position.x - center.x, player_position.z - center.z)
+		if position.distance_to(player_local) <= alert_range:
+			alert = true
+			creature["heading"] = atan2(
+				player_local.x - position.x,
+				player_local.y - position.y)
+	creature["alert"] = alert
+	if alert:
 		_place_creature(record, creature, false)
 		return
 
-	var position: Vector2 = creature["local_position"]
+	# Web wander: re-roll chances per 10 Hz tick, converted to
+	# this frame's dt. At target the re-roll is restless
+	# (short pauses, long roams); en route it stays rare so a
+	# walk actually finishes. No invented pause timer.
 	var target: Vector2 = creature["target"]
-	var to_target := target - position
-	var distance := to_target.length()
-	if distance <= WANDER_ARRIVAL:
-		creature["pause"] = rng.randf_range(1.0, 4.0) # DRAFT pause
-		creature["target"] = _clamp_anchor(live_entity, _clamp_wander(position + Vector2(
+	var at_target := position.distance_to(target) <= WANDER_ARRIVAL
+	var chance := BioForgeCreatureMotion.wander_chance(at_target, delta)
+	if rng.randf() < chance:
+		target = _clamp_anchor(entity, _clamp_wander(position + Vector2(
 			rng.randf_range(-WANDER_RADIUS * 0.5, WANDER_RADIUS * 0.5),
 			rng.randf_range(-WANDER_RADIUS * 0.5, WANDER_RADIUS * 0.5)
 		)))
-		_place_creature(record, creature, false)
-		return
+		creature["target"] = target
+		# The blink (slice 38): the blink hare does not walk to
+		# its new target — it is simply THERE, most of the time.
+		if species == "blink_hare" \
+				and rng.randf() < BioForgeCreatureMotion.BLINK_CHANCE:
+			position = target
+			creature["local_position"] = position
 
-	var entity: Dictionary = creature["entity"]
-	var speed: float = entity["speed"]
-	var step := minf(distance, speed * delta)
-	position += to_target.normalized() * step
-	creature["local_position"] = _clamp_wander(position)
-	var new_heading := atan2(to_target.x, to_target.y)
-	# Turn lean (cheap life, DRAFT): roll into the turn, smoothed
-	# so a heading snap reads as a bank, not a teleport.
-	var turn := angle_difference(float(creature["heading"]), new_heading)
-	var lean_target := clampf(-turn * 1.6, -0.18, 0.18)
-	creature["lean"] = lerpf(float(creature["lean"]), lean_target, minf(1.0, delta * 6.0))
-	creature["heading"] = new_heading
-	_place_creature(record, creature, true)
+	var to_target := target - position
+	var distance := to_target.length()
+	var moving := false
+	if distance > WANDER_ARRIVAL:
+		creature["heading"] = atan2(to_target.x, to_target.y)
+		# The hermit's schedule (slice 42): by day it is
+		# scenery — a husk that does not walk while the light
+		# is up. It walks only in the night band, very slowly,
+		# preferably unobserved. Heading still turns (web).
+		var hermit_holds := species == "hollow_hermit" and sky != null \
+			and sky.phase >= 0.25 and sky.phase < 0.75
+		if not hermit_holds:
+			var step := minf(distance, float(entity["speed"]) * delta)
+			position += to_target.normalized() * step
+			creature["local_position"] = _clamp_wander(position)
+			moving = true
+	_place_creature(record, creature, moving)
 
 
 ## Writes one creature's instance transforms into its zone
 ## buckets. Bodied species (slice 5) place their extracted web
 ## parts; the rest keep the placeholder dress below.
-func _place_creature(record: Dictionary, creature: Dictionary, moving: bool) -> void:
+func _place_creature(record: Dictionary, creature: Dictionary, _moving: bool) -> void:
 	var part_slots: Array = creature["part_slots"]
 	if not part_slots.is_empty():
-		_place_bodied(record, creature, moving)
+		_place_bodied(record, creature, _moving)
 		return
 	var buckets: Dictionary = record["buckets"]
 	var entity: Dictionary = creature["entity"]
@@ -391,15 +432,17 @@ func _place_creature(record: Dictionary, creature: Dictionary, moving: bool) -> 
 	var body_scale: Vector3 = def["body_scale"]
 	var scale_factor: float = entity["scale"] * BioForgeOneLaw.age_scale(entity)
 	var local_position: Vector2 = creature["local_position"]
-	var phase: float = creature["phase"]
 	var bob := 0.0
-	if moving:
-		bob = absf(sin(_elapsed * 7.0 + phase)) * 0.05 # DRAFT gait bob
 	var water_lift := _water_lift(record, creature, 0.0)
 	if water_lift > -900.0:
 		bob = water_lift
-	var origin := Vector3(local_position.x, bob, local_position.y)
-	var yaw := Basis(Vector3.UP, float(creature["heading"]))
+	# Brownian idle wiggle (P4): centimeters of drawn offset
+	# and rock, never simulated position.
+	var wiggle: Vector3 = creature["wiggle"]["sample"]
+	var origin := Vector3(
+		local_position.x + wiggle.x, bob, local_position.y + wiggle.y)
+	var yaw := Basis(Vector3.UP, float(creature["heading"])) \
+		* Basis(Vector3.BACK, wiggle.z)
 	var index: int = creature["body_index"]
 
 	_set_instance(buckets["body"], index,
@@ -428,9 +471,10 @@ func _place_creature(record: Dictionary, creature: Dictionary, moving: bool) -> 
 
 ## Slice 5 placement: web parts plus cheap life. Flight species
 ## ride at their web altitude with its bob; the puffs hop (web
-## updateFaunaMesh); wings flap at the web flap rate. Gait bob,
-## turn lean and idle breathing are DRAFT conversion dress.
-func _place_bodied(record: Dictionary, creature: Dictionary, moving: bool) -> void:
+## updateFaunaMesh); wings flap at the web flap rate. P4 adds
+## the Brownian idle wiggle and the boiler crab's steam vent,
+## and retires the DRAFT gait bob / lean / breathing.
+func _place_bodied(record: Dictionary, creature: Dictionary, _moving: bool) -> void:
 	var buckets: Dictionary = record["buckets"]
 	var entity: Dictionary = creature["entity"]
 	var species := String(entity["species"])
@@ -445,33 +489,55 @@ func _place_bodied(record: Dictionary, creature: Dictionary, moving: bool) -> vo
 		lift = altitude + sin(_elapsed * float(body["bob_rate"]) + phase) * float(body["bob_height"])
 	if species == "soft_puff" or species == "rime_puff":
 		lift = absf(sin(_elapsed * 6.0 + phase)) * 0.25
-	if moving and altitude <= 0.0 and species != "soft_puff" and species != "rime_puff":
-		lift = absf(sin(_elapsed * 7.0 + phase)) * 0.05 # DRAFT gait bob
 	# Water ride (P3) overrides the ground line, web order:
 	# swim spec, then land-swim; the puff hop stays ashore.
 	var water_lift := _water_lift(record, creature, altitude)
 	if water_lift > -900.0:
 		lift = water_lift
 
-	var breath := 1.0
-	if not moving:
-		breath = 1.0 + sin(_elapsed * 2.0 + phase) * 0.02 # DRAFT idle breathing
+	# Brownian idle wiggle (P4): drawn offset + rock, web
+	# updateFaunaMesh order — after every ride height.
+	var wiggle: Vector3 = creature["wiggle"]["sample"]
 	var life := Basis(Vector3.UP, float(creature["heading"]))
-	life = life * Basis(Vector3.BACK, float(creature["lean"]))
-	life = life.scaled(Vector3.ONE * scale_factor * breath)
-	var origin := Vector3(local_position.x, lift * scale_factor, local_position.y)
+	life = life * Basis(Vector3.BACK, wiggle.z)
+	life = life.scaled(Vector3.ONE * scale_factor)
+	var origin := Vector3(
+		local_position.x + wiggle.x,
+		lift * scale_factor,
+		local_position.y + wiggle.y)
 
 	var flap := 0.0
 	var flap_rate: float = body["flap_rate"]
 	if flap_rate > 0.0:
 		flap = sin(_elapsed * flap_rate + phase) * 0.3
 
+	# Boiler-crab steam (P4): the vent part breathes out on
+	# its seven-second cycle; scale, rise, and opacity ride
+	# the part copy and instance color, puffbell-style.
+	var steam: Dictionary = {}
+	if int(creature["steam_slot"]) >= 0:
+		steam = BioForgeCreatureMotion.steam_state(
+			String(entity["id"]), _elapsed + phase)
+
+	var slot_index := 0
 	for slot: Array in creature["part_slots"]:
 		var part: Dictionary = slot[2]
+		var placed := part
+		if slot_index == int(creature["steam_slot"]):
+			placed = part.duplicate()
+			placed["extents"] = (part["extents"] as Vector3) \
+				* (steam["scale"] as Vector3)
+			var pos: Vector3 = part["pos"]
+			pos.y += float(steam["rise"])
+			placed["pos"] = pos
+			var color: Color = part["color"]
+			color.a = float(steam["opacity"])
+			buckets[slot[0]].set_instance_color(int(slot[1]), color)
 		buckets[slot[0]].set_instance_transform(
 			int(slot[1]),
-			BioForgeBodyBuilder.part_transform(part, origin, life, flap)
+			BioForgeBodyBuilder.part_transform(placed, origin, life, flap)
 		)
+		slot_index += 1
 
 
 func _place_feature(
@@ -564,8 +630,27 @@ func _clamp_anchor(entity: Dictionary, target: Vector2) -> Vector2:
 func _water_lift(
 	record: Dictionary, creature: Dictionary, altitude: float
 ) -> float:
-	var entity: Dictionary = creature["entity"]
-	var species := String(entity["species"])
+	var species := String(creature["species"])
+	if altitude > 0.0 and species != "plunge_duck":
+		return -999.0 # flyers fly; the dive cycle owns its duck
+	var local_position: Vector2 = creature["local_position"]
+	# Liquid lookup cached per 0.5 m cell (P4 perf): the field
+	# math was the sim step's whole cost at 503 creatures
+	# (150 ms/step headless before this cache), and ride
+	# height does not change inside a cell. Depth reads at
+	# cell granularity — a DRAFT adaptation, invisible at the
+	# surface. Time-varying bob/night-rise stay live below.
+	var cell := Vector2i(
+		floori(local_position.x * 2.0), floori(local_position.y * 2.0))
+	var liquid: Dictionary = creature["liquid"]
+	if creature["liquid_cell"] != cell:
+		var center := BioForgeWorldGen.zone_center(record["data"]["coords"])
+		liquid = BioForgeWaterField.liquid_at(world_seed, Vector2(
+			center.x + local_position.x, center.z + local_position.y))
+		creature["liquid"] = liquid
+		creature["liquid_cell"] = cell
+	if liquid.is_empty():
+		return -999.0
 	var swim_depth := BioForgeSpeciesData.swim_depth(species)
 	var in_water_phase := false
 	if BioForgeSpeciesData.DIVE_CYCLE.has(species):
@@ -576,13 +661,6 @@ func _water_lift(
 	var swim_active := swim_depth >= 0.0 \
 		and (altitude <= 0.0 or in_water_phase)
 	if not swim_active and altitude > 0.0:
-		return -999.0 # flyers fly; the dive cycle owns its duck
-	var data: Dictionary = record["data"]
-	var center := BioForgeWorldGen.zone_center(data["coords"])
-	var local_position: Vector2 = creature["local_position"]
-	var liquid := BioForgeWaterField.liquid_at(world_seed, Vector2(
-		center.x + local_position.x, center.z + local_position.y))
-	if liquid.is_empty():
 		return -999.0
 	var bob := sin(_elapsed * 1.4 + float(creature["phase"])) * 0.04
 	if swim_active:
@@ -1137,20 +1215,33 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 		# A law arrival carries its interior target and walks at
 		# once; a dealt resident re-rolls a nearby wander target.
 		var target: Vector2 = entity.get("target", local_position)
-		var pause := 0.0
 		if target.distance_to(local_position) <= WANDER_ARRIVAL:
 			target = _clamp_wander(local_position + Vector2(
 				rng.randf_range(-6.0, 6.0), rng.randf_range(-6.0, 6.0)
 			))
-			pause = rng.randf_range(0.0, 2.0)
+		# The boiler crab's steam vent part: the alpha-0 sphere
+		# at the vent nub (web steamPuff, extracted invisible).
+		var steam_slot := -1
+		if String(entity["species"]) == "boiler_crab":
+			var index := 0
+			for slot: Array in part_slots:
+				if float(slot[2]["alpha"]) <= 0.0:
+					steam_slot = index
+				index += 1
 		creatures.append({
 			"entity": entity,
 			"local_position": local_position,
 			"target": _clamp_anchor(entity, _clamp_wander(target)),
-			"pause": pause,
 			"phase": rng.randf_range(0.0, TAU),
 			"heading": float(entity["rotation"]),
-			"lean": 0.0,
+			"alert": false,
+			"alert_range": BioForgeCreatureMotion.alert_range(entity),
+			"species": String(entity["species"]),
+			"liquid": {},
+			"liquid_cell": Vector2i(99999, 99999),
+			"wiggle": BioForgeCreatureMotion.wiggle_new(
+				String(entity["id"]), String(entity["species"])),
+			"steam_slot": steam_slot,
 			"rng": rng,
 			"body_index": body_index,
 			"leg_start": leg_start,

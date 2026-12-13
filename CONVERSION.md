@@ -46,8 +46,9 @@ carry over as data; body-building code gets rewritten in GDScript
 - [ ] 10. itch page update / Steam decision.
 
 Status as of 2026-12-13: slices 1-6 landed on wip, glow pass,
-flora fix, parity P2 day/night/sky, P2b flora cheap-life, and
-P3 water (flat grid-look, exact web dealing) landed. Parity order
+flora fix, parity P2 day/night/sky, P2b flora cheap-life,
+P3 water (flat grid-look, exact web dealing), and P4 batch 1
+creature motion landed. Parity order
 (Adam): flora → day/night/sky → water → creature motion →
 structures → tools/crafting → saves → sound; terrain PARKED;
 pens behind parity.
@@ -86,5 +87,10 @@ the checklist plus the known-gaps list below.
   spiral_moth's tube spiral reads as a flat torus; flora
   hemisphere caps read as half-height ellipsoids, open cones
   solid.
-- No swim/dive/steam/Brownian motion flavors yet; pond/river
-  species deal nowhere until landforms exist.
+- MOTION P4 BATCH 1 DONE 2026-12-13: web wander model,
+  Brownian idle wiggle (all species), blink hare, hermit
+  day-hold, boiler-crab steam, hunter alert regard; DRAFT
+  bob/lean/breathing retired. Batch 2 = social/species
+  engines; batch 3 gated on taming/modes/tools. Census in
+  world/creature_motion.gd. (Swim/dive landed with P3;
+  pond/river species deal again.)
