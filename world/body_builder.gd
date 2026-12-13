@@ -153,31 +153,37 @@ static func _parse_rows(rows: Array) -> void:
 			}
 			_cache[fields[0]] = current
 			continue
-		var basis_values := fields[3].split(",")
-		var basis := Basis(
-			Vector3(float(basis_values[0]), float(basis_values[1]), float(basis_values[2])),
-			Vector3(float(basis_values[3]), float(basis_values[4]), float(basis_values[5])),
-			Vector3(float(basis_values[6]), float(basis_values[7]), float(basis_values[8]))
-		)
-		var color := Color.html(fields[4])
-		color.a = float(fields[5])
-		var emissive := Color.BLACK
-		var emissive_intensity := 0.0
-		if fields.size() >= 8:
-			var glow_fields := fields[7].split(",")
-			emissive = Color.html(glow_fields[0])
-			emissive_intensity = float(glow_fields[1])
-		(current["parts"] as Array).append({
-			"shape": fields[0],
-			"extents": _vec3(fields[1]),
-			"pos": _vec3(fields[2]),
-			"basis": basis,
-			"color": color,
-			"alpha": float(fields[5]),
-			"flag": fields[6],
-			"emissive": emissive,
-			"emissive_intensity": emissive_intensity,
-		})
+		(current["parts"] as Array).append(parse_part_row(fields))
+
+
+## One part row as a part dictionary. Shared with the flora
+## builder: one part-row format for all life, fauna and flora.
+static func parse_part_row(fields: PackedStringArray) -> Dictionary:
+	var basis_values := fields[3].split(",")
+	var basis := Basis(
+		Vector3(float(basis_values[0]), float(basis_values[1]), float(basis_values[2])),
+		Vector3(float(basis_values[3]), float(basis_values[4]), float(basis_values[5])),
+		Vector3(float(basis_values[6]), float(basis_values[7]), float(basis_values[8]))
+	)
+	var color := Color.html(fields[4])
+	color.a = float(fields[5])
+	var emissive := Color.BLACK
+	var emissive_intensity := 0.0
+	if fields.size() >= 8:
+		var glow_fields := fields[7].split(",")
+		emissive = Color.html(glow_fields[0])
+		emissive_intensity = float(glow_fields[1])
+	return {
+		"shape": fields[0],
+		"extents": _vec3(fields[1]),
+		"pos": _vec3(fields[2]),
+		"basis": basis,
+		"color": color,
+		"alpha": float(fields[5]),
+		"flag": fields[6],
+		"emissive": emissive,
+		"emissive_intensity": emissive_intensity,
+	}
 
 
 static func _vec3(text: String) -> Vector3:
