@@ -31,7 +31,7 @@ carry over as data; body-building code gets rewritten in GDScript
       Web bodies are bespoke per species (193 switch cases in
       creatureMeshes.ts/creatureMeshesLate.ts); parts extracted
       to data, replayed through MultiMesh shape buckets.
-      Meadow landed 2026-12-13 (44 species); 10 families to go.
+      Meadow + wetland landed 2026-12-13 (72 species); 9 to go.
 - [ ] 6. One Law of Life: wild layers, census, absence clock.
 - [ ] 7. Pens + managed breeding (Clarissa's request).
 - [ ] 8. Crafting/recipes, tools, structures/base building.
