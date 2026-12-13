@@ -485,6 +485,10 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 		buckets[key] = _empty_multi(
 			key.trim_prefix("part_").trim_suffix("_alpha"), int(part_totals[key]))
 	for bucket: String in buckets.keys():
+		# Empty buckets keep their MultiMesh (placement indexes
+		# into it) but get no node: no draw call for no life.
+		if buckets[bucket].instance_count == 0:
+			continue
 		var instance := MultiMeshInstance3D.new()
 		instance.multimesh = buckets[bucket]
 		instance.material_override = _bucket_material(bucket.ends_with("_alpha"))
