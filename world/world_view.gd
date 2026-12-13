@@ -22,6 +22,14 @@ extends Node3D
 ## Cheap life only: gait bob, turn lean, idle breathing, wing
 ## flap and flight bob from the web flight specs, the puff hop.
 ##
+## Glow pass (2026-12-13, Adam's word): emissive creature parts
+## and glowing flora crowns ride emissive buckets — per-instance
+## custom data carries emissive rgb + web intensity into a glow
+## shader (EMISSION = emissive * intensity * GLOW_ENERGY), and
+## the WorldEnvironment in main.tscn blooms what crosses the
+## threshold. No day cycle yet, so bloom is always on; numbers
+## DRAFT until Adam's pin pass.
+##
 ## Slice 6, the One Law: zones park into BioForgeParkedSnapshots
 ## when they unload (and on quit), and resolve immigration
 ## (BioForgeOneLaw) when they load again — wandering, births, the
@@ -40,6 +48,10 @@ extends Node3D
 ## Part slot shape: [bucket_key:String, index:int, part:Dictionary]
 
 const LOAD_RADIUS := 1 # DRAFT: home plus immediate neighbors (3x3)
+# DRAFT glow energy: web intensity 0.85 (biolum palette) lands
+# at 1.36, past the environment's HDR threshold of 1.0; weak
+# emissive (0.1-0.4) stays a sheen, not a halo.
+const GLOW_ENERGY := 1.6
 const WANDER_RADIUS := 12.0
 const WANDER_ARRIVAL := 0.4
 const WANDER_LIMIT := 46.0 # DRAFT zone-bound margin
@@ -583,8 +595,20 @@ func _build_decor(parent: Node3D, data: Dictionary) -> void:
 	parent.add_child(_multi_mesh("sphere", data["flowers"], 0.42, Vector3(0.26, 0.26, 0.26)))
 
 
+## Crown bucket list by key, created on first use (glow keys
+## appear only when a glowing species is dealt).
+func _crown_bucket(crowns: Dictionary, key: String) -> Array:
+	if not crowns.has(key):
+		crowns[key] = []
+	return crowns[key]
+
+
 ## Flora through buckets: one stem MultiMesh, crowns bucketed by
 ## shape. Fern fronds and trap jaws are extra crown instances.
+## Glow pass: species with web emissive truth (FLORA_GLOW) put
+## their crowns in <shape>_glow buckets wearing the emissive
+## color as albedo, so the crown blooms whole (representative
+## dress; part-level truth waits for real flora meshes).
 func _build_flora(parent: Node3D, data: Dictionary) -> void:
 	var stems: Array[Dictionary] = []
 	var crowns: Dictionary = {"sphere": [], "cone": [], "box": [], "cylinder": []}
@@ -593,6 +617,12 @@ func _build_flora(parent: Node3D, data: Dictionary) -> void:
 		var pos: Vector2 = entity["local_position"]
 		var scale_factor: float = entity["scale"]
 		var stem_height: float = def["stem_height"] * scale_factor
+		var glow := BioForgeSpeciesData.flora_glow(String(entity["species"]))
+		var crown_color: Color = def["crown_color"]
+		var crown_key_suffix := ""
+		if not glow.is_empty():
+			crown_color = glow["color"]
+			crown_key_suffix = "_glow"
 		stems.append({
 			"origin": Vector3(pos.x, stem_height * 0.5, pos.y),
 			"rotation": float(entity["rotation"]),
@@ -604,7 +634,7 @@ func _build_flora(parent: Node3D, data: Dictionary) -> void:
 		if form == "fern":
 			for index in range(6):
 				var angle := TAU * float(index) / 6.0
-				crowns["cone"].append({
+				_crown_bucket(crowns, "cone" + crown_key_suffix).append({
 					"origin": Vector3(
 						pos.x + cos(angle) * 0.28 * scale_factor,
 						stem_height + 0.28 * scale_factor,
@@ -613,16 +643,18 @@ func _build_flora(parent: Node3D, data: Dictionary) -> void:
 					"basis": Basis(Vector3.UP, float(entity["rotation"]))
 						* Basis(Vector3(sin(angle), 0.0, -cos(angle)).normalized(), 0.75),
 					"scale": Vector3(0.18, 1.15, 0.18) * scale_factor,
-					"color": def["crown_color"],
+					"color": crown_color,
+					"glow": glow,
 				})
 			continue
 		if form == "trap":
 			for side: float in [-1.0, 1.0]:
-				crowns["box"].append({
+				_crown_bucket(crowns, "box" + crown_key_suffix).append({
 					"origin": Vector3(pos.x, stem_height + 0.18 * scale_factor, pos.y + side * 0.24 * scale_factor),
 					"basis": Basis(Vector3.UP, float(entity["rotation"])) * Basis(Vector3.RIGHT, side * 0.42),
 					"scale": crown_scale * scale_factor,
-					"color": def["crown_color"],
+					"color": crown_color,
+					"glow": glow,
 				})
 			continue
 		var bucket := "sphere"
@@ -634,16 +666,19 @@ func _build_flora(parent: Node3D, data: Dictionary) -> void:
 			bucket = "cylinder"
 		if form == "lily":
 			bucket = "box"
-		crowns[bucket].append({
+		_crown_bucket(crowns, bucket + crown_key_suffix).append({
 			"origin": Vector3(pos.x, stem_height + crown_scale.y * 0.55 * scale_factor, pos.y),
 			"rotation": float(entity["rotation"]),
 			"scale": crown_scale * 2.0 * scale_factor,
-			"color": def["crown_color"],
+			"color": crown_color,
+			"glow": glow,
 		})
 	parent.add_child(_bucket_mesh("cylinder", stems))
 	for bucket: String in crowns.keys():
 		if not crowns[bucket].is_empty():
-			parent.add_child(_bucket_mesh(bucket, crowns[bucket]))
+			parent.add_child(_bucket_mesh(
+				bucket.trim_suffix("_glow"), crowns[bucket],
+				bucket.ends_with("_glow")))
 
 
 ## Fauna through buckets. Bodied species (slice 5) allocate
@@ -689,7 +724,8 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 	}
 	for key: String in part_totals.keys():
 		buckets[key] = _empty_multi(
-			key.trim_prefix("part_").trim_suffix("_alpha"), int(part_totals[key]))
+			key.trim_prefix("part_").trim_suffix("_glow").trim_suffix("_alpha"),
+			int(part_totals[key]), key.ends_with("_glow"))
 	var fauna_nodes: Array[Node] = []
 	for bucket: String in buckets.keys():
 		# Empty buckets keep their MultiMesh (placement indexes
@@ -698,7 +734,8 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 			continue
 		var instance := MultiMeshInstance3D.new()
 		instance.multimesh = buckets[bucket]
-		instance.material_override = _bucket_material(bucket.ends_with("_alpha"))
+		instance.material_override = _bucket_material(
+			bucket.contains("_alpha"), bucket.ends_with("_glow"))
 		parent.add_child(instance)
 		fauna_nodes.append(instance)
 
@@ -727,6 +764,17 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 				buckets[key].set_instance_color(
 					slot_index, _dressed_color(entity, part["color"])
 				)
+				if key.ends_with("_glow"):
+					# Custom data: emissive rgb + web intensity.
+					# The weathered wash greys the glow too — a
+					# far-country stranger's lantern is dimmed
+					# like its coat. Young scale rides the
+					# transform, so it needs no help here.
+					var emissive: Color = _dressed_color(
+						entity, part["emissive"])
+					emissive.a = float(part["emissive_intensity"])
+					buckets[key].set_instance_custom_data(
+						slot_index, emissive)
 				part_slots.append([key, slot_index, part])
 		if part_slots.is_empty():
 			body_index = placeholder_cursor
@@ -803,10 +851,13 @@ func _dressed_color(entity: Dictionary, color: Color) -> Color:
 	return color
 
 
-func _empty_multi(mesh_key: String, count: int) -> MultiMesh:
+func _empty_multi(mesh_key: String, count: int, glow: bool = false) -> MultiMesh:
 	var multi := MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
 	multi.use_colors = true
+	# Glow buckets carry per-instance emissive in custom data;
+	# the flag must be set before instance_count allocates.
+	multi.use_custom_data = glow
 	multi.mesh = _mesh(mesh_key)
 	multi.instance_count = count
 	return multi
@@ -814,9 +865,12 @@ func _empty_multi(mesh_key: String, count: int) -> MultiMesh:
 
 ## Static bucket from authored instance dictionaries:
 ## {origin:Vector3, scale:Vector3, color:Color,
-##  rotation:float (yaw) or basis:Basis}
-func _bucket_mesh(mesh_key: String, items: Array) -> MultiMeshInstance3D:
-	var multi := _empty_multi(mesh_key, items.size())
+##  rotation:float (yaw) or basis:Basis,
+##  glow:{color:Color, intensity:float} (glow buckets only)}
+func _bucket_mesh(
+	mesh_key: String, items: Array, glow: bool = false
+) -> MultiMeshInstance3D:
+	var multi := _empty_multi(mesh_key, items.size(), glow)
 	for index in range(items.size()):
 		var item: Dictionary = items[index]
 		var basis := Basis(Vector3.UP, float(item.get("rotation", 0.0)))
@@ -827,9 +881,14 @@ func _bucket_mesh(mesh_key: String, items: Array) -> MultiMeshInstance3D:
 			Transform3D(basis.scaled(item["scale"]), item["origin"])
 		)
 		multi.set_instance_color(index, item["color"])
+		if glow:
+			var item_glow: Dictionary = item.get("glow", {})
+			var emissive: Color = item_glow.get("color", Color.BLACK)
+			emissive.a = float(item_glow.get("intensity", 0.0))
+			multi.set_instance_custom_data(index, emissive)
 	var instance := MultiMeshInstance3D.new()
 	instance.multimesh = multi
-	instance.material_override = _bucket_material(false)
+	instance.material_override = _bucket_material(false, glow)
 	return instance
 
 
@@ -902,18 +961,54 @@ func _mesh(key: String) -> Mesh:
 
 ## Bucket material: instance colors carry the dress, so vertex
 ## color must feed albedo. Alpha buckets blend; planes and
-## membranes are double-sided like their web materials.
-func _bucket_material(alpha: bool) -> StandardMaterial3D:
-	var key := "bucket_alpha" if alpha else "bucket"
+## membranes are double-sided like their web materials. Glow
+## buckets ride a shader instead: StandardMaterial3D emission
+## cannot read per-instance color, so custom data (emissive rgb
+## + web intensity) feeds EMISSION directly and the environment
+## bloom does the halo. One shader, two render modes.
+func _bucket_material(alpha: bool, glow: bool = false) -> Material:
+	var key := "bucket"
+	if alpha:
+		key += "_alpha"
+	if glow:
+		key += "_glow"
 	if _materials.has(key):
 		return _materials[key]
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 0.85
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	if alpha:
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var material: Material
+	if glow:
+		material = _glow_material(alpha)
+	if not glow:
+		var standard := StandardMaterial3D.new()
+		standard.vertex_color_use_as_albedo = true
+		standard.roughness = 0.85
+		standard.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if alpha:
+			standard.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material = standard
 	_materials[key] = material
+	return material
+
+
+func _glow_material(alpha: bool) -> ShaderMaterial:
+	var shader := Shader.new()
+	var render_mode := "cull_disabled"
+	if alpha:
+		render_mode = "cull_disabled, blend_mix, depth_prepass_alpha"
+	shader.code = (
+		"shader_type spatial;\n"
+		+ "render_mode " + render_mode + ";\n"
+		+ "uniform float glow_energy = " + str(GLOW_ENERGY) + ";\n"
+		+ "varying vec4 glow_data;\n"
+		+ "void vertex() { glow_data = INSTANCE_CUSTOM; }\n"
+		+ "void fragment() {\n"
+		+ "	ALBEDO = COLOR.rgb;\n"
+		+ "	ALPHA = COLOR.a;\n"
+		+ "	EMISSION = glow_data.rgb * glow_data.a * glow_energy;\n"
+		+ "	ROUGHNESS = 0.85;\n"
+		+ "}\n"
+	)
+	var material := ShaderMaterial.new()
+	material.shader = shader
 	return material
 
 

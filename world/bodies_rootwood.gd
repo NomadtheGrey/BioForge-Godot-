@@ -6,20 +6,23 @@ extends RefCounted
 ## bespoke per-species mesh cases (src/game/creatures/
 ## creatureMeshes.ts + creatureMeshesLate.ts) by
 ## ~/workspace/bioforge-godot/extract_bodies.py. Part shape,
-## extents, position, basis and color are the web numbers;
-## emissive is baked into color (MultiMesh instance colors
-## carry no emissive), capsule reads as ellipsoid, tapered
-## cylinders lose their taper — representative, not exact.
+## extents, position, basis and base color are the web
+## numbers. Glow pass 2026-12-13: parts whose web material
+## glows carry an eighth field (emissive_hex,intensity) and
+## bloom through emissive buckets. Capsule reads as
+## ellipsoid, tapered cylinders lose their taper —
+## representative, not exact.
 ## Flight altitude/bob/flap from species.ts/speciesLate.ts.
 ##
 ## Row format: species|altitude,bob_height,bob_rate,flap_rate
 ## Part format: shape|extents|pos|basis_cols|color|alpha|flag
+##   [|emissive_hex,emissive_intensity]  (glow parts only)
 ## flag wL/wR = wing (flaps when the species has a flap rate).
 
 const ROWS: Array[String] = [
 	"amber_snail|0,0,0,0",
 	"sphere|0.18,0.108,0.288|0,0.05,0.08|1,0,0,0,1,0,0,0,1|a8a29e|1|",
-	"sphere|0.28,0.28,0.28|0,0.13,-0.08|1,0,0,0,1,0,0,0,1|ffb10f|0.75|",
+	"sphere|0.28,0.28,0.28|0,0.13,-0.08|1,0,0,0,1,0,0,0,1|f59e0b|0.75||92400e,0.3",
 	"canopy_sloth|2.3,0.05,0.5,0",
 	"sphere|0.646,0.748,0.612|0,0.1,0|1,0,0,0,1,0,0,0,1|78716c|1|",
 	"sphere|0.6,0.3,0.6|0,0.38,0|1,0,0,0,1,0,0,0,1|4d7c0f|1|",
@@ -70,8 +73,8 @@ const ROWS: Array[String] = [
 	"sphere|0.5,0.45,0.575|0,0.3,-1.65|1,0,0,0,1,0,0,0,1|3f6212|1|",
 	"sphere|0.44,0.396,0.506|0,0.3,-2.2|1,0,0,0,1,0,0,0,1|3f6212|1|",
 	"sphere|0.38,0.342,0.437|0,0.3,-2.75|1,0,0,0,1,0,0,0,1|3f6212|1|",
-	"sphere|0.07,0.07,0.07|-0.14,0.42,0.24|1,0,0,0,1,0,0,0,1|ffff1a|1|",
-	"sphere|0.07,0.07,0.07|0.14,0.42,0.24|1,0,0,0,1,0,0,0,1|ffff1a|1|",
+	"sphere|0.07,0.07,0.07|-0.14,0.42,0.24|1,0,0,0,1,0,0,0,1|facc15|1||a16207,0.7",
+	"sphere|0.07,0.07,0.07|0.14,0.42,0.24|1,0,0,0,1,0,0,0,1|facc15|1||a16207,0.7",
 	"rootborer|1.6,0.06,0.9,0",
 	"sphere|0.18,0.18,0.18|0,0,0|1,0,0,0,1,0,0,0,1|d6c9a8|1|",
 	"sphere|0.156,0.156,0.156|0,0,-0.13|1,0,0,0,1,0,0,0,1|d6c9a8|1|",
@@ -90,13 +93,13 @@ const ROWS: Array[String] = [
 	"plane|0.22,0.1,0|-0.12,0.02,-0.01|1,0,0,0,0.0799,-0.9968,0,0.9968,0.0799|78716c|1|wL",
 	"plane|0.22,0.1,0|0.12,0.02,-0.01|1,0,0,0,0.0799,-0.9968,0,0.9968,0.0799|78716c|1|wR",
 	"sap_turtle|0,0,0,0",
-	"sphere|0.88,0.484,1.012|0,0.3,0|1,0,0,0,1,0,0,0,1|fe870a|0.92|",
+	"sphere|0.88,0.484,1.012|0,0.3,0|1,0,0,0,1,0,0,0,1|d97706|0.92||92400e,0.25",
 	"sphere|0.14,0.14,0.14|0.12,0.42,-0.1|1,0,0,0,1,0,0,0,1|365314|1|",
 	"sphere|0.27,0.24,0.33|0,0.22,0.55|1,0,0,0,1,0,0,0,1|78716c|1|",
 	"sapwing|1.7,0.22,1.5,2",
 	"sphere|0.102,0.102,0.18|0,0,0|1,0,0,0,1,0,0,0,1|78716c|1|",
-	"plane|0.5,0.2,0|-0.28,0.02,-0.01|1,0,0,0,0.05,-0.9988,0,0.9988,0.05|ffd228|0.8|wL",
-	"plane|0.5,0.2,0|0.28,0.02,-0.01|1,0,0,0,0.05,-0.9988,0,0.9988,0.05|ffd228|0.8|wR",
+	"plane|0.5,0.2,0|-0.28,0.02,-0.01|1,0,0,0,0.05,-0.9988,0,0.9988,0.05|fbbf24|0.8|wL|92400e,0.3",
+	"plane|0.5,0.2,0|0.28,0.02,-0.01|1,0,0,0,0.05,-0.9988,0,0.9988,0.05|fbbf24|0.8|wR|92400e,0.3",
 	"scale_bear|0,0,0,0",
 	"sphere|1.56,2.81,1.56|0,1.25,0|1,0,0,0,0,1,0,-1,0|475569|1|",
 	"sphere|0.748,0.2176,0.884|-0.42,1.84,0.55|1,0,0,0,1,0,0,0,1|6366f1|1|",
