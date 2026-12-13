@@ -25,11 +25,11 @@ extends RefCounted
 ##
 ## Zone dictionary shape: {coords, family, family_name, variant,
 ##   hybrid, name, kind_label, hops, weather, ground_color,
-##   flora_density, fauna_density, flora, fauna, grass, flowers}
+##   flora_density, fauna_density, flora, fauna}
 ## Entity dictionary shape: {id, species, name, local_position,
 ##   rotation, scale, speed, def, target, state, is_tamed, health,
-##   max_health} where def carries the visual placeholder fields
-##   the view reads (form/colors/dimensions). Slice 6 law fields
+##   max_health} where def is the species dealing def; bodies
+##   live in the body builders' part tables. Slice 6 law fields
 ##   (age_days, custom_name, color_variant, wild_dmg, wild_aggro,
 ##   home_variant, pond_radius) ride only when present.
 
@@ -44,8 +44,6 @@ const FERN_RING_MIN_RADIUS := 6.0
 const FERN_RING_MAX_RADIUS := 16.0
 const CENSUS_LIMIT := 46.0 # DRAFT margin inside the 100 m zone
 const BONUS_LIMIT := 44.0 # web bonus scatter bound (worldGen.ts)
-const GRASS_TUFTS_BASE := 150 # DRAFT dressing density at meadow density
-const FLOWERS_BASE := 36 # DRAFT dressing density at meadow density
 
 
 ## The web PRNG (mulberry32), ported bit-exact: 32-bit state,
@@ -363,14 +361,10 @@ static func generate_zone(world_seed: String, coords: Vector2i) -> Dictionary:
 		_deal_bonus_flora(world_seed, coords, info, flora, flora_positions, counter)
 		_deal_family_stands(world_seed, coords, info, flora, flora_positions, counter)
 
-	var decor_rng := _stream(world_seed, "decor", coords, false)
-	var family_def := BioForgeBiomeData.family(String(info["family"]))
-	var grass_count := int(round(GRASS_TUFTS_BASE * float(info["flora_density"]) / 1.2))
-	var flower_count := int(round(FLOWERS_BASE * float(info["flora_density"]) / 1.2))
+	# No grass/flower dressing: the web build deals none — its
+	# ground is vertex-colored terrain (flora fix, 2026-12-13).
 	info["flora"] = flora
 	info["fauna"] = fauna
-	info["grass"] = _decor(decor_rng, grass_count, family_def["decor_a"])
-	info["flowers"] = _decor(decor_rng, flower_count, family_def["decor_b"])
 	return info
 
 
@@ -732,6 +726,9 @@ static func _flora_entity(
 ) -> Dictionary:
 	counter[0] = int(counter[0]) + 1
 	var def := BioForgeSpeciesData.flora_def(id)
+	# info rode along for the retired visual dress; kept in the
+	# signature so dealing call sites stay uniform with fauna.
+	var _zone_info := info
 	return {
 		"id": id + "_" + str(counter[0]),
 		"species": id,
@@ -740,7 +737,7 @@ static func _flora_entity(
 		"rotation": rng.next_float() * TAU,
 		"scale": scale_band * rng.range_float(0.85, 1.15),
 		"speed": 0.0,
-		"def": _flora_visual(id, def, info),
+		"def": def,
 	}
 
 
@@ -816,70 +813,6 @@ static func _record_vector(value: Variant) -> Vector2:
 	return Vector2.ZERO
 
 
-## Representative primitive dress per flora species (DRAFT):
-## form by kind/keyword, colors from the family palette shifted
-## by a species hash. Real flora meshes are a later slice; the
-## census and cast are the exact part.
-static func _flora_visual(id: String, def: Dictionary, info: Dictionary) -> Dictionary:
-	for home: Dictionary in BioForgeMeadowData.HOME_FLORA:
-		if String(home["id"]) == id:
-			return home
-	var family_def := BioForgeBiomeData.family(String(info["family"]))
-	var frac := float(hash_text(id) % 1000) / 1000.0
-	var form := "bloom"
-	var stem_height := 0.9
-	var crown := Vector3(0.42, 0.42, 0.42)
-	if String(def.get("kind", "")) == "fungus":
-		form = "shroom"
-		stem_height = 0.7
-		crown = Vector3(0.55, 0.30, 0.55)
-	if id.contains("reed") or id.contains("grass") or id.contains("sedge"):
-		form = "reed"
-		stem_height = 1.5
-		crown = Vector3(0.16, 0.55, 0.16)
-	if id.contains("fern"):
-		form = "fern"
-		stem_height = 0.7
-		crown = Vector3(0.8, 0.5, 0.8)
-	if id.contains("tree") or id.contains("root") or id.contains("weaver"):
-		form = "tree"
-		stem_height = 2.6
-		crown = Vector3(1.2, 1.0, 1.2)
-	if id.contains("spire") or id.contains("crystal") or id.contains("prism") or id.contains("obsidian") or id.contains("fang"):
-		form = "crystal"
-		stem_height = 0.4
-		crown = Vector3(0.34, 1.15, 0.34)
-	if id.contains("trap") or id.contains("gulp") or id.contains("maw"):
-		form = "trap"
-		stem_height = 0.6
-		crown = Vector3(0.66, 0.4, 0.82)
-	if id.contains("lily") or id.contains("pad"):
-		form = "lily"
-		stem_height = 0.25
-		crown = Vector3(0.85, 0.12, 0.85)
-	if id.contains("vine") or id.contains("creeper"):
-		form = "vine"
-		stem_height = 1.8
-		crown = Vector3(0.3, 0.9, 0.3)
-	var crown_color: Color = family_def["decor_b"]
-	crown_color = Color.from_hsv(
-		fposmod(crown_color.h + (frac - 0.5) * 0.22, 1.0),
-		clampf(crown_color.s * (0.75 + frac * 0.5), 0.0, 1.0),
-		clampf(crown_color.v * (0.8 + frac * 0.4), 0.0, 1.0)
-	)
-	var stem_color: Color = family_def["decor_a"]
-	stem_color = stem_color.darkened(0.25 + frac * 0.2)
-	return {
-		"id": id, "name": String(def.get("name", id)), "form": form,
-		"stem_height": stem_height * (0.8 + frac * 0.5),
-		"crown_scale": crown,
-		"stem_color": stem_color, "crown_color": crown_color,
-	}
-
-
-## Placeholder body dress per fauna profile (DRAFT, slice 5 owns
-## real bodies): scale/legs/feature by profile, colors from the
-## family palette shifted by a species hash, bulk from health.
 static func _fauna_visual(id: String, def: Dictionary, info: Dictionary) -> Dictionary:
 	for home: Dictionary in BioForgeMeadowData.HOME_FAUNA:
 		if String(home["id"]) == id:
@@ -945,26 +878,6 @@ static func _fauna_visual(id: String, def: Dictionary, info: Dictionary) -> Dict
 		"accent_color": accent, "leg_count": legs,
 		"feature": feature,
 	}
-
-
-static func _decor(rng: WebRng, count: int, base: Color) -> Array[Dictionary]:
-	var items: Array[Dictionary] = []
-	for index in range(count):
-		var color := base.lerp(base.lightened(0.35), rng.next_float())
-		items.append({
-			"local_position": Vector2(
-				rng.range_float(-CENSUS_LIMIT, CENSUS_LIMIT),
-				rng.range_float(-CENSUS_LIMIT, CENSUS_LIMIT)
-			),
-			"rotation": rng.next_float() * TAU,
-			"scale": rng.range_float(0.75, 1.35),
-			"color": color,
-		})
-	return items
-
-
-## Best-effort spacing placement: full counts deal (the census is
-## a promise), spacing yields only when the ground is crowded.
 static func _place(
 	rng: WebRng, existing: Array[Vector2],
 	min_spacing: float, min_radius: float, limit: float

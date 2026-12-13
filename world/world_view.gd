@@ -22,13 +22,21 @@ extends Node3D
 ## Cheap life only: gait bob, turn lean, idle breathing, wing
 ## flap and flight bob from the web flight specs, the puff hop.
 ##
-## Glow pass (2026-12-13, Adam's word): emissive creature parts
-## and glowing flora crowns ride emissive buckets — per-instance
+## Glow pass (2026-12-13, Adam's word): emissive creature and
+## flora parts ride emissive buckets — per-instance
 ## custom data carries emissive rgb + web intensity into a glow
 ## shader (EMISSION = emissive * intensity * GLOW_ENERGY), and
 ## the WorldEnvironment in main.tscn blooms what crosses the
 ## threshold. No day cycle yet, so bloom is always on; numbers
 ## DRAFT until Adam's pin pass.
+##
+## Flora fix (2026-12-13, Adam's word after the glow-pass
+## screenshot): flora wears its exact web bodies
+## (BioForgeFloraBuilder part rows) through the same buckets;
+## the cone grass / sphere flowers dressing is gone because the
+## web build has none — its ground is vertex-colored terrain
+## (quadrant colors under a biome tint, path lightened at the
+## center), and the ground here now paints the same shape.
 ##
 ## Slice 6, the One Law: zones park into BioForgeParkedSnapshots
 ## when they unload (and on quit), and resolve immigration
@@ -55,6 +63,10 @@ const GLOW_ENERGY := 1.6
 const WANDER_RADIUS := 12.0
 const WANDER_ARRIVAL := 0.4
 const WANDER_LIMIT := 46.0 # DRAFT zone-bound margin
+# Web wild flora stands at growthStage 3: render scale is
+# entity scale * (0.45 + 3 * 0.14) (floraMeshes.ts
+# updateFloraMeshImpl). Growth itself arrives with later slices.
+const FLORA_GROWTH_SCALE := 0.87
 
 var world_seed: String = BioForgeWorldGen.DEFAULT_WORLD_SEED
 var orbit_enabled := true
@@ -484,7 +496,6 @@ func _build_zone(coords: Vector2i) -> void:
 	zone_node.position = BioForgeWorldGen.zone_center(coords)
 	add_child(zone_node)
 	_build_ground(zone_node, data)
-	_build_decor(zone_node, data)
 	_build_flora(zone_node, data)
 	var built := _build_fauna(zone_node, data, coords)
 	var record := {
@@ -557,11 +568,17 @@ func _rebuild_fauna(record: Dictionary) -> void:
 		_place_creature(record, creature, false)
 
 
+## Painted ground, web shape (threeEngine paintTerrainColors):
+## four quadrant base colors under the zone's biome tint, path
+## lightened toward the center. The web displaces this plane
+## with its landform field; Godot zones are flat until landforms
+## land, so only the paint crosses for now. Blend strengths are
+## DRAFT until Adam's pin pass.
 func _build_ground(parent: Node3D, data: Dictionary) -> void:
 	var ground := MeshInstance3D.new()
 	ground.name = "Ground"
-	ground.mesh = _mesh("ground")
-	ground.material_override = _material(data["ground_color"])
+	ground.mesh = _ground_mesh(data["ground_color"])
+	ground.material_override = _ground_material()
 	parent.add_child(ground)
 
 	# Slice 3 collision is plain and honest: one flat ground body
@@ -590,95 +607,54 @@ func _build_ground(parent: Node3D, data: Dictionary) -> void:
 	parent.add_child(_multi_mesh("cylinder", posts, 0.7, Vector3(0.4, 1.4, 0.4)))
 
 
-func _build_decor(parent: Node3D, data: Dictionary) -> void:
-	parent.add_child(_multi_mesh("cone", data["grass"], 0.36, Vector3(0.44, 0.75, 0.44)))
-	parent.add_child(_multi_mesh("sphere", data["flowers"], 0.42, Vector3(0.26, 0.26, 0.26)))
-
-
-## Crown bucket list by key, created on first use (glow keys
-## appear only when a glowing species is dealt).
-func _crown_bucket(crowns: Dictionary, key: String) -> Array:
-	if not crowns.has(key):
-		crowns[key] = []
-	return crowns[key]
-
-
-## Flora through buckets: one stem MultiMesh, crowns bucketed by
-## shape. Fern fronds and trap jaws are extra crown instances.
-## Glow pass: species with web emissive truth (FLORA_GLOW) put
-## their crowns in <shape>_glow buckets wearing the emissive
-## color as albedo, so the crown blooms whole (representative
-## dress; part-level truth waits for real flora meshes).
+## Flora through buckets: every dealt plant replays its exact
+## web part list (BioForgeFloraBuilder) into shape buckets, glow
+## parts into emissive buckets with per-instance custom data —
+## the fauna machinery, standing still. Flora stays non-solid
+## (web law); there is no collision here to add.
 func _build_flora(parent: Node3D, data: Dictionary) -> void:
-	var stems: Array[Dictionary] = []
-	var crowns: Dictionary = {"sphere": [], "cone": [], "box": [], "cylinder": []}
+	var entries: Dictionary = {}
 	for entity: Dictionary in data["flora"]:
-		var def: Dictionary = entity["def"]
+		var species := String(entity["species"])
+		if not BioForgeFloraBuilder.has_body(species):
+			continue
 		var pos: Vector2 = entity["local_position"]
-		var scale_factor: float = entity["scale"]
-		var stem_height: float = def["stem_height"] * scale_factor
-		var glow := BioForgeSpeciesData.flora_glow(String(entity["species"]))
-		var crown_color: Color = def["crown_color"]
-		var crown_key_suffix := ""
-		if not glow.is_empty():
-			crown_color = glow["color"]
-			crown_key_suffix = "_glow"
-		stems.append({
-			"origin": Vector3(pos.x, stem_height * 0.5, pos.y),
-			"rotation": float(entity["rotation"]),
-			"scale": Vector3(0.2, stem_height, 0.2),
-			"color": def["stem_color"],
-		})
-		var crown_scale: Vector3 = def["crown_scale"]
-		var form := String(def["form"])
-		if form == "fern":
-			for index in range(6):
-				var angle := TAU * float(index) / 6.0
-				_crown_bucket(crowns, "cone" + crown_key_suffix).append({
-					"origin": Vector3(
-						pos.x + cos(angle) * 0.28 * scale_factor,
-						stem_height + 0.28 * scale_factor,
-						pos.y + sin(angle) * 0.28 * scale_factor
-					),
-					"basis": Basis(Vector3.UP, float(entity["rotation"]))
-						* Basis(Vector3(sin(angle), 0.0, -cos(angle)).normalized(), 0.75),
-					"scale": Vector3(0.18, 1.15, 0.18) * scale_factor,
-					"color": crown_color,
-					"glow": glow,
-				})
-			continue
-		if form == "trap":
-			for side: float in [-1.0, 1.0]:
-				_crown_bucket(crowns, "box" + crown_key_suffix).append({
-					"origin": Vector3(pos.x, stem_height + 0.18 * scale_factor, pos.y + side * 0.24 * scale_factor),
-					"basis": Basis(Vector3.UP, float(entity["rotation"])) * Basis(Vector3.RIGHT, side * 0.42),
-					"scale": crown_scale * scale_factor,
-					"color": crown_color,
-					"glow": glow,
-				})
-			continue
-		var bucket := "sphere"
-		if form == "shroom" or form == "bloom" or form == "tree":
-			bucket = "sphere"
-		if form == "crystal":
-			bucket = "cone"
-		if form == "reed" or form == "vine":
-			bucket = "cylinder"
-		if form == "lily":
-			bucket = "box"
-		_crown_bucket(crowns, bucket + crown_key_suffix).append({
-			"origin": Vector3(pos.x, stem_height + crown_scale.y * 0.55 * scale_factor, pos.y),
-			"rotation": float(entity["rotation"]),
-			"scale": crown_scale * 2.0 * scale_factor,
-			"color": crown_color,
-			"glow": glow,
-		})
-	parent.add_child(_bucket_mesh("cylinder", stems))
-	for bucket: String in crowns.keys():
-		if not crowns[bucket].is_empty():
-			parent.add_child(_bucket_mesh(
-				bucket.trim_suffix("_glow"), crowns[bucket],
-				bucket.ends_with("_glow")))
+		var origin := Vector3(pos.x, 0.0, pos.y)
+		var life := Basis(Vector3.UP, float(entity["rotation"]))
+		life = life.scaled(
+			Vector3.ONE * float(entity["scale"]) * FLORA_GROWTH_SCALE)
+		var body := BioForgeFloraBuilder.body_for(species)
+		for part: Dictionary in body["parts"]:
+			var key := BioForgeBodyBuilder.bucket_key(part)
+			if not entries.has(key):
+				entries[key] = []
+			entries[key].append({
+				"transform": BioForgeBodyBuilder.part_transform(
+					part, origin, life, 0.0),
+				"color": part["color"],
+				"emissive": part["emissive"],
+				"emissive_intensity": part["emissive_intensity"],
+			})
+	for key: String in entries.keys():
+		var items: Array = entries[key]
+		var glow := key.ends_with("_glow")
+		var multi := _empty_multi(
+			key.trim_prefix("part_").trim_suffix("_glow")
+				.trim_suffix("_alpha"),
+			items.size(), glow)
+		for index in range(items.size()):
+			var item: Dictionary = items[index]
+			multi.set_instance_transform(index, item["transform"])
+			multi.set_instance_color(index, item["color"])
+			if glow:
+				var emissive: Color = item["emissive"]
+				emissive.a = float(item["emissive_intensity"])
+				multi.set_instance_custom_data(index, emissive)
+		var instance := MultiMeshInstance3D.new()
+		instance.multimesh = multi
+		instance.material_override = _bucket_material(
+			key.contains("_alpha"), glow)
+		parent.add_child(instance)
 
 
 ## Fauna through buckets. Bodied species (slice 5) allocate
@@ -907,6 +883,53 @@ func _multi_mesh(
 	return _bucket_mesh(mesh_key, authored)
 
 
+## Subdivided ground plane with painted vertex colors (see
+## _build_ground). Built per zone: the tint is the zone's own.
+func _ground_mesh(tint: Color) -> ArrayMesh:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(BioForgeWorldGen.ZONE_SIZE, BioForgeWorldGen.ZONE_SIZE)
+	plane.subdivide_width = 40
+	plane.subdivide_depth = 40
+	var arrays := plane.get_mesh_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors := PackedColorArray()
+	colors.resize(vertices.size())
+	# Web quadrant bases (paintTerrainColors), DRAFT blend.
+	var quadrants := {
+		"nw": Color.html("1e122b"), "ne": Color.html("0e2c2c"),
+		"sw": Color.html("2a1a08"), "se": Color.html("191838"),
+	}
+	var path_color := Color.html("273549")
+	for index in range(vertices.size()):
+		var vertex := vertices[index]
+		var base: Color = quadrants["se"]
+		if vertex.x <= 0.0 and vertex.z <= 0.0:
+			base = quadrants["nw"]
+		if vertex.x > 0.0 and vertex.z <= 0.0:
+			base = quadrants["ne"]
+		if vertex.x <= 0.0 and vertex.z > 0.0:
+			base = quadrants["sw"]
+		var color := base.lerp(tint, 0.85) # DRAFT tint strength
+		var dist := Vector2(vertex.x, vertex.z).length()
+		if dist < 12.0:
+			color = color.lerp(path_color, ((12.0 - dist) / 12.0) * 0.4)
+		colors[index] = color
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func _ground_material() -> StandardMaterial3D:
+	if _materials.has("ground"):
+		return _materials["ground"]
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 0.85 # web terrainMaterial
+	_materials["ground"] = material
+	return material
+
+
 ## Shared unit meshes (radius/height 1, centered): instance
 ## scale carries every dimension, so buckets never allocate
 ## per-entity geometry.
@@ -915,10 +938,6 @@ func _mesh(key: String) -> Mesh:
 		return _meshes[key]
 	var mesh: Mesh
 	match key:
-		"ground":
-			var plane := PlaneMesh.new()
-			plane.size = Vector2(BioForgeWorldGen.ZONE_SIZE, BioForgeWorldGen.ZONE_SIZE)
-			mesh = plane
 		"sphere":
 			var sphere := SphereMesh.new()
 			sphere.radius = 0.5
@@ -1009,17 +1028,6 @@ func _glow_material(alpha: bool) -> ShaderMaterial:
 	)
 	var material := ShaderMaterial.new()
 	material.shader = shader
-	return material
-
-
-func _material(color: Color) -> StandardMaterial3D:
-	var key := color.to_html()
-	if _materials.has(key):
-		return _materials[key]
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.9
-	_materials[key] = material
 	return material
 
 
