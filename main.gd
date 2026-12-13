@@ -41,7 +41,7 @@ func _ready() -> void:
 	_hud.touch_look.connect(_player.apply_touch_look)
 	_hud.jump_requested.connect(_player.queue_jump)
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Godot conversion — parity P4: creature motion. The wild wanders on web chances, idles with a bounded Brownian wiggle, blink hares blink, hunters stop and regard you. Click to look, Esc releases, Shift sprints, Space jumps.")
+	_hud.set_status("Godot conversion — parity P4 batch 2: social motion. Valley staff escort and taste, answer deer mirror your pace, heartbearers walk their road, meadowbacks keep sentinel watch, fall hawks stoop, hush hounds pursue. Click to look, Esc releases, Shift sprints, Space jumps.")
 	_update_zone_label(Vector2i.ZERO)
 
 

@@ -16,11 +16,12 @@ extends RefCounted
 ## idle wiggle for every species, blink-hare blink, hollow
 ## hermit day-hold, boiler-crab steam vent, hunter alert
 ## regard (stop-and-face; Peaceful theater, no teeth).
-## Batch 2 (named in the tracker): social/species engines —
-## valley staff, answer-deer mirror, heartbearer road,
-## meadowback sentinel, moon-moth candle road, fall-hawk
-## circle/stoop/climb, lodestone stare, hush-hound pursuit,
-## cave citizens (gloom skitter, spore husk; caves are P5).
+## Batch 2 (landed 2026-12-13, world/social_motion.gd):
+## social/species engines — valley staff, answer-deer
+## mirror, heartbearer road, meadowback sentinel, moon-moth
+## candle road, fall-hawk circle/stoop/climb, lodestone
+## stare, hush-hound pursuit + leash latch, cave citizens
+## (motion only; caves are P5).
 ## Batch 3 (gated): companion orders (needs taming), hunt
 ## chase/bite (needs difficulty modes), dissolve flight and
 ## flinch (need tools/weapons).

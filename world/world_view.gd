@@ -25,7 +25,14 @@ extends Node3D
 ## hermit day-hold, boiler-crab steam, and hunter alert
 ## regard (BioForgeCreatureMotion owns the census and math),
 ## and retired the DRAFT gait bob / turn lean / breathing —
-## web creatures have none of them.
+## web creatures have none of them. Parity P4 batch 2
+## (2026-12-13) adds the social/species engines
+## (BioForgeSocialMotion): valley staff, answer-deer mirror,
+## heartbearer road, meadowback sentinel, moon-moth candle
+## road, fall-hawk stoop, lodestone stare, hush-hound
+## pursuit + leash latch, cave citizens (motion only;
+## caves are P5). Per-zone social context is built once at
+## load — no engine scans the 3x3.
 ##
 ## Glow pass (2026-12-13, Adam's word): emissive creature and
 ## flora parts ride emissive buckets — per-instance
@@ -70,12 +77,14 @@ extends Node3D
 ##   creatures:Array[Dictionary], buckets:Dictionary,
 ##   fauna_nodes:Array[Node], plants:Array[Dictionary],
 ##   flora_buckets:Dictionary, census:Dictionary,
+##   social_ctx:Dictionary,
 ##   prey_rose_at_ms:int, removed:Array, settled:Array}
 ## Plant record shape: {entity:Dictionary, phase:float,
 ##   height:float, mature:bool, part_slots:Array}
 ## Creature record shape: {entity:Dictionary,
 ##   local_position:Vector2, target:Vector2,
-##   phase:float, heading:float, alert:bool,
+##   phase:float, heading:float, alert:bool, anim_time:float,
+##   stare_t:float, stare_committed:bool,
 ##   wiggle:Dictionary, steam_slot:int,
 ##   rng:RandomNumberGenerator, body_index:int, leg_start:int,
 ##   feature_start:int, part_slots:Array}
@@ -116,6 +125,11 @@ var _materials: Dictionary = {}
 var _meshes: Dictionary = {}
 var _orbit_angle := 0.65
 var _elapsed := 0.0
+# Player pace, measured web-shape (useWorldEntities): the
+# deer's mirror and the taster's hundred paces read it.
+var _prev_player_xz := Vector2.ZERO
+var _has_prev_player := false
+var _player_speed := 0.0
 
 
 func setup(seed_value: String, camera: Camera3D) -> void:
@@ -272,6 +286,14 @@ func _process(delta: float) -> void:
 
 func step_simulation(delta: float) -> void:
 	_elapsed += delta
+	_player_speed = 0.0
+	if has_player and _has_prev_player and delta > 0.0:
+		_player_speed = Vector2(player_position.x,
+			player_position.z).distance_to(_prev_player_xz) / delta
+	if has_player:
+		_prev_player_xz = Vector2(player_position.x,
+			player_position.z)
+		_has_prev_player = true
 	for record: Dictionary in _zones.values():
 		for creature: Dictionary in record["creatures"]:
 			_step_creature(record, creature, delta)
@@ -355,28 +377,40 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 	# Idle wiggle advances every frame, alert or ambling: it is
 	# how the body is drawn, never where it stands.
 	BioForgeCreatureMotion.wiggle_step(creature["wiggle"], delta)
+	creature["anim_time"] = float(creature["anim_time"]) + delta
 	var rng: RandomNumberGenerator = creature["rng"]
 	var position: Vector2 = creature["local_position"]
 	var species := String(creature["species"])
-
-	# Hunter alert regard (web danger doctrine): a wild hunter
-	# inside its aggro range stops and faces you, in every
-	# difficulty. Chase and bite wait for modes (batch 3);
-	# the tell lands now. Provoked-only giants never regard.
-	var alert := false
-	var alert_range := float(creature["alert_range"])
-	if has_player and alert_range > 0.0:
-		var center := BioForgeWorldGen.zone_center(record["data"]["coords"])
-		var player_local := Vector2(
+	var center := BioForgeWorldGen.zone_center(record["data"]["coords"])
+	var player_local := position
+	if has_player:
+		player_local = Vector2(
 			player_position.x - center.x, player_position.z - center.z)
-		if position.distance_to(player_local) <= alert_range:
-			alert = true
+
+	# Social/species engines (P4 batch 2) decide first, web
+	# order: hunter regard/stare/pursuit, staff, mirror,
+	# road, sentinel, hawk, cave citizens. Not engaged =
+	# generic wander below. The zone context is built once
+	# at load; no engine scans the 3x3.
+	var directive := BioForgeSocialMotion.step(
+		creature, record["social_ctx"], position, player_local,
+		has_player, _player_speed, delta, _elapsed)
+	creature["alert"] = bool(directive["alert"])
+	if bool(directive["engaged"]):
+		var social_target: Vector2 = _clamp_anchor(
+			entity, directive["target"])
+		creature["target"] = social_target
+		var moving := false
+		if not bool(directive["hold"]):
+			moving = _move_toward(creature, social_target,
+				float(directive["speed_mult"]), delta)
+		if bool(directive["face_player"]) and has_player:
 			creature["heading"] = atan2(
 				player_local.x - position.x,
 				player_local.y - position.y)
-	creature["alert"] = alert
-	if alert:
-		_place_creature(record, creature, false)
+		if bool(directive["sentinel"]):
+			creature["heading"] = _sentinel_heading(record, creature)
+		_place_creature(record, creature, moving)
 		return
 
 	# Web wander: re-roll chances per 10 Hz tick, converted to
@@ -398,24 +432,93 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 				and rng.randf() < BioForgeCreatureMotion.BLINK_CHANCE:
 			position = target
 			creature["local_position"] = position
+		# The candle road (slice 42): on night re-rolls a moon
+		# moth mostly makes for the nearest night candle
+		# instead of wandering. Candle list is the zone
+		# context's, pre-filtered at load.
+		if species == "moon_moth" and _is_night() \
+				and rng.randf() < BioForgeSocialMotion.CANDLE_CHANCE:
+			var candle := BioForgeSocialMotion.candle_target(
+				record["social_ctx"], position, rng)
+			if bool(candle["found"]):
+				target = _clamp_wander(candle["target"])
+				creature["target"] = target
 
+	var moving := false
+	# The hermit's schedule (slice 42): by day it is scenery —
+	# a husk that does not walk while the light is up. It
+	# walks only in the night band, very slowly, preferably
+	# unobserved. Heading still turns (web).
+	var hermit_holds := species == "hollow_hermit" and sky != null \
+		and sky.phase >= 0.25 and sky.phase < 0.75
+	if hermit_holds:
+		var to_target := target - position
+		if to_target.length() > WANDER_ARRIVAL:
+			creature["heading"] = atan2(to_target.x, to_target.y)
+	if not hermit_holds:
+		moving = _move_toward(creature, target, 1.0, delta)
+	_place_creature(record, creature, moving)
+
+
+## Walk one creature toward its target at dealt speed times
+## the engine's multiplier (web moveSpeed ladder). Arrival
+## 0.4 m; step clamps to the remaining distance (batch 1
+## DRAFT, web overshoots). Position clamps to the zone
+## margin — the loaded-zone adaptation, as batch 1.
+func _move_toward(
+	creature: Dictionary, target: Vector2, speed_mult: float,
+	delta: float
+) -> bool:
+	var position: Vector2 = creature["local_position"]
 	var to_target := target - position
 	var distance := to_target.length()
-	var moving := false
-	if distance > WANDER_ARRIVAL:
-		creature["heading"] = atan2(to_target.x, to_target.y)
-		# The hermit's schedule (slice 42): by day it is
-		# scenery — a husk that does not walk while the light
-		# is up. It walks only in the night band, very slowly,
-		# preferably unobserved. Heading still turns (web).
-		var hermit_holds := species == "hollow_hermit" and sky != null \
-			and sky.phase >= 0.25 and sky.phase < 0.75
-		if not hermit_holds:
-			var step := minf(distance, float(entity["speed"]) * delta)
-			position += to_target.normalized() * step
-			creature["local_position"] = _clamp_wander(position)
-			moving = true
-	_place_creature(record, creature, moving)
+	if distance <= WANDER_ARRIVAL:
+		return false
+	creature["heading"] = atan2(to_target.x, to_target.y)
+	var entity: Dictionary = creature["entity"]
+	var step := minf(distance,
+		float(entity["speed"]) * speed_mult * delta)
+	creature["local_position"] = _clamp_wander(
+		position + to_target.normalized() * step)
+	return true
+
+
+## A sentinel's head (slice 49): face the nearest wild
+## hunter in 40 m regard; with nothing to watch, sweep at
+## web's 0.25 rad/s on the creature's own anim clock. The
+## scan is the sentinel's alone, once per step, one zone.
+func _sentinel_heading(record: Dictionary, creature: Dictionary) -> float:
+	var position: Vector2 = creature["local_position"]
+	var best := Vector2.ZERO
+	var best_dist := BioForgeSocialMotion.SENTINEL_REGARD_RANGE
+	var found := false
+	for other: Dictionary in record["creatures"]:
+		if other == creature:
+			continue
+		var other_entity: Dictionary = other["entity"]
+		if bool(other_entity.get("is_tamed", false)):
+			continue
+		if BioForgeSpeciesData.hunt_kind(
+				String(other["species"])).is_empty():
+			continue
+		var other_pos: Vector2 = other["local_position"]
+		var d := other_pos.distance_to(position)
+		if d <= best_dist:
+			best_dist = d
+			best = other_pos
+			found = true
+	if found:
+		return atan2(best.x - position.x, best.y - position.y)
+	return fposmod(float(creature["anim_time"]) * 0.25, TAU)
+
+
+## Web night band: phase >= 0.75 or < 0.25. No sky wired
+## (headless tests) reads fresh-morning phase, as flora.
+func _is_night() -> bool:
+	var phase := BioForgeSky.FRESH_PHASE
+	if sky != null:
+		phase = sky.phase
+	return phase >= 0.75 or phase < 0.25
 
 
 ## Writes one creature's instance transforms into its zone
@@ -755,6 +858,7 @@ func _build_zone(coords: Vector2i) -> void:
 	var flora_built := _build_flora(zone_node, data, coords)
 	var built := _build_fauna(zone_node, data, coords)
 	var record := {
+		"social_ctx": BioForgeSocialMotion.zone_context(data),
 		"data": data,
 		"node": zone_node,
 		"creatures": built["creatures"],
@@ -824,6 +928,8 @@ func _rebuild_fauna(record: Dictionary) -> void:
 	record["creatures"] = built["creatures"]
 	record["buckets"] = built["buckets"]
 	record["fauna_nodes"] = built["nodes"]
+	record["social_ctx"] = BioForgeSocialMotion.zone_context(
+		record["data"])
 	for creature: Dictionary in record["creatures"]:
 		_place_creature(record, creature, false)
 
@@ -1235,6 +1341,9 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 			"phase": rng.randf_range(0.0, TAU),
 			"heading": float(entity["rotation"]),
 			"alert": false,
+			"anim_time": 0.0,
+			"stare_t": 0.0,
+			"stare_committed": false,
 			"alert_range": BioForgeCreatureMotion.alert_range(entity),
 			"species": String(entity["species"]),
 			"liquid": {},

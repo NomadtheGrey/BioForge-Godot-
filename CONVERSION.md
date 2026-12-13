@@ -47,8 +47,8 @@ carry over as data; body-building code gets rewritten in GDScript
 
 Status as of 2026-12-13: slices 1-6 landed on wip, glow pass,
 flora fix, parity P2 day/night/sky, P2b flora cheap-life,
-P3 water (flat grid-look, exact web dealing), and P4 batch 1
-creature motion landed. Parity order
+P3 water (flat grid-look, exact web dealing), and P4 batches
+1-2 creature motion landed. Parity order
 (Adam): flora → day/night/sky → water → creature motion →
 structures → tools/crafting → saves → sound; terrain PARKED;
 pens behind parity.
@@ -90,7 +90,17 @@ the checklist plus the known-gaps list below.
 - MOTION P4 BATCH 1 DONE 2026-12-13: web wander model,
   Brownian idle wiggle (all species), blink hare, hermit
   day-hold, boiler-crab steam, hunter alert regard; DRAFT
-  bob/lean/breathing retired. Batch 2 = social/species
-  engines; batch 3 gated on taming/modes/tools. Census in
+  bob/lean/breathing retired. Census in
   world/creature_motion.gd. (Swim/dive landed with P3;
   pond/river species deal again.)
+- MOTION P4 BATCH 2 DONE 2026-12-13: social/species
+  engines (world/social_motion.gd) — valley staff
+  (gladhand/threshold hound escorts, taster verdict),
+  answer-deer mirror + calm regard, heartbearer road,
+  meadowback sentinel rotation, moon-moth candle road,
+  fall-hawk circle/stoop/climb, lodestone stare, hush-hound
+  pursuit + heart sanctuary, leash latch, cave citizens
+  (gloom skitter dart, spore husk burst — motion only,
+  caves are P5, code-path verified). Batch 3 gated on
+  taming/modes/tools. Seams named in the module header:
+  witness notes, cargo sap drop, talon/bite/burst harm.
