@@ -73,11 +73,26 @@ extends Node3D
 ## per frame like fauna; the puffbell reads the sky phase, so
 ## main wires the sky in (null-safe: fresh-morning phase).
 ##
+## Parity P5 batch 1, structures (2026-12-13): world-dealt
+## cave mouths + ruin landmarks with generated dressing, root
+## bridges, family scenery, the Presence, and the starter
+## homestead with its beating heart tile — dealt by
+## BioForgeStructures exactly as worldGen.ts deals them,
+## rendered through the same part buckets as life, solid via
+## static bodies shaped by the web collision table (discs,
+## edge-panel boxes, story levels). Iris doors open on
+## proximity (web 2.5 m trigger, 0.15 lerp, leaves slide).
+## Fauna meet edge panels through the web barrier function
+## (defined in web collision.ts, unwired there; wired here,
+## pens-ready, fliers exempt). Cave/ruin interiors are
+## batches 2/3 — mouths and gates are portal seams for now.
+##
 ## Zone record shape: {data:Dictionary, node:Node3D,
 ##   creatures:Array[Dictionary], buckets:Dictionary,
 ##   fauna_nodes:Array[Node], plants:Array[Dictionary],
 ##   flora_buckets:Dictionary, census:Dictionary,
-##   social_ctx:Dictionary,
+##   social_ctx:Dictionary, structure_buckets:Dictionary,
+##   structure_dynamic:Array, door_solids:Array,
 ##   prey_rose_at_ms:int, removed:Array, settled:Array}
 ## Plant record shape: {entity:Dictionary, phase:float,
 ##   height:float, mature:bool, part_slots:Array}
@@ -295,6 +310,7 @@ func step_simulation(delta: float) -> void:
 			player_position.z)
 		_has_prev_player = true
 	for record: Dictionary in _zones.values():
+		_step_structures(record, delta)
 		for creature: Dictionary in record["creatures"]:
 			_step_creature(record, creature, delta)
 		for plant: Dictionary in record["plants"]:
@@ -402,7 +418,7 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 		creature["target"] = social_target
 		var moving := false
 		if not bool(directive["hold"]):
-			moving = _move_toward(creature, social_target,
+			moving = _move_toward(record, creature, social_target,
 				float(directive["speed_mult"]), delta)
 		if bool(directive["face_player"]) and has_player:
 			creature["heading"] = atan2(
@@ -428,8 +444,12 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 		creature["target"] = target
 		# The blink (slice 38): the blink hare does not walk to
 		# its new target — it is simply THERE, most of the time.
+		# Placement law (P5): a blink never writes the hare
+		# inside solid structure — blocked target, it walks.
 		if species == "blink_hare" \
-				and rng.randf() < BioForgeCreatureMotion.BLINK_CHANCE:
+				and rng.randf() < BioForgeCreatureMotion.BLINK_CHANCE \
+				and not BioForgeStructures.is_position_blocked(
+					target, record["data"].get("structures", [])):
 			position = target
 			creature["local_position"] = position
 		# The candle road (slice 42): on night re-rolls a moon
@@ -456,7 +476,7 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 		if to_target.length() > WANDER_ARRIVAL:
 			creature["heading"] = atan2(to_target.x, to_target.y)
 	if not hermit_holds:
-		moving = _move_toward(creature, target, 1.0, delta)
+		moving = _move_toward(record, creature, target, 1.0, delta)
 	_place_creature(record, creature, moving)
 
 
@@ -466,8 +486,8 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 ## DRAFT, web overshoots). Position clamps to the zone
 ## margin — the loaded-zone adaptation, as batch 1.
 func _move_toward(
-	creature: Dictionary, target: Vector2, speed_mult: float,
-	delta: float
+	record: Dictionary, creature: Dictionary, target: Vector2,
+	speed_mult: float, delta: float
 ) -> bool:
 	var position: Vector2 = creature["local_position"]
 	var to_target := target - position
@@ -478,8 +498,16 @@ func _move_toward(
 	var entity: Dictionary = creature["entity"]
 	var step := minf(distance,
 		float(entity["speed"]) * speed_mult * delta)
-	creature["local_position"] = _clamp_wander(
+	var landed := _clamp_wander(
 		position + to_target.normalized() * step)
+	# Fauna panel barrier (P5): ground creatures meet edge
+	# panels as the player does; fliers pass over (flight is
+	# the caller's call, web collision.ts). Radius DRAFT.
+	var body := BioForgeBodyBuilder.body_for(String(creature["species"]))
+	if float(body.get("altitude", 0.0)) <= 1.0:
+		landed = BioForgeStructures.resolve_fauna_panel_step(
+			landed, 0.35, record["data"].get("structures", []))
+	creature["local_position"] = landed
 	return true
 
 
@@ -855,6 +883,7 @@ func _build_zone(coords: Vector2i) -> void:
 	add_child(zone_node)
 	_build_ground(zone_node, data)
 	_build_water(zone_node, data, coords)
+	var structures_built := _build_structures(zone_node, data)
 	var flora_built := _build_flora(zone_node, data, coords)
 	var built := _build_fauna(zone_node, data, coords)
 	var record := {
@@ -866,6 +895,9 @@ func _build_zone(coords: Vector2i) -> void:
 		"fauna_nodes": built["nodes"],
 		"plants": flora_built["plants"],
 		"flora_buckets": flora_built["buckets"],
+		"structure_buckets": structures_built["buckets"],
+		"structure_dynamic": structures_built["dynamic"],
+		"door_solids": structures_built["door_solids"],
 		"census": census,
 		"prey_rose_at_ms": prey_rose_at_ms,
 		"removed": removed,
@@ -932,6 +964,182 @@ func _rebuild_fauna(record: Dictionary) -> void:
 		record["data"])
 	for creature: Dictionary in record["creatures"]:
 		_place_creature(record, creature, false)
+
+
+## Structures through the same part buckets as life (P5
+## batch 1): static transforms written once; heart-organ and
+## iris-leaf parts keep dynamic slots for the life passes.
+## Solids are static bodies shaped by the web collision table
+## — discs for round masses, boxes for edge panels, a deck
+## box for level-1 floors. Walk-over kinds get no body.
+func _build_structures(parent: Node3D, data: Dictionary) -> Dictionary:
+	var structures: Array = data.get("structures", [])
+	var part_totals: Dictionary = {}
+	var parts_by_structure: Array = []
+	for structure: Dictionary in structures:
+		var parts := BioForgeStructures.parts_for(structure)
+		parts_by_structure.append(parts)
+		for part: Dictionary in parts:
+			var key := BioForgeBodyBuilder.bucket_key(part)
+			part_totals[key] = int(part_totals.get(key, 0)) + 1
+	var buckets: Dictionary = {}
+	for key: String in part_totals.keys():
+		var glow := key.ends_with("_glow")
+		var multi := _empty_multi(
+			key.trim_prefix("part_").trim_suffix("_glow")
+				.trim_suffix("_alpha"),
+			int(part_totals[key]), glow)
+		buckets[key] = multi
+		var instance := MultiMeshInstance3D.new()
+		instance.multimesh = multi
+		instance.material_override = _bucket_material(
+			key.contains("_alpha"), glow)
+		parent.add_child(instance)
+	var dynamic: Array[Dictionary] = []
+	var part_cursors: Dictionary = {}
+	for index in range(structures.size()):
+		var structure: Dictionary = structures[index]
+		var pos: Vector2 = structure["local_position"]
+		var origin := Vector3(pos.x,
+			float(structure.get("level", 0))
+				* BioForgeStructures.STORY_HEIGHT, pos.y)
+		var life := Basis(Vector3.UP, float(structure["rotation"]))
+		for part: Dictionary in parts_by_structure[index]:
+			var key := BioForgeBodyBuilder.bucket_key(part)
+			var slot_index := int(part_cursors.get(key, 0))
+			part_cursors[key] = slot_index + 1
+			buckets[key].set_instance_color(slot_index, part["color"])
+			if key.ends_with("_glow"):
+				var emissive: Color = part["emissive"]
+				emissive.a = float(part["emissive_intensity"])
+				buckets[key].set_instance_custom_data(
+					slot_index, emissive)
+			var part_life := life
+			if String(part["flag"]) == "dressing":
+				part_life = Basis.IDENTITY
+			buckets[key].set_instance_transform(slot_index,
+				BioForgeBodyBuilder.part_transform(
+					part, origin, part_life, 0.0))
+			if String(part["flag"]) in ["heart", "iris_l", "iris_r"]:
+				dynamic.append({
+					"structure": structure, "part": part,
+					"key": key, "index": slot_index,
+					"origin": origin, "life": part_life,
+				})
+	var door_solids := _build_structure_solids(parent, structures)
+	return {
+		"buckets": buckets, "dynamic": dynamic,
+		"door_solids": door_solids,
+	}
+
+
+## Static collision for one zone's structures. Heights are
+## honest to the silhouettes (gate pillars 3.1 m, wall pane
+## 2.4 m); the web disc/box footprints govern the plan view.
+func _build_structure_solids(
+	parent: Node3D, structures: Array
+) -> Array[Dictionary]:
+	var body := StaticBody3D.new()
+	body.name = "StructureBody"
+	parent.add_child(body)
+	var door_solids: Array[Dictionary] = []
+	for structure: Dictionary in structures:
+		var pos: Vector2 = structure["local_position"]
+		var level := int(structure.get("level", 0))
+		var base_y := float(level) * BioForgeStructures.STORY_HEIGHT
+		var radius := BioForgeStructures.obstacle_radius(structure)
+		if radius >= 0.0:
+			var collision := CollisionShape3D.new()
+			var shape := CylinderShape3D.new()
+			shape.radius = maxf(radius, 0.05)
+			shape.height = 3.2
+			collision.shape = shape
+			collision.position = Vector3(pos.x, base_y + 1.6, pos.y)
+			body.add_child(collision)
+			continue
+		if radius < -1.5:
+			var collision := CollisionShape3D.new()
+			var shape := BoxShape3D.new()
+			shape.size = Vector3(2.1, 2.6, 0.7)
+			collision.shape = shape
+			collision.position = Vector3(pos.x, base_y + 1.3, pos.y)
+			collision.rotation.y = float(structure["rotation"])
+			body.add_child(collision)
+			if String(structure["type"]) in BioForgeStructures.DOORS:
+				door_solids.append({
+					"structure": structure, "node": collision,
+				})
+			continue
+		if String(structure["type"]) == "root_tile_floor" \
+				and level >= 1:
+			var collision := CollisionShape3D.new()
+			var shape := BoxShape3D.new()
+			shape.size = Vector3(2.0, 0.12, 2.0)
+			collision.shape = shape
+			collision.position = Vector3(pos.x, base_y + 0.06, pos.y)
+			body.add_child(collision)
+	return door_solids
+
+
+## Structure life (P5): iris doors open on proximity (web
+## updateIrisDoorsProximity: 2.5 m trigger, 0.15 lerp, leaves
+## slide 0.9 m, passable above 65%); the heart tile beats on
+## the shared double-thump (1.1 s, per-id phase).
+func _step_structures(record: Dictionary, _delta: float) -> void:
+	var dynamic: Array = record.get("structure_dynamic", [])
+	if dynamic.is_empty():
+		return
+	var center := BioForgeWorldGen.zone_center(record["data"]["coords"])
+	var player_local := Vector2(9999.0, 9999.0)
+	if has_player:
+		player_local = Vector2(
+			player_position.x - center.x,
+			player_position.z - center.z)
+	var seen_doors := {}
+	for slot: Dictionary in dynamic:
+		var structure: Dictionary = slot["structure"]
+		var flag := String(slot["part"]["flag"])
+		if flag == "iris_l" or flag == "iris_r":
+			if not seen_doors.has(structure["id"]):
+				seen_doors[structure["id"]] = true
+				var near := player_local.distance_to(
+					structure["local_position"]) \
+					< BioForgeStructures.IRIS_DOOR_TRIGGER_RADIUS
+				var target := 1.0 if near else 0.0
+				structure["door_open"] = float(structure["door_open"]) \
+					+ (target - float(structure["door_open"])) * 0.15
+			var slide := float(structure["door_open"]) * 0.9
+			if flag == "iris_l":
+				slide = -slide
+			var part: Dictionary = slot["part"].duplicate()
+			part["pos"] = Vector3(part["pos"]) + Vector3(slide, 0, 0)
+			record["structure_buckets"][slot["key"]] \
+				.set_instance_transform(int(slot["index"]),
+					BioForgeBodyBuilder.part_transform(
+						part, slot["origin"], slot["life"], 0.0))
+		if flag == "heart":
+			var pulse := BioForgeStructures.pulse_heartbeat(
+				_elapsed, 1.1,
+				BioForgeStructures.phase_for_id(
+					String(structure["id"])))
+			var part: Dictionary = slot["part"].duplicate()
+			var extents: Vector3 = part["extents"]
+			part["extents"] = Vector3(
+				extents.x * (1.0 + 0.09 * pulse),
+				extents.y * (1.0 + 0.055 * pulse),
+				extents.z * (1.0 + 0.09 * pulse))
+			var bucket: MultiMesh = \
+				record["structure_buckets"][slot["key"]]
+			bucket.set_instance_transform(int(slot["index"]),
+				BioForgeBodyBuilder.part_transform(
+					part, slot["origin"], slot["life"], 0.0))
+			var emissive: Color = part["emissive"]
+			emissive.a = 0.18 + 0.55 * pulse
+			bucket.set_instance_custom_data(
+				int(slot["index"]), emissive)
+	for door: Dictionary in record.get("door_solids", []):
+		var node: CollisionShape3D = door["node"]
+		node.disabled = float(door["structure"]["door_open"]) > 0.65
 
 
 ## Painted ground, web shape (threeEngine paintTerrainColors):

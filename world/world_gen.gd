@@ -366,6 +366,17 @@ static func generate_zone(world_seed: String, coords: Vector2i) -> Dictionary:
 		_deal_bonus_flora(world_seed, coords, info, flora, flora_positions, counter)
 		_deal_family_stands(world_seed, coords, info, flora, flora_positions, counter)
 
+	# Parity P5 batch 1: world-dealt structures + starter
+	# homestead, dealt last over the living surface exactly as
+	# worldGen.ts does (cave mouths respect flora/fauna
+	# blockers; ruins respect mouths). The glow-spore ring
+	# flora rides with the mouths, outside the census.
+	var dealt_structures := BioForgeStructures.deal_zone(
+		world_seed, coords, info, flora, fauna)
+	for entity: Dictionary in dealt_structures["cave_flora"]:
+		flora.append(entity)
+	info["structures"] = dealt_structures["structures"]
+
 	# No grass/flower dressing: the web build deals none — its
 	# ground is vertex-colored terrain (flora fix, 2026-12-13).
 	info["flora"] = flora

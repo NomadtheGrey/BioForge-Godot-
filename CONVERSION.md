@@ -47,8 +47,9 @@ carry over as data; body-building code gets rewritten in GDScript
 
 Status as of 2026-12-13: slices 1-6 landed on wip, glow pass,
 flora fix, parity P2 day/night/sky, P2b flora cheap-life,
-P3 water (flat grid-look, exact web dealing), and P4 batches
-1-2 creature motion landed. Parity order
+P3 water (flat grid-look, exact web dealing), P4 batches
+1-2 creature motion, and P5 batch 1 structures landed.
+Parity order
 (Adam): flora → day/night/sky → water → creature motion →
 structures → tools/crafting → saves → sound; terrain PARKED;
 pens behind parity.
@@ -104,3 +105,14 @@ the checklist plus the known-gaps list below.
   caves are P5, code-path verified). Batch 3 gated on
   taming/modes/tools. Seams named in the module header:
   witness notes, cargo sap drop, talon/bite/burst harm.
+- STRUCTURES P5 BATCH 1 DONE 2026-12-13: census of all 46
+  StructureType kinds in world/structures.gd header; batch 1
+  = world-dealt set (cave mouths + dressing, ruin landmarks
+  + dressing/gate by world fate, root bridges, tender
+  husks, bone scenery, fulgurite, petrified shrooms, the
+  Presence) + starter homestead with beating heart tile.
+  Web dealing/collision numbers verbatim; part-row buckets;
+  iris doors open on proximity; clear-ground placement law;
+  fauna panel barrier wired (unwired in web). Batches 2/3 =
+  cavern / ruin interiors. Driven test 33/33; home 3x3 sim
+  step ~33 ms headless, 301 buckets.
