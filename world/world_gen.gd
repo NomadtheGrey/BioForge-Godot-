@@ -18,9 +18,14 @@ extends RefCounted
 ## variant, hybrid, and name here as in the web build.
 ##
 ## Honest limits: placement scatter is best-effort spacing, not
-## the web cluster-field groves; pond/river-gated species deal
-## nowhere yet (no landforms in this project — the web legacy
-## behavior); cave/ruin/structure scenery is later slices.
+## the web cluster-field groves; cave/ruin/structure scenery is
+## later slices. Parity P3 (2026-12-13): pond/river-gated
+## species deal again — BioForgeWaterField ports the web
+## landform field as math only (terrain parked, grid-look), so
+## the same seed deals the same ponds/rivers/liquids, and the
+## web pond/river gates below read them exactly as worldGen.ts
+## does (water ponds only; wet water river segments, pond
+## fallback for dual-gated river species).
 ## This module owns facts only; the view builds meshes.
 ##
 ## Zone dictionary shape: {coords, family, family_name, variant,
@@ -365,6 +370,9 @@ static func generate_zone(world_seed: String, coords: Vector2i) -> Dictionary:
 	# ground is vertex-colored terrain (flora fix, 2026-12-13).
 	info["flora"] = flora
 	info["fauna"] = fauna
+	# Parity P3: the zone's water as dealt facts for the view.
+	info["ponds"] = BioForgeWaterField.ponds_at(world_seed, coords)
+	info["rivers"] = BioForgeWaterField.rivers_at(world_seed, coords)
 	return info
 
 
@@ -550,9 +558,21 @@ static func _deal_bonus_fauna(
 	for def: Dictionary in BioForgeSpeciesData.fauna_defs():
 		if int(def["count"]) <= 0:
 			continue
-		if bool(def["pond"]) or bool(def["river"]):
-			continue # no landforms yet: pond/river life deals nowhere
 		if not _bonus_gates_pass(def, info):
+			continue
+		# Pond/river gates (worldGen.ts, parity P3): pond species
+		# deal only into water ponds; river species along wet
+		# water segments, falling back to ponds when dual-gated.
+		var ponds: Array = []
+		var river_segs: Array = []
+		if bool(def["pond"]) or bool(def["river"]):
+			ponds = BioForgeWaterField.water_ponds_at(world_seed, coords)
+		if bool(def["river"]):
+			river_segs = BioForgeWaterField.wet_water_rivers_at(world_seed, coords)
+		if bool(def["pond"]) and not bool(def["river"]) and ponds.is_empty():
+			continue
+		if bool(def["river"]) and river_segs.is_empty() \
+				and (ponds.is_empty() or not bool(def["pond"])):
 			continue
 		var rng := _stream(world_seed, "fauna:bonus:" + String(def["id"]), coords, false)
 		var want := int(def["count"])
@@ -560,13 +580,64 @@ static func _deal_bonus_fauna(
 			# Distance-gradient density swell, stochastic rounding
 			# on the species' own stream (worldGen.ts slice 50).
 			want += int(floor(float(want) * (pressure - 1.0) + rng.next_float()))
-		for index in range(want):
-			var pos := _place(rng, fauna_positions, float(def["spacing"]), float(def["min_radius"]), BONUS_LIMIT)
+		if ponds.is_empty() and river_segs.is_empty():
+			for index in range(want):
+				var pos := _place(rng, fauna_positions, float(def["spacing"]), float(def["min_radius"]), BONUS_LIMIT)
+				fauna_positions.append(pos)
+				fauna.append(_fauna_entity(
+					String(def["id"]), pos, rng, info, counter,
+					float(def["speed"]), float(def["jitter"])
+				))
+			continue
+		# Water placement, web shape: seeded point in the disc /
+		# along the segment, spacing-checked, anchor stamped for
+		# the wander clamp (anchor + pond_radius, web field names).
+		var placed := 0
+		var attempts := 40 + maxi(0, want - int(def["count"])) * 20
+		for attempt in range(attempts):
+			if placed >= want:
+				break
+			var pos := Vector2(
+				rng.range_float(-BONUS_LIMIT, BONUS_LIMIT),
+				rng.range_float(-BONUS_LIMIT, BONUS_LIMIT))
+			var anchor := Vector2.ZERO
+			var anchor_radius := 0.0
+			if not river_segs.is_empty():
+				var seg: Dictionary = river_segs[rng.pick_index(river_segs.size())]
+				var t := rng.next_float()
+				var wx := float(seg["x1"]) + (float(seg["x2"]) - float(seg["x1"])) * t
+				var wz := float(seg["z1"]) + (float(seg["z2"]) - float(seg["z1"])) * t
+				pos = Vector2(
+					wx + rng.range_float(-1.5, 1.5) - float(coords.x) * ZONE_SIZE,
+					wz + rng.range_float(-1.5, 1.5) - float(coords.y) * ZONE_SIZE)
+				anchor = Vector2(wx - float(coords.x) * ZONE_SIZE,
+					wz - float(coords.y) * ZONE_SIZE)
+				anchor_radius = 6.0
+			if river_segs.is_empty():
+				var pond: Dictionary = ponds[placed % ponds.size()]
+				var pond_local := Vector2(
+					float(pond["cx"]) - float(coords.x) * ZONE_SIZE,
+					float(pond["cz"]) - float(coords.y) * ZONE_SIZE)
+				var ang := rng.next_float() * TAU
+				var rr := sqrt(rng.next_float()) * float(pond["radius"]) * 0.7
+				pos = pond_local + Vector2(cos(ang), sin(ang)) * rr
+				anchor = pond_local
+				anchor_radius = float(pond["radius"])
+			var crowded := false
+			for other: Vector2 in fauna_positions:
+				if pos.distance_to(other) < float(def["spacing"]):
+					crowded = true
+			if crowded:
+				continue
 			fauna_positions.append(pos)
-			fauna.append(_fauna_entity(
+			var entity := _fauna_entity(
 				String(def["id"]), pos, rng, info, counter,
-				float(def["speed"]), float(def["jitter"])
-			))
+				float(def["speed"]), float(def["jitter"]))
+			entity["anchor_x"] = anchor.x
+			entity["anchor_z"] = anchor.y
+			entity["pond_radius"] = anchor_radius
+			fauna.append(entity)
+			placed += 1
 
 
 static func _deal_bonus_flora(
@@ -577,17 +648,45 @@ static func _deal_bonus_flora(
 	for def: Dictionary in BioForgeSpeciesData.flora_defs():
 		if int(def["count"]) <= 0:
 			continue
-		if bool(def["pond"]):
-			continue # no landforms yet: pond flora deals nowhere
 		if not _bonus_gates_pass(def, info):
 			continue
+		# Pond gate, flora mirror (worldGen.ts): pond flora grows
+		# only in a water pond, toward its heart.
+		var ponds: Array = []
+		if bool(def["pond"]):
+			ponds = BioForgeWaterField.water_ponds_at(world_seed, coords)
+			if ponds.is_empty():
+				continue
 		var rng := _stream(world_seed, "flora:bonus:" + String(def["id"]), coords, false)
-		for index in range(int(def["count"])):
-			var pos := _place(rng, flora_positions, float(def["spacing"]), float(def["min_radius"]), BONUS_LIMIT)
+		if ponds.is_empty():
+			for index in range(int(def["count"])):
+				var pos := _place(rng, flora_positions, float(def["spacing"]), float(def["min_radius"]), BONUS_LIMIT)
+				flora_positions.append(pos)
+				flora.append(_flora_entity(
+					String(def["id"]), pos, rng, info, counter, float(def["scale"])
+				))
+			continue
+		var planted := 0
+		for attempt in range(40):
+			if planted >= int(def["count"]):
+				break
+			var pond: Dictionary = ponds[planted % ponds.size()]
+			var ang := rng.next_float() * TAU
+			var rr := sqrt(rng.next_float()) * float(pond["radius"]) * 0.75
+			var pos := Vector2(
+				float(pond["cx"]) - float(coords.x) * ZONE_SIZE,
+				float(pond["cz"]) - float(coords.y) * ZONE_SIZE) \
+				+ Vector2(cos(ang), sin(ang)) * rr
+			var crowded := false
+			for other: Vector2 in flora_positions:
+				if pos.distance_to(other) < float(def["spacing"]):
+					crowded = true
+			if crowded:
+				continue
 			flora_positions.append(pos)
 			flora.append(_flora_entity(
-				String(def["id"]), pos, rng, info, counter, float(def["scale"])
-			))
+				String(def["id"]), pos, rng, info, counter, float(def["scale"])))
+			planted += 1
 
 
 static func _bonus_gates_pass(def: Dictionary, info: Dictionary) -> bool:

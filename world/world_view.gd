@@ -44,6 +44,16 @@ extends Node3D
 ## far country, on the absence clock. The parked store is the
 ## minimal slice-9 predecessor, not a save system.
 ##
+## Parity P3, water (Adam, 2026-12-13): flat grid-look discs
+## and ribbons over exact web dealing — BioForgeWaterField
+## ports the landform field as math only (terrain parked).
+## Swimmers ride their surface less the web swim depth (night
+## rise and the plunge-duck dive cycle included); land species
+## surface-ride deep water/brine, never lava (Adam's land-swim
+## pin, render-only). Pond citizens' wander clamps to their
+## anchor disc, web pond bounds. Web water has no surface
+## animation (static materials, waterField.ts) — none here.
+##
 ## Parity P2b, flora cheap-life (Adam, 2026-12-13): plants move
 ## — DRAFT sway per plant, the petal-mill hub spin and the
 ## puffbell hour ported from web (BioForgeFloraLife owns the
@@ -229,6 +239,13 @@ func creature_positions() -> Array[Vector3]:
 	return positions
 
 
+## Liquid at a world position for the player controller:
+## {liquid, depth, surface_y} or {} on dry land (P3).
+func liquid_at_world(world_position: Vector3) -> Dictionary:
+	return BioForgeWaterField.liquid_at(
+		world_seed, Vector2(world_position.x, world_position.z))
+
+
 func zone_data(coords: Vector2i) -> Dictionary:
 	var record: Dictionary = _zones.get(_zone_key(coords), {})
 	if record.is_empty():
@@ -338,10 +355,10 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 	var distance := to_target.length()
 	if distance <= WANDER_ARRIVAL:
 		creature["pause"] = rng.randf_range(1.0, 4.0) # DRAFT pause
-		creature["target"] = _clamp_wander(position + Vector2(
+		creature["target"] = _clamp_anchor(live_entity, _clamp_wander(position + Vector2(
 			rng.randf_range(-WANDER_RADIUS * 0.5, WANDER_RADIUS * 0.5),
 			rng.randf_range(-WANDER_RADIUS * 0.5, WANDER_RADIUS * 0.5)
-		))
+		)))
 		_place_creature(record, creature, false)
 		return
 
@@ -378,6 +395,9 @@ func _place_creature(record: Dictionary, creature: Dictionary, moving: bool) -> 
 	var bob := 0.0
 	if moving:
 		bob = absf(sin(_elapsed * 7.0 + phase)) * 0.05 # DRAFT gait bob
+	var water_lift := _water_lift(record, creature, 0.0)
+	if water_lift > -900.0:
+		bob = water_lift
 	var origin := Vector3(local_position.x, bob, local_position.y)
 	var yaw := Basis(Vector3.UP, float(creature["heading"]))
 	var index: int = creature["body_index"]
@@ -427,6 +447,11 @@ func _place_bodied(record: Dictionary, creature: Dictionary, moving: bool) -> vo
 		lift = absf(sin(_elapsed * 6.0 + phase)) * 0.25
 	if moving and altitude <= 0.0 and species != "soft_puff" and species != "rime_puff":
 		lift = absf(sin(_elapsed * 7.0 + phase)) * 0.05 # DRAFT gait bob
+	# Water ride (P3) overrides the ground line, web order:
+	# swim spec, then land-swim; the puff hop stays ashore.
+	var water_lift := _water_lift(record, creature, altitude)
+	if water_lift > -900.0:
+		lift = water_lift
 
 	var breath := 1.0
 	if not moving:
@@ -514,6 +539,69 @@ func _clamp_wander(position: Vector2) -> Vector2:
 	)
 
 
+## Pond bounds (web useWorldEntities): a pond citizen's world
+## is its pond — wander targets clamp to the anchor disc.
+func _clamp_anchor(entity: Dictionary, target: Vector2) -> Vector2:
+	if bool(entity.get("is_tamed", false)):
+		return target
+	var radius := float(entity.get("pond_radius", 0.0))
+	if radius <= 0.0:
+		return target
+	var anchor := Vector2(
+		float(entity.get("anchor_x", 0.0)), float(entity.get("anchor_z", 0.0)))
+	var offset := target - anchor
+	var max_dist := radius * 0.95
+	if offset.length() > max_dist and offset.length() > 0.0:
+		return anchor + offset.normalized() * max_dist
+	return target
+
+
+## Water ride height for one creature (P3), or -999 when the
+## ground line stands. Swim spec first (web generic swim:
+## surface less depth, night rise, dive cycle water phase),
+## then Adam's land-swim surface ride for land species in
+## deep water/brine — never lava, render-only.
+func _water_lift(
+	record: Dictionary, creature: Dictionary, altitude: float
+) -> float:
+	var entity: Dictionary = creature["entity"]
+	var species := String(entity["species"])
+	var swim_depth := BioForgeSpeciesData.swim_depth(species)
+	var in_water_phase := false
+	if BioForgeSpeciesData.DIVE_CYCLE.has(species):
+		var cycle: Array = BioForgeSpeciesData.DIVE_CYCLE[species]
+		var cycle_t := fposmod(_elapsed + float(creature["phase"]),
+			float(cycle[0]))
+		in_water_phase = cycle_t >= float(cycle[0]) - float(cycle[1])
+	var swim_active := swim_depth >= 0.0 \
+		and (altitude <= 0.0 or in_water_phase)
+	if not swim_active and altitude > 0.0:
+		return -999.0 # flyers fly; the dive cycle owns its duck
+	var data: Dictionary = record["data"]
+	var center := BioForgeWorldGen.zone_center(data["coords"])
+	var local_position: Vector2 = creature["local_position"]
+	var liquid := BioForgeWaterField.liquid_at(world_seed, Vector2(
+		center.x + local_position.x, center.z + local_position.y))
+	if liquid.is_empty():
+		return -999.0
+	var bob := sin(_elapsed * 1.4 + float(creature["phase"])) * 0.04
+	if swim_active:
+		var ride_depth := swim_depth
+		if BioForgeSpeciesData.SWIM_NIGHT_RISE.has(species) and sky != null:
+			var dist_midnight := minf(sky.phase, 1.0 - sky.phase)
+			var night_factor := maxf(0.0, 1.0 - dist_midnight / 0.25)
+			ride_depth = swim_depth + (
+				float(BioForgeSpeciesData.SWIM_NIGHT_RISE[species])
+				- swim_depth) * night_factor
+		return float(liquid["surface_y"]) - ride_depth + bob
+	# Land swim: no swim spec, no flight, water over the legs.
+	if String(liquid["liquid"]) == "lava":
+		return -999.0
+	if float(liquid["depth"]) >= 0.45:
+		return float(liquid["surface_y"]) - 0.28 + bob
+	return -999.0
+
+
 func _update_orbit(delta: float) -> void:
 	if _camera == null:
 		return
@@ -585,6 +673,7 @@ func _build_zone(coords: Vector2i) -> void:
 	zone_node.position = BioForgeWorldGen.zone_center(coords)
 	add_child(zone_node)
 	_build_ground(zone_node, data)
+	_build_water(zone_node, data, coords)
 	var flora_built := _build_flora(zone_node, data, coords)
 	var built := _build_fauna(zone_node, data, coords)
 	var record := {
@@ -700,6 +789,140 @@ func _build_ground(parent: Node3D, data: Dictionary) -> void:
 	parent.add_child(_multi_mesh("cylinder", posts, 0.7, Vector3(0.4, 1.4, 0.4)))
 
 
+## Flat water (P3): pond discs + wet river ribbons at the
+## field's flat render heights, liquid dress from web
+## waterMaterial (lava emissive, so the glow bloom takes it).
+## A darker basin disc/ribbon at ground level suggests the
+## carve the flat phase does not cut (DRAFT). River segments
+## render in the zone holding their midpoint, so neighbors
+## never double-draw a ribbon; dry segments are gullies and
+## draw nothing, as web.
+func _build_water(parent: Node3D, data: Dictionary, coords: Vector2i) -> void:
+	var center := BioForgeWorldGen.zone_center(coords)
+	var basin_items: Array[Dictionary] = []
+	var disc_items := {"water": [], "brine": [], "lava": []}
+	for pond: Dictionary in data.get("ponds", []):
+		var local := Vector2(
+			float(pond["cx"]) - center.x, float(pond["cz"]) - center.z)
+		var radius := float(pond["radius"])
+		basin_items.append({
+			"origin": Vector3(local.x, 0.06, local.y), "rotation": 0.0,
+			"scale": Vector3(radius * 2.16, 0.04, radius * 2.16),
+			"color": _basin_color(String(pond["liquid"])),
+		})
+		disc_items[String(pond["liquid"])].append({
+			"origin": Vector3(local.x, float(pond["surface_y"]), local.y),
+			"rotation": 0.0,
+			"scale": Vector3(radius * 2.0, 0.04, radius * 2.0),
+			"color": Color.WHITE,
+		})
+	if not basin_items.is_empty():
+		var basin := _bucket_mesh("disc", basin_items)
+		basin.material_override = _water_material("basin")
+		parent.add_child(basin)
+	for liquid: String in disc_items.keys():
+		if disc_items[liquid].is_empty():
+			continue
+		var discs := _bucket_mesh("disc", disc_items[liquid])
+		discs.material_override = _water_material(liquid)
+		parent.add_child(discs)
+	# River ribbons: one ArrayMesh per liquid (web merges the
+	# same way), quads 4 m wide at each segment's render height.
+	var ribbon_verts := {"water": PackedVector3Array(),
+		"brine": PackedVector3Array(), "lava": PackedVector3Array()}
+	var basin_verts := PackedVector3Array()
+	for seg: Dictionary in data.get("rivers", []):
+		if not bool(seg["wet"]):
+			continue
+		var mid := Vector2(
+			(float(seg["x1"]) + float(seg["x2"])) / 2.0 - center.x,
+			(float(seg["z1"]) + float(seg["z2"])) / 2.0 - center.z)
+		if absf(mid.x) > 50.0 or absf(mid.y) > 50.0:
+			continue
+		_append_ribbon(basin_verts, seg, center, 2.8, 0.02)
+		_append_ribbon(ribbon_verts[String(seg["liquid"])], seg,
+			center, BioForgeWaterField.CHANNEL_HALF_WIDTH,
+			float(seg["surface_y"]))
+	if not basin_verts.is_empty():
+		parent.add_child(_ribbon_node(basin_verts, _water_material("basin")))
+	for liquid: String in ribbon_verts.keys():
+		if ribbon_verts[liquid].is_empty():
+			continue
+		parent.add_child(_ribbon_node(
+			ribbon_verts[liquid], _water_material(liquid)))
+
+
+func _basin_color(liquid: String) -> Color:
+	if liquid == "lava":
+		return Color(0.2, 0.07, 0.04, 0.6)
+	if liquid == "brine":
+		return Color(0.35, 0.45, 0.4, 0.6)
+	return Color(0.08, 0.14, 0.2, 0.45)
+
+
+func _append_ribbon(
+	verts: PackedVector3Array, seg: Dictionary, center: Vector3,
+	half_width: float, y: float
+) -> void:
+	var a := Vector2(float(seg["x1"]) - center.x, float(seg["z1"]) - center.z)
+	var b := Vector2(float(seg["x2"]) - center.x, float(seg["z2"]) - center.z)
+	var dir := b - a
+	var length := dir.length()
+	if length == 0.0:
+		length = 1.0
+	var perp := Vector2(-dir.y, dir.x) / length * half_width
+	var a1 := Vector3(a.x + perp.x, y, a.y + perp.y)
+	var a2 := Vector3(a.x - perp.x, y, a.y - perp.y)
+	var b1 := Vector3(b.x + perp.x, y, b.y + perp.y)
+	var b2 := Vector3(b.x - perp.x, y, b.y - perp.y)
+	verts.append_array([a1, b1, a2, a2, b1, b2])
+
+
+func _ribbon_node(verts: PackedVector3Array, material: Material) -> MeshInstance3D:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var normals := PackedVector3Array()
+	normals.resize(verts.size())
+	for index in range(verts.size()):
+		normals[index] = Vector3.UP
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = material
+	return node
+
+
+## Liquid material from the web dress table; basin is the flat
+## phase's carve suggestion (instance colors carry it).
+func _water_material(liquid: String) -> StandardMaterial3D:
+	var key := "water_" + liquid
+	if _materials.has(key):
+		return _materials[key]
+	var material := StandardMaterial3D.new()
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	material.render_priority = 1
+	if liquid == "basin":
+		material.vertex_color_use_as_albedo = true
+		material.roughness = 0.9
+	if liquid != "basin":
+		var dress: Dictionary = BioForgeWaterField.LIQUID_DRESS[liquid]
+		var color: Color = dress["color"]
+		color.a = float(dress["alpha"])
+		material.albedo_color = color
+		material.roughness = float(dress["roughness"])
+		if float(dress["emissive_energy"]) > 0.0:
+			material.emission_enabled = true
+			material.emission = dress["emissive"]
+			material.emission_energy_multiplier = float(dress["emissive_energy"])
+	_materials[key] = material
+	return material
+
+
 ## Flora through buckets: every dealt plant replays its exact
 ## web part list (BioForgeFloraBuilder) into shape buckets, glow
 ## parts into emissive buckets with per-instance custom data —
@@ -752,10 +975,18 @@ func _build_flora(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 				buckets[key].set_instance_custom_data(slot_index, emissive)
 			part_slots.append([key, slot_index, part])
 		var pos: Vector2 = entity["local_position"]
+		# Pond flora fruits in the water, not on the bank: seat
+		# the origin in the liquid (flat-phase adaptation).
+		var origin_y := 0.0
+		var center := BioForgeWorldGen.zone_center(coords)
+		var liquid := BioForgeWaterField.liquid_at(world_seed, Vector2(
+			center.x + pos.x, center.z + pos.y))
+		if not liquid.is_empty() and bool(entity["def"].get("pond", false)):
+			origin_y = clampf(float(liquid["surface_y"]) - 0.2, 0.0, 0.75)
 		plants.append({
 			"entity": entity,
 			"species": species,
-			"origin": Vector3(pos.x, 0.0, pos.y),
+			"origin": Vector3(pos.x, origin_y, pos.y),
 			"yaw": Basis(Vector3.UP, float(entity["rotation"])),
 			"scale_factor": float(entity["scale"]) * FLORA_GROWTH_SCALE,
 			"phase": BioForgeFloraLife.phase_for(
@@ -915,7 +1146,7 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 		creatures.append({
 			"entity": entity,
 			"local_position": local_position,
-			"target": _clamp_wander(target),
+			"target": _clamp_anchor(entity, _clamp_wander(target)),
 			"pause": pause,
 			"phase": rng.randf_range(0.0, TAU),
 			"heading": float(entity["rotation"]),
@@ -1085,6 +1316,15 @@ func _mesh(key: String) -> Mesh:
 			var quad := QuadMesh.new()
 			quad.size = Vector2.ONE
 			mesh = quad
+		"disc":
+			# Pond disc (P3): web CircleGeometry radius, 28
+			# segments; instance scale carries the diameter.
+			var disc := CylinderMesh.new()
+			disc.top_radius = 0.5
+			disc.bottom_radius = 0.5
+			disc.height = 1.0
+			disc.radial_segments = 28
+			mesh = disc
 	_meshes[key] = mesh
 	return mesh
 
