@@ -7,15 +7,13 @@ extends RefCounted
 ## src/game/world/worldGen.ts: flora 2/2/2/1/1 and fauna 2/2/1.
 ## Slice 4 deals every family from world/species_data.gd; these
 ## tables survive as the hand-authored visual dress for the home
-## cast. Primitive dimensions/colors are DRAFT for slice 5.
+## fauna cast. Flora dress retired 2026-12-13: plants wear their
+## exact web bodies (world/flora_bodies_*.gd).
 ##
 ## Dictionary shapes:
 ## fauna: {id:String, name:String, count:int, speed:float,
 ##   speed_jitter:float, body_scale:Vector3, body_color:Color,
 ##   accent_color:Color, leg_count:int, feature:String}
-## flora: {id:String, name:String, count:int, stem_height:float,
-##   crown_scale:Vector3, stem_color:Color, crown_color:Color,
-##   form:String}
 
 const FAMILY_ID := "meadow"
 const FAMILY_NAME := "Meadow"
@@ -119,42 +117,6 @@ const MEADOW_FAUNA: Array[Dictionary] = [
 	},
 ]
 
-const HOME_FLORA: Array[Dictionary] = [
-	{
-		"id": "lantern_fern", "name": "Lantern Fern", "count": 2,
-		"stem_height": 0.75, "crown_scale": Vector3(0.85, 0.55, 0.85),
-		"stem_color": Color(0.16, 0.48, 0.24),
-		"crown_color": Color(0.55, 0.95, 0.58), "form": "fern",
-	},
-	{
-		"id": "bell_bloom", "name": "Bell-Bloom", "count": 2,
-		"stem_height": 1.05, "crown_scale": Vector3(0.52, 0.68, 0.52),
-		"stem_color": Color(0.20, 0.55, 0.28),
-		"crown_color": Color(0.58, 0.78, 1.0), "form": "bell",
-	},
-	{
-		"id": "petal_mill", "name": "Petal-Mill", "count": 2,
-		"stem_height": 1.25, "crown_scale": Vector3(0.95, 0.22, 0.95),
-		"stem_color": Color(0.24, 0.50, 0.22),
-		"crown_color": Color(0.96, 0.48, 0.72), "form": "petals",
-	},
-	{
-		"id": "sap_weaver", "name": "Sap-Weaver", "count": 1,
-		"stem_height": 2.4, "crown_scale": Vector3(1.25, 1.0, 1.25),
-		"stem_color": Color(0.36, 0.24, 0.16),
-		"crown_color": Color(0.28, 0.62, 0.30), "form": "tree",
-	},
-	{
-		"id": "snap_trap", "name": "Chittering Snap-Trap", "count": 1,
-		"stem_height": 0.65, "crown_scale": Vector3(0.72, 0.42, 0.9),
-		"stem_color": Color(0.25, 0.52, 0.24),
-		"crown_color": Color(0.78, 0.22, 0.28), "form": "trap",
-	},
-]
-
-# Meadow-affinity census flora for placeholder neighbors. Sap-Weaver
-# and Snap-Trap stay home-only here because their web affinities do
-# not include meadow; home deals them by the cultivated exception.
 const MEADOW_FLORA: Array[Dictionary] = [
 	{
 		"id": "lantern_fern", "name": "Lantern Fern", "count": 2,

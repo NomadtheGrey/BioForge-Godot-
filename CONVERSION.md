@@ -46,7 +46,7 @@ carry over as data; body-building code gets rewritten in GDScript
 - [ ] 10. itch page update / Steam decision.
 
 Status as of 2026-12-13: slices 1-6 landed on wip, glow pass
-landed (emissive bloom); slice 7 (pens + managed breeding)
+and flora fix landed; slice 7 (pens + managed breeding)
 awaits Adam's word.
 
 Canonical conversion record: the tracker home
@@ -63,7 +63,19 @@ the checklist plus the known-gaps list below.
   71 flora species crown-glow), emissive buckets + shader +
   WorldEnvironment bloom. Numbers DRAFT; bloom always on (no
   day cycle yet). Burrow Mouse left flat per Adam's ruling.
+- FLORA FIX DONE 2026-12-13 (Adam spotted cone grass in the
+  glow-pass screenshot): all 199 flora species wear exact web
+  bodies (883 parts, 230 emissive / 72 species) via
+  world/flora_bodies_<family>.gd + BioForgeFloraBuilder, same
+  buckets as fauna; crown-glow table retired. Web deals no
+  grass tufts — ground is vertex-colored terrain (quadrant
+  bases under biome tint, center path); cone/sphere dressing
+  deleted, ground paints the web shape (flat until landforms).
+  Home 3x3: 455 plants / 2,415 part instances, 200 MultiMesh
+  draw calls total. Driven test green, screenshot-verified.
 - Capsules read as ellipsoids; tapered cylinders lose taper;
-  spiral_moth's tube spiral reads as a flat torus.
+  spiral_moth's tube spiral reads as a flat torus; flora
+  hemisphere caps read as half-height ellipsoids, open cones
+  solid.
 - No swim/dive/steam/Brownian motion flavors yet; pond/river
   species deal nowhere until landforms exist.
