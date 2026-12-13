@@ -22,8 +22,16 @@ extends Node3D
 ## Cheap life only: gait bob, turn lean, idle breathing, wing
 ## flap and flight bob from the web flight specs, the puff hop.
 ##
+## Slice 6, the One Law: zones park into BioForgeParkedSnapshots
+## when they unload (and on quit), and resolve immigration
+## (BioForgeOneLaw) when they load again — wandering, births, the
+## far country, on the absence clock. The parked store is the
+## minimal slice-9 predecessor, not a save system.
+##
 ## Zone record shape: {data:Dictionary, node:Node3D,
-##   creatures:Array[Dictionary], buckets:Dictionary}
+##   creatures:Array[Dictionary], buckets:Dictionary,
+##   fauna_nodes:Array[Node], census:Dictionary,
+##   prey_rose_at_ms:int, removed:Array, settled:Array}
 ## Creature record shape: {entity:Dictionary,
 ##   local_position:Vector2, target:Vector2, pause:float,
 ##   phase:float, heading:float, lean:float,
@@ -38,9 +46,14 @@ const WANDER_LIMIT := 46.0 # DRAFT zone-bound margin
 
 var world_seed: String = BioForgeWorldGen.DEFAULT_WORLD_SEED
 var orbit_enabled := true
+## Injectable parked-store path + clock, for the driven test;
+## production leaves both at their defaults.
+var parked_path: String = BioForgeParkedSnapshots.DEFAULT_PATH
+var now_override_ms: int = -1
 
 var _camera: Camera3D
 var _zones: Dictionary = {}
+var _parked := BioForgeParkedSnapshots.new()
 var _materials: Dictionary = {}
 var _meshes: Dictionary = {}
 var _orbit_angle := 0.65
@@ -50,9 +63,22 @@ var _elapsed := 0.0
 func setup(seed_value: String, camera: Camera3D) -> void:
 	world_seed = seed_value
 	_camera = camera
+	_parked.load_for_seed(world_seed, _now_ms(), parked_path)
 	ensure_zones_around(Vector2i.ZERO)
 	if orbit_enabled:
 		_update_orbit(0.0)
+
+
+func _now_ms() -> int:
+	if now_override_ms >= 0:
+		return now_override_ms
+	return int(Time.get_unix_time_from_system() * 1000.0)
+
+
+## The parked record for a zone (test seam + future save seam).
+func parked_snapshot(coords: Vector2i) -> Dictionary:
+	var info := BioForgeWorldGen.zone_info(world_seed, coords)
+	return _parked.snapshot(coords, info)
 
 
 func ensure_zones_around(center: Vector2i) -> void:
@@ -61,17 +87,79 @@ func ensure_zones_around(center: Vector2i) -> void:
 		for dz in range(-LOAD_RADIUS, LOAD_RADIUS + 1):
 			var coords := center + Vector2i(dx, dz)
 			wanted[_zone_key(coords)] = coords
+	# Departing zones park first, stamped now: their absence clock
+	# starts at unload, and they stand as donors for what loads.
 	for key: String in _zones.keys():
 		if wanted.has(key):
 			continue
 		var record: Dictionary = _zones[key]
+		_park_record(record, _now_ms())
 		var node: Node3D = record["node"]
 		node.queue_free()
 		_zones.erase(key)
-	for key: String in wanted.keys():
-		if _zones.has(key):
+	_parked.save()
+	# The player's zone resolves first, then neighbors in a stable
+	# order, so a donor update lands before that donor's own load.
+	var ordered: Array[Vector2i] = [center]
+	var rest: Array[Vector2i] = []
+	for coords: Vector2i in wanted.values():
+		if coords != center:
+			rest.append(coords)
+	rest.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		if a.x != b.x:
+			return a.x < b.x
+		return a.y < b.y
+	)
+	ordered.append_array(rest)
+	for coords: Vector2i in ordered:
+		if _zones.has(_zone_key(coords)):
 			continue
-		_build_zone(wanted[key])
+		_build_zone(coords)
+
+
+## Park every loaded zone and write the store — the quit seam, so
+## time away from the game is absence too.
+func park_all() -> void:
+	for record: Dictionary in _zones.values():
+		_park_record(record, _now_ms())
+	_parked.save()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		park_all()
+
+
+func _exit_tree() -> void:
+	park_all()
+
+
+func _park_record(record: Dictionary, parked_at_ms: int) -> void:
+	_parked.store(_snapshot_from_live(record, parked_at_ms))
+
+
+## A live zone as a snapshot: creature positions/targets/headings
+## fold back into their entities; census and law notes ride along.
+func _snapshot_from_live(record: Dictionary, parked_at_ms: int) -> Dictionary:
+	var data: Dictionary = record["data"]
+	var fauna: Array = []
+	for creature: Dictionary in record["creatures"]:
+		var entity: Dictionary = creature["entity"].duplicate(true)
+		entity["local_position"] = creature["local_position"]
+		entity["target"] = creature["target"]
+		entity["rotation"] = float(creature["heading"])
+		fauna.append(entity)
+	var variant: Dictionary = data.get("variant", {})
+	return {
+		"coords": data["coords"],
+		"census": record["census"].duplicate(),
+		"fauna": fauna,
+		"parked_at_ms": parked_at_ms,
+		"prey_rose_at_ms": int(record["prey_rose_at_ms"]),
+		"removed": record["removed"].duplicate(),
+		"settled": record["settled"].duplicate(true),
+		"variant": String(variant.get("id", "")),
+	}
 
 
 func zone_count() -> int:
@@ -118,6 +206,11 @@ func step_simulation(delta: float) -> void:
 
 
 func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> void:
+	# Live aging on the shared field (web useWorldEntities): one
+	# game day is 600 s; parked aging is the resolver's office.
+	var live_entity: Dictionary = creature["entity"]
+	if live_entity.has("age_days"):
+		live_entity["age_days"] = float(live_entity["age_days"]) + delta / 600.0
 	var rng: RandomNumberGenerator = creature["rng"]
 	var pause: float = creature["pause"]
 	if pause > 0.0:
@@ -166,7 +259,7 @@ func _place_creature(record: Dictionary, creature: Dictionary, moving: bool) -> 
 	var entity: Dictionary = creature["entity"]
 	var def: Dictionary = entity["def"]
 	var body_scale: Vector3 = def["body_scale"]
-	var scale_factor: float = entity["scale"]
+	var scale_factor: float = entity["scale"] * BioForgeOneLaw.age_scale(entity)
 	var local_position: Vector2 = creature["local_position"]
 	var phase: float = creature["phase"]
 	var bob := 0.0
@@ -211,7 +304,7 @@ func _place_bodied(record: Dictionary, creature: Dictionary, moving: bool) -> vo
 	var body := BioForgeBodyBuilder.body_for(species)
 	var local_position: Vector2 = creature["local_position"]
 	var phase: float = creature["phase"]
-	var scale_factor: float = entity["scale"]
+	var scale_factor: float = entity["scale"] * BioForgeOneLaw.age_scale(entity)
 
 	var lift := 0.0
 	var altitude: float = body["altitude"]
@@ -320,6 +413,60 @@ func _update_orbit(delta: float) -> void:
 
 func _build_zone(coords: Vector2i) -> void:
 	var data := BioForgeWorldGen.generate_zone(world_seed, coords)
+	var dealt_cast: Array = data["fauna"]
+	var census := BioForgeOneLaw.census_from_fauna(dealt_cast)
+	var prey_rose_at_ms := 0
+	var removed: Array = []
+	var settled: Array = []
+	var parked := _parked.snapshot(coords, data)
+	if parked.is_empty():
+		# First visit: the dealt cast stands, and the zone joins
+		# the parked record so its future absence has a clock.
+		_parked.store({
+			"coords": coords, "census": census, "fauna": dealt_cast,
+			"parked_at_ms": 0, "prey_rose_at_ms": 0,
+			"removed": [], "settled": [],
+			"variant": String(data.get("variant", {}).get("id", "")),
+		})
+		_parked.save()
+	if not parked.is_empty():
+		# A returning zone resolves the One Law before it renders:
+		# absence earned, spent, and never re-earned on reload.
+		if BioForgeOneLaw.census_total(parked["census"]) > 0:
+			census = parked["census"]
+		parked["census"] = census
+		var variant: Dictionary = data.get("variant", {})
+		parked["variant"] = String(variant.get("id", ""))
+		var pressure := BioForgeWorldGen.wild_pressure(data)
+		var parked_at := int(parked.get("parked_at_ms", 0))
+		var result := BioForgeOneLaw.resolve({
+			"now_ms": _now_ms(),
+			"world_seed": world_seed,
+			"receiver": parked,
+			"donors": _donors_for(coords),
+			"dealt_cast": dealt_cast,
+			"shower_spanned": BioForgeOneLaw.absence_spanned_shower(
+				world_seed, _parked.created_at_ms, parked_at, _now_ms()
+			),
+			"in_growing_season": BioForgeOneLaw.is_growing_season(
+				BioForgeOneLaw.sky_day_float(_parked.created_at_ms, _now_ms())
+			),
+			"native_dmg": float(pressure["dmg"]),
+			"native_aggro": float(pressure["aggro"]),
+			"allow_settled_moves": true,
+		})
+		_apply_donor_updates(result["donor_updates"])
+		_parked.apply_settled_moves(result["settled_moves"])
+		var resolved: Dictionary = result["receiver"]
+		data["fauna"] = resolved["fauna"]
+		prey_rose_at_ms = int(resolved.get("prey_rose_at_ms", 0))
+		removed = resolved.get("removed", [])
+		# The settled list of record is the store's, post-migration.
+		var stored := _parked.snapshot(coords, data)
+		settled = stored.get("settled", resolved.get("settled", []))
+		resolved["settled"] = settled
+		_parked.store(resolved)
+		_parked.save()
 	var zone_node := Node3D.new()
 	zone_node.name = "Zone_" + str(coords.x) + "_" + str(coords.y)
 	zone_node.position = BioForgeWorldGen.zone_center(coords)
@@ -333,8 +480,67 @@ func _build_zone(coords: Vector2i) -> void:
 		"node": zone_node,
 		"creatures": built["creatures"],
 		"buckets": built["buckets"],
+		"fauna_nodes": built["nodes"],
+		"census": census,
+		"prey_rose_at_ms": prey_rose_at_ms,
+		"removed": removed,
+		"settled": settled,
 	}
 	_zones[_zone_key(coords)] = record
+	for creature: Dictionary in record["creatures"]:
+		_place_creature(record, creature, false)
+
+
+## Adjacent parked zones as law donors. A loaded neighbor donates
+## from its live record; an unloaded one from its parked snapshot;
+## a never-visited neighbor is not a donor at all.
+func _donors_for(coords: Vector2i) -> Array:
+	var donors: Array = []
+	for offset: Vector2i in [
+		Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
+	]:
+		var donor_coords := coords + offset
+		var key := _zone_key(donor_coords)
+		if _zones.has(key):
+			donors.append({
+				"coords": donor_coords,
+				"snapshot": _snapshot_from_live(_zones[key], 0),
+			})
+			continue
+		var info := BioForgeWorldGen.zone_info(world_seed, donor_coords)
+		var snapshot := _parked.snapshot(donor_coords, info)
+		if snapshot.is_empty():
+			continue
+		if BioForgeOneLaw.census_total(snapshot["census"]) <= 0:
+			var dealt := BioForgeWorldGen.generate_zone(world_seed, donor_coords)
+			snapshot["census"] = BioForgeOneLaw.census_from_fauna(dealt["fauna"])
+		donors.append({"coords": donor_coords, "snapshot": snapshot})
+	return donors
+
+
+## Donor snapshots that lost a wanderer: parked donors update in
+## the store; a loaded donor's fauna rebuilds in place so the
+## walker is never standing in two zones at once.
+func _apply_donor_updates(updates: Dictionary) -> void:
+	for key: String in updates.keys():
+		var updated: Dictionary = updates[key]
+		_parked.store(updated)
+		if not _zones.has(key):
+			continue
+		var record: Dictionary = _zones[key]
+		record["data"]["fauna"] = updated["fauna"]
+		_rebuild_fauna(record)
+	_parked.save()
+
+
+func _rebuild_fauna(record: Dictionary) -> void:
+	for node: Node in record["fauna_nodes"]:
+		node.queue_free()
+	var data: Dictionary = record["data"]
+	var built := _build_fauna(record["node"], data, data["coords"])
+	record["creatures"] = built["creatures"]
+	record["buckets"] = built["buckets"]
+	record["fauna_nodes"] = built["nodes"]
 	for creature: Dictionary in record["creatures"]:
 		_place_creature(record, creature, false)
 
@@ -484,6 +690,7 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 	for key: String in part_totals.keys():
 		buckets[key] = _empty_multi(
 			key.trim_prefix("part_").trim_suffix("_alpha"), int(part_totals[key]))
+	var fauna_nodes: Array[Node] = []
 	for bucket: String in buckets.keys():
 		# Empty buckets keep their MultiMesh (placement indexes
 		# into it) but get no node: no draw call for no life.
@@ -493,6 +700,7 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 		instance.multimesh = buckets[bucket]
 		instance.material_override = _bucket_material(bucket.ends_with("_alpha"))
 		parent.add_child(instance)
+		fauna_nodes.append(instance)
 
 	var creatures: Array[Dictionary] = []
 	var leg_cursor := 0
@@ -516,7 +724,9 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 				var key := BioForgeBodyBuilder.bucket_key(part)
 				var slot_index := int(part_cursors.get(key, 0))
 				part_cursors[key] = slot_index + 1
-				buckets[key].set_instance_color(slot_index, part["color"])
+				buckets[key].set_instance_color(
+					slot_index, _dressed_color(entity, part["color"])
+				)
 				part_slots.append([key, slot_index, part])
 		if part_slots.is_empty():
 			body_index = placeholder_cursor
@@ -543,20 +753,35 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 				feature_cursors[feature_bucket] += feature_count
 				for offset in range(feature_count):
 					buckets[feature_bucket].set_instance_color(
-						feature_start + offset, def["accent_color"]
+						feature_start + offset,
+						_dressed_color(entity, def["accent_color"])
 					)
-			buckets["body"].set_instance_color(body_index, def["body_color"])
-			buckets["head"].set_instance_color(body_index, def["accent_color"])
+			buckets["body"].set_instance_color(
+				body_index, _dressed_color(entity, def["body_color"])
+			)
+			buckets["head"].set_instance_color(
+				body_index, _dressed_color(entity, def["accent_color"])
+			)
 			for offset in range(int(def["leg_count"])):
-				buckets["leg"].set_instance_color(leg_cursor + offset, def["accent_color"])
+				buckets["leg"].set_instance_color(
+					leg_cursor + offset,
+					_dressed_color(entity, def["accent_color"])
+				)
 			leg_cursor += int(def["leg_count"])
+		# A law arrival carries its interior target and walks at
+		# once; a dealt resident re-rolls a nearby wander target.
+		var target: Vector2 = entity.get("target", local_position)
+		var pause := 0.0
+		if target.distance_to(local_position) <= WANDER_ARRIVAL:
+			target = _clamp_wander(local_position + Vector2(
+				rng.randf_range(-6.0, 6.0), rng.randf_range(-6.0, 6.0)
+			))
+			pause = rng.randf_range(0.0, 2.0)
 		creatures.append({
 			"entity": entity,
 			"local_position": local_position,
-			"target": _clamp_wander(local_position + Vector2(
-				rng.randf_range(-6.0, 6.0), rng.randf_range(-6.0, 6.0)
-			)),
-			"pause": rng.randf_range(0.0, 2.0),
+			"target": _clamp_wander(target),
+			"pause": pause,
 			"phase": rng.randf_range(0.0, TAU),
 			"heading": float(entity["rotation"]),
 			"lean": 0.0,
@@ -566,7 +791,16 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 			"feature_start": feature_start,
 			"part_slots": part_slots,
 		})
-	return {"creatures": creatures, "buckets": buckets}
+	return {"creatures": creatures, "buckets": buckets, "nodes": fauna_nodes}
+
+
+## The far-country stranger's coat (web weatherWash): instance
+## colors wash 45% toward storm-grey, per individual — MultiMesh
+## instance color makes the web's material clone unnecessary.
+func _dressed_color(entity: Dictionary, color: Color) -> Color:
+	if String(entity.get("color_variant", "")) == "weathered":
+		return color.lerp(Color(0.553, 0.553, 0.518), 0.45)
+	return color
 
 
 func _empty_multi(mesh_key: String, count: int) -> MultiMesh:

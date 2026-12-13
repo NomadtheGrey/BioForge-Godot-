@@ -27,8 +27,11 @@ extends RefCounted
 ##   hybrid, name, kind_label, hops, weather, ground_color,
 ##   flora_density, fauna_density, flora, fauna, grass, flowers}
 ## Entity dictionary shape: {id, species, name, local_position,
-##   rotation, scale, speed, def} where def carries the visual
-##   placeholder fields the view reads (form/colors/dimensions).
+##   rotation, scale, speed, def, target, state, is_tamed, health,
+##   max_health} where def carries the visual placeholder fields
+##   the view reads (form/colors/dimensions). Slice 6 law fields
+##   (age_days, custom_name, color_variant, wild_dmg, wild_aggro,
+##   home_variant, pond_radius) ride only when present.
 
 const ZONE_SIZE := 100.0
 const ZONE_HALF_EXTENT := 50.0
@@ -66,6 +69,23 @@ class WebRng:
 
 	func pick_index(count: int) -> int:
 		return mini(count - 1, int(next_float() * float(count)))
+
+	# The web Dice box (quests/asksBack/rng.ts), same draws:
+	# inclusive int, chance, Fisher-Yates shuffle of a copy.
+	func int_range(low: int, high: int) -> int:
+		return low + int(floor(next_float() * float(high - low + 1)))
+
+	func chance(p: float) -> bool:
+		return next_float() < p
+
+	func shuffled(items: Array) -> Array:
+		var out := items.duplicate()
+		for i in range(out.size() - 1, 0, -1):
+			var j := int(floor(next_float() * float(i + 1)))
+			var held: Variant = out[i]
+			out[i] = out[j]
+			out[j] = held
+		return out
 
 	func _imul(a: int, b: int) -> int:
 		return (a * b) & 0xffffffff
@@ -607,17 +627,29 @@ static func _affinity_matches(biomes: Array, info: Dictionary) -> bool:
 	return false
 
 
-## Distance-gradient density axis (worldGen.ts wildPressureFor).
-static func _wild_pressure_density(info: Dictionary) -> float:
+## The distance gradient whole (worldGen.ts wildPressureFor):
+## damage capped +60%, aggro +50%, density doubled. Slice 6 reads
+## dmg/aggro as the native stamps for animals born or arrived in
+## this country; dealing reads the density axis.
+static func wild_pressure(info: Dictionary) -> Dictionary:
 	var family_def := BioForgeBiomeData.family(String(info["family"]))
 	var tier := int(family_def["tier"])
+	var tier_steps := maxi(0, tier - 1)
+	var wild_steps := maxi(0, int(info["hops"]) - 5)
 	var tier_base := 1.0
 	if tier >= 3:
 		tier_base = 1.5
 	if tier == 2:
 		tier_base = 1.25
-	var wild_steps := maxi(0, int(info["hops"]) - 5)
-	return minf(2.0, tier_base * (1.0 + 0.1 * float(wild_steps)))
+	return {
+		"dmg": minf(1.6, 1.0 + 0.12 * float(tier_steps) + 0.04 * float(wild_steps)),
+		"aggro": minf(1.5, 1.0 + 0.1 * float(tier_steps) + 0.03 * float(wild_steps)),
+		"density": minf(2.0, tier_base * (1.0 + 0.1 * float(wild_steps))),
+	}
+
+
+static func _wild_pressure_density(info: Dictionary) -> float:
+	return float(wild_pressure(info)["density"])
 
 
 static func _deal_stand(
@@ -719,8 +751,12 @@ static func _fauna_entity(
 	counter[0] = int(counter[0]) + 1
 	var def := BioForgeSpeciesData.fauna_def(id)
 	var dealt_speed := speed + rng.range_float(-jitter, jitter)
-	return {
-		"id": id + "_" + str(counter[0]),
+	var health := float(def.get("health", 60))
+	# Identity is zone-unique (slice 6): the One Law moves real
+	# individuals between zones, so a dealt id names its home zone.
+	var home: Vector2i = info.get("coords", Vector2i.ZERO)
+	var entity := {
+		"id": id + "@" + str(home.x) + "," + str(home.y) + "#" + str(counter[0]),
 		"species": id,
 		"name": String(def.get("name", id)),
 		"local_position": pos,
@@ -728,7 +764,56 @@ static func _fauna_entity(
 		"scale": rng.range_float(0.9, 1.1),
 		"speed": dealt_speed,
 		"def": _fauna_visual(id, def, info),
+		"target": pos,
+		"state": "wandering",
+		"is_tamed": false,
+		"health": health,
+		"max_health": health,
 	}
+	var variant: Dictionary = info.get("variant", {})
+	if not variant.is_empty():
+		entity["home_variant"] = String(variant.get("id", ""))
+	return entity
+
+
+## The visual dress for a species in a zone's country — public
+## because snapshot hydration (slice 6) rebuilds it: parked
+## records store identity and law fields, never render dress.
+static func fauna_visual(id: String, info: Dictionary) -> Dictionary:
+	return _fauna_visual(id, BioForgeSpeciesData.fauna_def(id), info)
+
+
+## Rebuild a live fauna entity from its parked record: scalar law
+## fields ride the record; position/target return to Vector2 and
+## the visual dress is re-derived for this zone's country.
+static func hydrate_fauna(record: Dictionary, info: Dictionary) -> Dictionary:
+	var entity := record.duplicate(true)
+	var species := String(entity.get("species", ""))
+	var def := BioForgeSpeciesData.fauna_def(species)
+	entity["name"] = String(entity.get("name", def.get("name", species)))
+	entity["local_position"] = _record_vector(entity.get("local_position", [0.0, 0.0]))
+	entity["target"] = _record_vector(
+		entity.get("target", entity["local_position"])
+	)
+	entity["rotation"] = float(entity.get("rotation", 0.0))
+	entity["scale"] = float(entity.get("scale", 1.0))
+	entity["speed"] = float(entity.get("speed", def.get("speed", 1.0)))
+	entity["state"] = String(entity.get("state", "wandering"))
+	entity["is_tamed"] = bool(entity.get("is_tamed", false))
+	entity["max_health"] = float(
+		entity.get("max_health", def.get("health", 60))
+	)
+	entity["health"] = float(entity.get("health", entity["max_health"]))
+	entity["def"] = _fauna_visual(species, def, info)
+	return entity
+
+
+static func _record_vector(value: Variant) -> Vector2:
+	if value is Vector2:
+		return value
+	if value is Array and value.size() >= 2:
+		return Vector2(float(value[0]), float(value[1]))
+	return Vector2.ZERO
 
 
 ## Representative primitive dress per flora species (DRAFT):

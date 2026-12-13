@@ -446,6 +446,35 @@ const FAUNA_ROWS: Array[String] = [
 	"spore_husk|Spore Husk|colony|||||0|0|0|0|0|0|0|0|0",
 ]
 
+# Hunt classification for the One Law (slice 6), extracted from
+# the hunt specs in species.ts/speciesLate.ts: "gradient" hunters
+# wear the distance gradient (immigration.ts isGradientHunter);
+# "provoked" is the oversize tier (isOversize) — landmarks that
+# never wander and are never sent by the far country. Species
+# absent here have no hunt spec. The rows' own "hunts" flag is the
+# narrower density-swell set (apex gradient hunters exempt).
+const HUNT_KIND := {
+	"boiler_crab": "gradient", "bonebreaker": "gradient",
+	"chitin_stalker": "gradient", "cinderhound": "gradient",
+	"cloud_whale": "provoked", "crown_cat": "gradient",
+	"dune_whale": "provoked", "fangwolf": "gradient",
+	"fen_lurker": "gradient", "feral_tender": "gradient",
+	"feral_warden": "gradient", "garden_colossus": "provoked",
+	"glass_behemoth": "provoked", "grass_leviathan": "provoked",
+	"great_hermit": "provoked", "hollow_widow": "gradient",
+	"hush_hound": "gradient", "ice_maw": "gradient",
+	"ironjaw": "gradient", "lake_leviathan": "provoked",
+	"lodestone_hound": "gradient", "meadow_bull": "gradient",
+	"old_marrow": "provoked", "pale_eel": "gradient",
+	"pool_snapper": "gradient", "prism_cat": "gradient",
+	"rootfall_bear": "provoked", "salt_scorpion": "gradient",
+	"scale_bear": "provoked", "slag_serpent": "gradient",
+	"sleeping_mountain": "provoked", "spore_wolf": "gradient",
+	"sporeback": "gradient", "storm_leviathan": "provoked",
+	"tempest_worm": "provoked", "vent_drake": "gradient",
+	"winter_mother": "provoked", "zot_serpent": "gradient",
+}
+
 static var _flora_cache: Array[Dictionary] = []
 static var _fauna_cache: Array[Dictionary] = []
 
@@ -494,6 +523,18 @@ static func fauna_def(id: String) -> Dictionary:
 		if String(def["id"]) == id:
 			return def
 	return {}
+
+
+static func hunt_kind(id: String) -> String:
+	return String(HUNT_KIND.get(id, ""))
+
+
+static func is_gradient_hunter(id: String) -> bool:
+	return hunt_kind(id) == "gradient"
+
+
+static func is_oversize(id: String) -> bool:
+	return hunt_kind(id) == "provoked"
 
 
 static func _split_list(text: String) -> Array[String]:
