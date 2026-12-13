@@ -99,6 +99,13 @@ func _now_ms() -> int:
 	return int(Time.get_unix_time_from_system() * 1000.0)
 
 
+## The world's wall-clock age in days — the calendar clock the
+## HUD Day count and the sky's moon drift read (web skyCalendar:
+## the world keeps its own time, watched or not).
+func world_day_float() -> float:
+	return BioForgeOneLaw.sky_day_float(_parked.created_at_ms, _now_ms())
+
+
 ## The parked record for a zone (test seam + future save seam).
 func parked_snapshot(coords: Vector2i) -> Dictionary:
 	var info := BioForgeWorldGen.zone_info(world_seed, coords)

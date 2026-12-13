@@ -1,9 +1,10 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://world/world_view.gd" id="2_world"]
 [ext_resource type="Script" path="res://player/player_controller.gd" id="3_player"]
 [ext_resource type="Script" path="res://hud/hud.gd" id="4_hud"]
+[ext_resource type="Script" path="res://world/sky.gd" id="5_sky"]
 
 [sub_resource type="Environment" id="Environment_glow"]
 background_mode = 1
@@ -48,9 +49,8 @@ script = ExtResource("1_main")
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_glow")
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0.643, -0.766, 0, 0.766, 0.643, 0, 10, 0)
-shadow_enabled = true
+[node name="Sky" type="Node3D" parent="."]
+script = ExtResource("5_sky")
 
 [node name="World" type="Node3D" parent="."]
 script = ExtResource("2_world")

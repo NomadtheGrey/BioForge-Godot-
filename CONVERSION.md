@@ -45,9 +45,11 @@ carry over as data; body-building code gets rewritten in GDScript
 - [ ] 9. Saves, settings, export presets (web/.exe/.apk).
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-13: slices 1-6 landed on wip, glow pass
-and flora fix landed; slice 7 (pens + managed breeding)
-awaits Adam's word.
+Status as of 2026-12-13: slices 1-6 landed on wip, glow pass,
+flora fix, and parity P2 day/night/sky landed. Parity order
+(Adam): flora → day/night/sky → water → creature motion →
+structures → tools/crafting → saves → sound; terrain PARKED;
+pens behind parity.
 
 Canonical conversion record: the tracker home
 (~/workspace/bioforge-godot/CONVERSION.md); this repo copy is
@@ -73,6 +75,12 @@ the checklist plus the known-gaps list below.
   deleted, ground paints the web shape (flat until landforms).
   Home 3x3: 455 plants / 2,415 part instances, 200 MultiMesh
   draw calls total. Driven test green, screenshot-verified.
+- SKY P2 DONE 2026-12-13 (Adam's parity order): 600 s cycle,
+  binary suns in mutual orbit, ringed giant + 3 moons, seeded
+  star field, web palette/dayness/fog, HUD Day + clock. Phase
+  not persisted yet (saves slice). Shelf 1 dome dressing
+  (constellations, nebulae, galaxies, comets, meteors, aurora)
+  not yet ported. Light/ambient/fog strengths DRAFT.
 - Capsules read as ellipsoids; tapered cylinders lose taper;
   spiral_moth's tube spiral reads as a flat torus; flora
   hemisphere caps read as half-height ellipsoids, open cones
