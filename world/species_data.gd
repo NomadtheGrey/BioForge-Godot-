@@ -446,6 +446,29 @@ const FAUNA_ROWS: Array[String] = [
 	"spore_husk|Spore Husk|colony|||||0|0|0|0|0|0|0|0|0",
 ]
 
+# Swim specs (parity P3), extracted from species.ts/speciesLate.ts
+# SpeciesSwim: meters BELOW the surface the body rides (0 = the
+# film itself, skaters walk it). The 24 pond fauna, exactly.
+# Night rise: drift_krill eases to 0.08 at midnight (diel
+# migration). Dive: plunge_duck cycles flight/swim 16 s / 6 s.
+const SWIM_DEPTH := {
+	"fen_lurker": 0.6, "pool_snapper": 0.9, "root_otter": 0.25,
+	"mirror_jelly": 0.15, "pond_skater": 0.0, "brine_jelly": 0.15,
+	"sumpfish": 0.9, "brook_minnow": 0.4, "ice_maw": 0.8,
+	"drift_krill": 0.5, "deep_carp": 1.2, "pale_eel": 1.1,
+	"plunge_duck": 0.0, "mirror_fish": 0.05, "lake_leviathan": 1.1,
+	"deep_reef": 1.25, "diver_beetle": 0.6, "dartfisher": 0.0,
+	"glyph_carp": 1.0, "silver_skater": 0.0, "silverfin": 0.5,
+	"plated_crab": 0.7, "silver_dipper": 0.0, "mirror_heron": 0.0,
+}
+const SWIM_NIGHT_RISE := {"drift_krill": 0.08}
+const DIVE_CYCLE := {"plunge_duck": [16.0, 6.0]}
+
+
+static func swim_depth(id: String) -> float:
+	return float(SWIM_DEPTH.get(id, -1.0))
+
+
 # Hunt classification for the One Law (slice 6), extracted from
 # the hunt specs in species.ts/speciesLate.ts: "gradient" hunters
 # wear the distance gradient (immigration.ts isGradientHunter);

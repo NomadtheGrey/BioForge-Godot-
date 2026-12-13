@@ -12,6 +12,15 @@ extends CharacterBody3D
 ## (src/hooks/useGameInput.ts). Mouse sensitivity and touch layout
 ## are DRAFT. Flora remains non-solid, matching the web ruling;
 ## ground collision is the honest slice-3 boundary.
+##
+## Parity P3 water: wade/swim speed ladder by web depth
+## (0.85/0.65/0.5, useGameLoop.ts bare feet — the webfoots
+## ladder rides the water module in tools/crafting), lava
+## burns 12 health/s (ember soles later; death/respawn rides
+## the difficulty slice, so health floors at 1 as Peaceful
+## does), eye ride sinks toward the surface in deep water
+## the way the web eye rides the carved bowl floor. The
+## liquid query is wired by main (world owns the field).
 
 signal vitals_changed(health: float, stamina: float)
 signal zone_changed(coords: Vector2i)
@@ -36,6 +45,10 @@ var health := MAX_HEALTH
 var stamina := MAX_STAMINA
 var current_zone := Vector2i.ZERO
 var look_captured := false
+## Wired by main: (world_position) -> {liquid, depth, surface_y}
+## or {} on dry land (BioForgeWorldView.liquid_at_world).
+var water_query: Callable
+var _head_y := EYE_HEIGHT
 
 var _pitch := 0.0
 var _touch_move := false
@@ -105,6 +118,22 @@ func _physics_process(delta: float) -> void:
 	var speed := WALK_SPEED
 	if sprinting:
 		speed *= SPRINT_MULTIPLIER
+	# Water (P3): depth drag on the stride, lava on the skin,
+	# eye sinking toward the surface as the bowl deepens.
+	var liquid: Dictionary = {}
+	if water_query.is_valid():
+		liquid = water_query.call(global_position)
+	var depth := float(liquid.get("depth", 0.0))
+	speed *= BioForgeWaterField.speed_factor(depth)
+	if String(liquid.get("liquid", "")) == "lava" and depth > 0.05:
+		health = maxf(1.0, health - 12.0 * delta)
+		vitals_changed.emit(health, stamina)
+	var head_target := EYE_HEIGHT
+	if depth > 0.05:
+		head_target = clampf(
+			float(liquid["surface_y"]) + EYE_HEIGHT - depth, 0.4, EYE_HEIGHT)
+	_head_y = lerpf(_head_y, head_target, minf(1.0, delta * 6.0))
+	_head.position.y = _head_y
 	var direction := (global_transform.basis * Vector3(input_vector.x, 0.0, input_vector.y))
 	direction.y = 0.0
 	if direction.length() > 0.001:

@@ -32,6 +32,7 @@ func _ready() -> void:
 	_world.orbit_enabled = false
 	_world.sky = _sky
 	_world.setup(BioForgeWorldGen.DEFAULT_WORLD_SEED, _player.camera())
+	_player.water_query = _world.liquid_at_world
 	_sky.setup(_player.camera(), _environment.environment)
 	_sky.set_world_day_float(_world.world_day_float())
 	_player.vitals_changed.connect(_hud.set_vitals)
@@ -40,7 +41,7 @@ func _ready() -> void:
 	_hud.touch_look.connect(_player.apply_touch_look)
 	_hud.jump_requested.connect(_player.queue_jump)
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Godot conversion — parity P2b: the plants move. Petal mills spin, puffbells keep the hour, and the whole field sways. Zones you leave refill by wandering, births, and the far country. Click to look, Esc releases, Shift sprints, Space jumps.")
+	_hud.set_status("Godot conversion — parity P3: water. Ponds and rivers deal exactly as the web seed deals them — lava in ember country, brine on the saltglass, swimmers home at last. Wade slow, swim slower, mind the lava. Click to look, Esc releases, Shift sprints, Space jumps.")
 	_update_zone_label(Vector2i.ZERO)
 
 
