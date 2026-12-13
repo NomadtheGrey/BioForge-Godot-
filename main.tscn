@@ -1,12 +1,7 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
-
-[sub_resource type="PlaneMesh" id="PlaneMesh_ground"]
-size = Vector2(60, 60)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ground"]
-albedo_color = Color(0.22, 0.42, 0.24, 1)
+[ext_resource type="Script" path="res://world/world_view.gd" id="2_world"]
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -15,9 +10,8 @@ script = ExtResource("1_main")
 transform = Transform3D(1, 0, 0, 0, 0.643, -0.766, 0, 0.766, 0.643, 0, 10, 0)
 shadow_enabled = true
 
-[node name="Ground" type="MeshInstance3D" parent="."]
-mesh = SubResource("PlaneMesh_ground")
-surface_material_override/0 = SubResource("StandardMaterial3D_ground")
+[node name="World" type="Node3D" parent="."]
+script = ExtResource("2_world")
 
 [node name="Camera3D" type="Camera3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 0.868, -0.496, 0, 0.496, 0.868, 0, 8, 14)
@@ -32,10 +26,18 @@ offset_bottom = 64.0
 theme_override_font_sizes/font_size = 40
 text = "BioForge"
 
-[node name="Status" type="Label" parent="HUD"]
+[node name="ZoneLabel" type="Label" parent="HUD"]
 offset_left = 24.0
 offset_top = 64.0
 offset_right = 900.0
-offset_bottom = 96.0
-theme_override_font_sizes/font_size = 18
-text = "Godot conversion — slice 1 scaffold."
+offset_bottom = 94.0
+theme_override_font_sizes/font_size = 20
+text = "Meadow · Zone 0, 0"
+
+[node name="Status" type="Label" parent="HUD"]
+offset_left = 24.0
+offset_top = 94.0
+offset_right = 1100.0
+offset_bottom = 126.0
+theme_override_font_sizes/font_size = 16
+text = "Godot conversion — slice 2."

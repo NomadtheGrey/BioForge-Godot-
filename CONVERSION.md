@@ -15,7 +15,9 @@ carry over as data; body-building code gets rewritten in GDScript
 - [x] 1. Scaffold: Godot 4.7 project, manifesto, wiring-only main,
       WIP branch discipline, conversion checklist in repo.
       (Landed on wip 2026-12-13; headless boot clean.)
-- [ ] 2. World gen + one biome family + creature spawn/wander.
+- [x] 2. World gen + one biome family + creature spawn/wander.
+      (Meadow home census exact; neighbors are marked meadow
+      placeholders until slice 4. Landed on wip 2026-12-13.)
 - [ ] 3. Player controller + camera + HUD basics.
 - [ ] 4. Remaining biome families (10) + flora/fungus.
 - [ ] 5. Creature bodies per family (procedural GDScript).
@@ -25,5 +27,5 @@ carry over as data; body-building code gets rewritten in GDScript
 - [ ] 9. Saves, settings, export presets (web/.exe/.apk).
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-13: slice 1 scaffold landed on wip; slice 2
-awaits Adam's word.
+Status as of 2026-12-13: slice 2 landed on wip; slice 3 is
+commissioned next in the same two-landing run.

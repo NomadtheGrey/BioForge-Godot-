@@ -15,5 +15,6 @@ Android from one project).
 - **Branch discipline:** all work lands on `wip`; `main` changes
   only by a wip→main merge on Adam's word.
 
-Status: slice 1 (scaffold) — a bootable greybox plain. The game
-arrives slice by slice; see the checklist.
+Status: slice 2 — seeded meadow zones (home plus neighbors),
+census flora/fauna, and wandering placeholder creatures. The
+game arrives slice by slice; see the checklist.

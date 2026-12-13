@@ -46,7 +46,9 @@ func error() -> String:
 
 ## The value, or the fallback when there isn't one.
 func value_or(fallback: Variant) -> Variant:
-	return _value if _ok else fallback
+	if _ok:
+		return _value
+	return fallback
 
 
 ## The value, loudly. Asserts in development builds, with the error

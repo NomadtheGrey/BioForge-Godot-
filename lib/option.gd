@@ -44,7 +44,9 @@ func is_none() -> bool:
 ## The value, or the fallback when there isn't one. This is the
 ## null-coalescing operator GDScript doesn't have, as a method.
 func value_or(fallback: Variant) -> Variant:
-	return _value if _has else fallback
+	if _has:
+		return _value
+	return fallback
 
 
 ## The value, loudly. Asserts in development builds — unwrapping a

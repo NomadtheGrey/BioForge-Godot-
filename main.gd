@@ -1,20 +1,23 @@
 extends Node3D
-## BioForge (Godot) — main scene wiring, and nothing else.
+## BioForge (Godot) — main scene wiring.
 ##
-## Slice 1 of the conversion (Adam, 2026-12-13): a bootable greybox
-## plain, a camera, a sun, and the HUD title. No game logic lives
-## here — when systems arrive (world gen first, slice 2), they land
-## as their own modules and this file only wires them together
-## (manifesto: separation of concerns; coordinators wire, they do
-## not compute).
+## Slice 2 wires the deterministic meadow world into the scene and
+## leaves a slow orbit camera over home ground. World dealing lives
+## in world/world_gen.gd, meadow tables in world/meadow_data.gd,
+## and rendering/wander in world/world_view.gd. This file only
+## connects those modules to the HUD (separation of concerns).
 ##
-## The web build is the reference implementation for everything
-## this project will grow. Nothing here disturbs it.
+## The web build remains the reference implementation. Nothing
+## here disturbs it.
 
+@onready var _world: BioForgeWorldView = $World
+@onready var _camera: Camera3D = $Camera3D
 @onready var _status: Label = $HUD/Status
+@onready var _zone_label: Label = $HUD/ZoneLabel
 
 
 func _ready() -> void:
-	# The status line states the slice honestly — a scaffold that
-	# pretends to be a game teaches the wrong lesson.
-	_status.text = "Godot conversion — slice 1 scaffold. The web build is the reference."
+	_world.setup(BioForgeWorldGen.DEFAULT_WORLD_SEED, _camera)
+	var home := _world.zone_data(Vector2i.ZERO)
+	_zone_label.text = String(home["name"]) + " · Meadow · Zone 0, 0"
+	_status.text = "Godot conversion — slice 2: seeded meadow, census life wandering. Neighbors are meadow placeholders."
