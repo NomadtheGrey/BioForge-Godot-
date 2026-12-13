@@ -15,6 +15,7 @@ Android from one project).
 - **Branch discipline:** all work lands on `wip`; `main` changes
   only by a wip→main merge on Adam's word.
 
-Status: slice 2 — seeded meadow zones (home plus neighbors),
-census flora/fauna, and wandering placeholder creatures. The
-game arrives slice by slice; see the checklist.
+Status: slice 3 — seeded meadow zones with wandering census
+life, first-person movement/mouse-look, sprint/jump, vitals HUD,
+zone readout, and basic touch controls. The game arrives slice
+by slice; see the checklist.

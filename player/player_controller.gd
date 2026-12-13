@@ -1,0 +1,188 @@
+class_name BioForgePlayerController
+extends CharacterBody3D
+## First-person player for conversion slice 3.
+##
+## Web grounding: eye height 1.6 m (src/game/engine/threeEngine.ts);
+## movement max speed 6.4 m/s with the off-floor wilderness factor
+## 0.75, giving 4.8 m/s on open ground, acceleration 28 and
+## friction 16 (src/game/engine/controller.ts); sprint multiplier
+## 1.6 and stamina drain/regen 18 / 8 moving / 14 still
+## (src/hooks/useGameLoop.ts); health and stamina pools 100
+## (src/hooks/usePlayerState.ts); jump velocity 5.4 and gravity 24
+## (src/hooks/useGameInput.ts). Mouse sensitivity and touch layout
+## are DRAFT. Flora remains non-solid, matching the web ruling;
+## ground collision is the honest slice-3 boundary.
+
+signal vitals_changed(health: float, stamina: float)
+signal zone_changed(coords: Vector2i)
+
+const EYE_HEIGHT := 1.6
+const WALK_SPEED := 4.8
+const SPRINT_MULTIPLIER := 1.6
+const ACCELERATION := 28.0
+const FRICTION := 16.0
+const JUMP_VELOCITY := 5.4
+const JUMP_GRAVITY := 24.0
+const MAX_HEALTH := 100.0
+const MAX_STAMINA := 100.0
+const SPRINT_STAMINA_DRAIN := 18.0
+const STAMINA_REGEN_MOVING := 8.0
+const STAMINA_REGEN_STILL := 14.0
+const MOUSE_SENSITIVITY := 0.0025 # DRAFT radians per pixel
+const TOUCH_SENSITIVITY := 0.005 # DRAFT radians per pixel
+const PITCH_LIMIT := 1.45 # DRAFT radians
+
+var health := MAX_HEALTH
+var stamina := MAX_STAMINA
+var current_zone := Vector2i.ZERO
+var look_captured := false
+
+var _pitch := 0.0
+var _touch_move := false
+var _jump_queued := false
+
+@onready var _head: Node3D = $Head
+@onready var _camera: Camera3D = $Head/Camera3D
+
+
+func _ready() -> void:
+	_register_input_actions()
+	_head.position.y = EYE_HEIGHT
+	current_zone = BioForgeWorldGen.zone_coords_at(global_position)
+	vitals_changed.emit(health, stamina)
+
+
+func camera() -> Camera3D:
+	return _camera
+
+
+func set_touch_move(active: bool) -> void:
+	_touch_move = active
+
+
+func queue_jump() -> void:
+	_jump_queued = true
+
+
+func apply_touch_look(relative: Vector2) -> void:
+	_apply_look(relative * TOUCH_SENSITIVITY)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var button := event as InputEventMouseButton
+		if button.button_index == MOUSE_BUTTON_LEFT and button.pressed:
+			look_captured = true
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		if key.keycode == KEY_ESCAPE and key.pressed:
+			look_captured = false
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseMotion and look_captured:
+		var motion := event as InputEventMouseMotion
+		_apply_look(motion.relative * MOUSE_SENSITIVITY)
+
+
+func _physics_process(delta: float) -> void:
+	var input_vector := Vector2.ZERO
+	if Input.is_action_pressed("move_forward") or _touch_move:
+		input_vector.y -= 1.0
+	if Input.is_action_pressed("move_back"):
+		input_vector.y += 1.0
+	if Input.is_action_pressed("move_left"):
+		input_vector.x -= 1.0
+	if Input.is_action_pressed("move_right"):
+		input_vector.x += 1.0
+	if input_vector.length() > 1.0:
+		input_vector = input_vector.normalized()
+
+	var sprinting := Input.is_action_pressed("sprint") and stamina > 0.0 and input_vector != Vector2.ZERO
+	var speed := WALK_SPEED
+	if sprinting:
+		speed *= SPRINT_MULTIPLIER
+	var direction := (global_transform.basis * Vector3(input_vector.x, 0.0, input_vector.y))
+	direction.y = 0.0
+	if direction.length() > 0.001:
+		direction = direction.normalized()
+
+	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
+	if direction != Vector3.ZERO:
+		var target := direction * speed
+		horizontal += (target - horizontal) * minf(1.0, ACCELERATION * delta)
+	if direction == Vector3.ZERO:
+		horizontal *= maxf(0.0, 1.0 - FRICTION * delta)
+		if horizontal.length() < 0.05:
+			horizontal = Vector3.ZERO
+	velocity.x = horizontal.x
+	velocity.z = horizontal.z
+
+	if is_on_floor():
+		velocity.y = -0.1
+		if Input.is_action_just_pressed("jump") or _jump_queued:
+			velocity.y = JUMP_VELOCITY
+		_jump_queued = false
+	if not is_on_floor():
+		velocity.y -= JUMP_GRAVITY * delta
+		_jump_queued = false
+
+	move_and_slide()
+	_update_stamina(delta, sprinting, direction != Vector3.ZERO)
+	_update_zone()
+
+
+func _apply_look(turn: Vector2) -> void:
+	rotation.y -= turn.x
+	_pitch = clampf(_pitch - turn.y, -PITCH_LIMIT, PITCH_LIMIT)
+	_head.rotation.x = _pitch
+
+
+func _update_stamina(delta: float, sprinting: bool, moving: bool) -> void:
+	var before := stamina
+	if sprinting:
+		stamina -= SPRINT_STAMINA_DRAIN * delta
+	if not sprinting and moving:
+		stamina += STAMINA_REGEN_MOVING * delta
+	if not sprinting and not moving:
+		stamina += STAMINA_REGEN_STILL * delta
+	stamina = clampf(stamina, 0.0, MAX_STAMINA)
+	if not is_equal_approx(before, stamina):
+		vitals_changed.emit(health, stamina)
+
+
+func _update_zone() -> void:
+	var coords := BioForgeWorldGen.zone_coords_at(global_position)
+	if coords == current_zone:
+		return
+	current_zone = coords
+	zone_changed.emit(coords)
+
+
+func _register_input_actions() -> void:
+	_ensure_action("move_forward", [KEY_W, KEY_UP])
+	_ensure_action("move_back", [KEY_S, KEY_DOWN])
+	_ensure_action("move_left", [KEY_A, KEY_LEFT])
+	_ensure_action("move_right", [KEY_D, KEY_RIGHT])
+	_ensure_action("sprint", [KEY_SHIFT])
+	_ensure_action("jump", [KEY_SPACE])
+
+
+func _ensure_action(action: StringName, keys: Array) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	for key: Key in keys:
+		var exists := false
+		for event: InputEvent in InputMap.action_get_events(action):
+			if event is InputEventKey:
+				var key_event := event as InputEventKey
+				if key_event.physical_keycode == key:
+					exists = true
+		if exists:
+			continue
+		var input_event := InputEventKey.new()
+		input_event.physical_keycode = key
+		InputMap.action_add_event(action, input_event)

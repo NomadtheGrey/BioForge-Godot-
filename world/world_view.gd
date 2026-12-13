@@ -38,7 +38,8 @@ func setup(seed_value: String, camera: Camera3D) -> void:
 	world_seed = seed_value
 	_camera = camera
 	ensure_zones_around(Vector2i.ZERO)
-	_update_orbit(0.0)
+	if orbit_enabled:
+		_update_orbit(0.0)
 
 
 func ensure_zones_around(center: Vector2i) -> void:
@@ -218,6 +219,18 @@ func _build_ground(parent: Node3D, data: Dictionary) -> void:
 	ground.mesh = mesh
 	ground.material_override = _material(data["ground_color"])
 	parent.add_child(ground)
+
+	# Slice 3 collision is plain and honest: one flat ground body
+	# per zone, top surface at y=0. Flora stays non-solid.
+	var body := StaticBody3D.new()
+	body.name = "GroundBody"
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(BioForgeWorldGen.ZONE_SIZE, 1.0, BioForgeWorldGen.ZONE_SIZE)
+	collision.shape = shape
+	collision.position.y = -0.5
+	body.add_child(collision)
+	parent.add_child(body)
 
 	# Low corner posts make the 100 m zone grid legible from the
 	# slice-2 orbit without pretending to be a fence or a wall.

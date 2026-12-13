@@ -18,7 +18,10 @@ carry over as data; body-building code gets rewritten in GDScript
 - [x] 2. World gen + one biome family + creature spawn/wander.
       (Meadow home census exact; neighbors are marked meadow
       placeholders until slice 4. Landed on wip 2026-12-13.)
-- [ ] 3. Player controller + camera + HUD basics.
+- [x] 3. Player controller + camera + HUD basics.
+      (First-person WASD/arrows, mouse capture look, sprint/jump,
+      health/stamina bars, zone readout, touch drag + hold-move.
+      Landed on wip 2026-12-13.)
 - [ ] 4. Remaining biome families (10) + flora/fungus.
 - [ ] 5. Creature bodies per family (procedural GDScript).
 - [ ] 6. One Law of Life: wild layers, census, absence clock.
@@ -27,5 +30,5 @@ carry over as data; body-building code gets rewritten in GDScript
 - [ ] 9. Saves, settings, export presets (web/.exe/.apk).
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-13: slice 2 landed on wip; slice 3 is
-commissioned next in the same two-landing run.
+Status as of 2026-12-13: slices 2 and 3 landed on wip; slice 4
+awaits Adam's word.
