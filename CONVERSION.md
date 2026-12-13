@@ -31,7 +31,7 @@ carry over as data; body-building code gets rewritten in GDScript
       Web bodies are bespoke per species (193 switch cases in
       creatureMeshes.ts/creatureMeshesLate.ts); parts extracted
       to data, replayed through MultiMesh shape buckets.
-      9 families landed 2026-12-13 (166 species); 2 to go.
+      10 families landed 2026-12-13 (181 species); living to go.
 - [ ] 6. One Law of Life: wild layers, census, absence clock.
 - [ ] 7. Pens + managed breeding (Clarissa's request).
 - [ ] 8. Crafting/recipes, tools, structures/base building.
