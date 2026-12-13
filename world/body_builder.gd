@@ -29,6 +29,7 @@ extends RefCounted
 # family landing, in hop order. (Static var, not const: class
 # references are not constant expressions.)
 static var _family_tables: Array = [
+	BioForgeBodiesRootwood,
 	BioForgeBodiesFungal,
 	BioForgeBodiesWetland,
 	BioForgeBodiesMeadow,
