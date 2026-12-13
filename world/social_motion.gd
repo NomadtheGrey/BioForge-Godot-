@@ -679,8 +679,8 @@ static func candle_target(
 
 ## Zone context, built once at zone load: the bounded
 ## lists and flags every engine reads. Heart is the
-## valley_heart / heartbloom flora, else zone middle
-## (web heart tile is P5 structures; flora first, as web).
+## valley_heart / heartbloom flora, else the heart tile,
+## else zone middle (web order; tile landed P5 batch 1).
 static func zone_context(data: Dictionary) -> Dictionary:
 	var ctx := {
 		"has_gladhand": false, "has_taster": false,
@@ -708,6 +708,12 @@ static func zone_context(data: Dictionary) -> Dictionary:
 			ctx["candles"].append(pos)
 		if float(entity.get("scale", 0.0)) >= COVER_FLORA_SCALE:
 			ctx["cover"].append(pos)
+	if not bool(ctx["has_heart"]):
+		for structure: Dictionary in data.get("structures", []):
+			if String(structure["type"]) == "heart_tile":
+				ctx["heart"] = structure["local_position"]
+				ctx["has_heart"] = true
+				break
 	return ctx
 
 
