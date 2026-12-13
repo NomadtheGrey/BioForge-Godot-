@@ -7,7 +7,8 @@ Reason: Godot maintainability/turnaround + multi-platform exports
 
 ## Creature models
 No model files to convert — creatures are procedural Three.js code.
-Species designs/data (216 species, 11 biome families, hybrid graph)
+Species designs/data (194 fauna / 199 flora, 11 biome families,
+hybrid graph)
 carry over as data; body-building code gets rewritten in GDScript
 (primitives/ArrayMesh), family by family.
 

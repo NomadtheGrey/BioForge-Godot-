@@ -15,7 +15,7 @@ Android from one project).
 - **Branch discipline:** all work lands on `wip`; `main` changes
   only by a wip→main merge on Adam's word.
 
-Status: slice 6 — all eleven biome families dealt by the web
+Status (2026-12-13): slice 6 — all eleven biome families dealt by the web
 algorithm, all 194 species wearing their web bodies, and the
 One Law of Life running: zones refill by wandering, wild
 births, and the far country on the absence clock. See the
