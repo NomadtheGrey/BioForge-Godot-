@@ -11,17 +11,25 @@ extends Node3D
 ## DRAFT conversion adaptations for the loaded-zone simulation.
 ##
 ## Slice 4 performance shape: flora and fauna render through
-## per-zone MultiMesh buckets (stems, crown shapes, bodies,
-## heads, legs, features) with instance colors, so a full
+## per-zone MultiMesh buckets with instance colors, so a full
 ## 3x3 neighborhood of dealt life costs dozens of draw calls,
 ## not thousands of nodes. Creature transforms update in place.
+##
+## Slice 5 bodies: species with extracted body data
+## (BioForgeBodyBuilder) render as their web part lists through
+## shape buckets; species whose family has not landed yet keep
+## the slice 2/4 placeholder dress (body/head/legs/feature).
+## Cheap life only: gait bob, turn lean, idle breathing, wing
+## flap and flight bob from the web flight specs, the puff hop.
 ##
 ## Zone record shape: {data:Dictionary, node:Node3D,
 ##   creatures:Array[Dictionary], buckets:Dictionary}
 ## Creature record shape: {entity:Dictionary,
 ##   local_position:Vector2, target:Vector2, pause:float,
-##   phase:float, heading:float, rng:RandomNumberGenerator,
-##   body_index:int, leg_start:int, feature_start:int}
+##   phase:float, heading:float, lean:float,
+##   rng:RandomNumberGenerator, body_index:int, leg_start:int,
+##   feature_start:int, part_slots:Array}
+## Part slot shape: [bucket_key:String, index:int, part:Dictionary]
 
 const LOAD_RADIUS := 1 # DRAFT: home plus immediate neighbors (3x3)
 const WANDER_RADIUS := 12.0
@@ -114,6 +122,7 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 	var pause: float = creature["pause"]
 	if pause > 0.0:
 		creature["pause"] = maxf(0.0, pause - delta)
+		creature["lean"] = lerpf(float(creature["lean"]), 0.0, minf(1.0, delta * 4.0))
 		_place_creature(record, creature, false)
 		return
 
@@ -135,14 +144,24 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 	var step := minf(distance, speed * delta)
 	position += to_target.normalized() * step
 	creature["local_position"] = _clamp_wander(position)
-	creature["heading"] = atan2(to_target.x, to_target.y)
+	var new_heading := atan2(to_target.x, to_target.y)
+	# Turn lean (cheap life, DRAFT): roll into the turn, smoothed
+	# so a heading snap reads as a bank, not a teleport.
+	var turn := angle_difference(float(creature["heading"]), new_heading)
+	var lean_target := clampf(-turn * 1.6, -0.18, 0.18)
+	creature["lean"] = lerpf(float(creature["lean"]), lean_target, minf(1.0, delta * 6.0))
+	creature["heading"] = new_heading
 	_place_creature(record, creature, true)
 
 
-## Writes one creature's body/head/leg/feature instance
-## transforms into its zone buckets. Offsets are authored in
-## creature space (+Z forward) and yawed by heading.
+## Writes one creature's instance transforms into its zone
+## buckets. Bodied species (slice 5) place their extracted web
+## parts; the rest keep the placeholder dress below.
 func _place_creature(record: Dictionary, creature: Dictionary, moving: bool) -> void:
+	var part_slots: Array = creature["part_slots"]
+	if not part_slots.is_empty():
+		_place_bodied(record, creature, moving)
+		return
 	var buckets: Dictionary = record["buckets"]
 	var entity: Dictionary = creature["entity"]
 	var def: Dictionary = entity["def"]
@@ -179,6 +198,49 @@ func _place_creature(record: Dictionary, creature: Dictionary, moving: bool) -> 
 			yaw, Vector3(0.13, 0.55, 0.13) * scale_factor)
 
 	_place_feature(buckets, creature, origin, yaw, body_scale, scale_factor)
+
+
+## Slice 5 placement: web parts plus cheap life. Flight species
+## ride at their web altitude with its bob; the puffs hop (web
+## updateFaunaMesh); wings flap at the web flap rate. Gait bob,
+## turn lean and idle breathing are DRAFT conversion dress.
+func _place_bodied(record: Dictionary, creature: Dictionary, moving: bool) -> void:
+	var buckets: Dictionary = record["buckets"]
+	var entity: Dictionary = creature["entity"]
+	var species := String(entity["species"])
+	var body := BioForgeBodyBuilder.body_for(species)
+	var local_position: Vector2 = creature["local_position"]
+	var phase: float = creature["phase"]
+	var scale_factor: float = entity["scale"]
+
+	var lift := 0.0
+	var altitude: float = body["altitude"]
+	if altitude > 0.0:
+		lift = altitude + sin(_elapsed * float(body["bob_rate"]) + phase) * float(body["bob_height"])
+	if species == "soft_puff" or species == "rime_puff":
+		lift = absf(sin(_elapsed * 6.0 + phase)) * 0.25
+	if moving and altitude <= 0.0 and species != "soft_puff" and species != "rime_puff":
+		lift = absf(sin(_elapsed * 7.0 + phase)) * 0.05 # DRAFT gait bob
+
+	var breath := 1.0
+	if not moving:
+		breath = 1.0 + sin(_elapsed * 2.0 + phase) * 0.02 # DRAFT idle breathing
+	var life := Basis(Vector3.UP, float(creature["heading"]))
+	life = life * Basis(Vector3.BACK, float(creature["lean"]))
+	life = life.scaled(Vector3.ONE * scale_factor * breath)
+	var origin := Vector3(local_position.x, lift * scale_factor, local_position.y)
+
+	var flap := 0.0
+	var flap_rate: float = body["flap_rate"]
+	if flap_rate > 0.0:
+		flap = sin(_elapsed * flap_rate + phase) * 0.3
+
+	for slot: Array in creature["part_slots"]:
+		var part: Dictionary = slot[2]
+		buckets[slot[0]].set_instance_transform(
+			int(slot[1]),
+			BioForgeBodyBuilder.part_transform(part, origin, life, flap)
+		)
 
 
 func _place_feature(
@@ -378,14 +440,24 @@ func _build_flora(parent: Node3D, data: Dictionary) -> void:
 			parent.add_child(_bucket_mesh(bucket, crowns[bucket]))
 
 
-## Fauna through buckets: bodies, heads, legs, feature shapes.
-## Returns creature records plus the bucket MultiMeshes their
-## transforms live in.
+## Fauna through buckets. Bodied species (slice 5) allocate
+## part instances in shape buckets; the rest keep placeholder
+## body/head/leg/feature buckets. Returns creature records
+## plus the bucket MultiMeshes their transforms live in.
 func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Dictionary:
 	var fauna: Array = data["fauna"]
+	var placeholder_count := 0
 	var leg_total := 0
 	var feature_totals := {"cone": 0, "box": 0, "torus": 0}
+	var part_totals: Dictionary = {}
 	for entity: Dictionary in fauna:
+		if BioForgeBodyBuilder.has_body(String(entity["species"])):
+			var body := BioForgeBodyBuilder.body_for(String(entity["species"]))
+			for part: Dictionary in body["parts"]:
+				var key := BioForgeBodyBuilder.bucket_key(part)
+				part_totals[key] = int(part_totals.get(key, 0)) + 1
+			continue
+		placeholder_count += 1
 		var def: Dictionary = entity["def"]
 		leg_total += int(def["leg_count"])
 		var feature := String(def["feature"])
@@ -402,59 +474,78 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 			feature_totals["cone"] += 1
 
 	var buckets := {
-		"body": _empty_multi("sphere", fauna.size()),
-		"head": _empty_multi("sphere", fauna.size()),
+		"body": _empty_multi("sphere", placeholder_count),
+		"head": _empty_multi("sphere", placeholder_count),
 		"leg": _empty_multi("cylinder", leg_total),
 		"cone": _empty_multi("cone", feature_totals["cone"]),
 		"box": _empty_multi("box", feature_totals["box"]),
 		"torus": _empty_multi("torus", feature_totals["torus"]),
 	}
+	for key: String in part_totals.keys():
+		buckets[key] = _empty_multi(
+			key.trim_prefix("part_").trim_suffix("_alpha"), int(part_totals[key]))
 	for bucket: String in buckets.keys():
 		var instance := MultiMeshInstance3D.new()
 		instance.multimesh = buckets[bucket]
-		instance.material_override = _material(Color.WHITE)
+		instance.material_override = _bucket_material(bucket.ends_with("_alpha"))
 		parent.add_child(instance)
 
 	var creatures: Array[Dictionary] = []
 	var leg_cursor := 0
+	var placeholder_cursor := 0
 	var feature_cursors := {"cone": 0, "box": 0, "torus": 0}
-	for index in range(fauna.size()):
-		var entity: Dictionary = fauna[index]
+	var part_cursors: Dictionary = {}
+	for entity: Dictionary in fauna:
 		var def: Dictionary = entity["def"]
 		var local_position: Vector2 = entity["local_position"]
 		var rng := RandomNumberGenerator.new()
 		rng.seed = BioForgeWorldGen.hash_text(
 			world_seed + ":wander:" + str(coords.x) + "," + str(coords.y) + ":" + String(entity["id"])
 		)
-		var feature := String(def["feature"])
-		var feature_bucket := ""
-		var feature_count := 0
-		if feature == "puff":
-			feature_bucket = "torus"
-			feature_count = 1
-		if feature == "ears" or feature == "horns" or feature == "beak":
-			feature_bucket = "cone"
-			feature_count = 1
-			if feature != "beak":
-				feature_count = 2
-		if feature == "spikes" or feature == "shell" or feature == "broad_back" or feature == "crest":
-			feature_bucket = "box"
-			feature_count = 1
-		if feature == "wings" or feature == "hopper":
-			feature_bucket = "box"
-			feature_count = 2
+		var part_slots: Array = []
+		var body_index := -1
+		var leg_start := leg_cursor
 		var feature_start := 0
-		if not feature_bucket.is_empty():
-			feature_start = feature_cursors[feature_bucket]
-			feature_cursors[feature_bucket] += feature_count
-			for offset in range(feature_count):
-				buckets[feature_bucket].set_instance_color(
-					feature_start + offset, def["accent_color"]
-				)
-		buckets["body"].set_instance_color(index, def["body_color"])
-		buckets["head"].set_instance_color(index, def["accent_color"])
-		for offset in range(int(def["leg_count"])):
-			buckets["leg"].set_instance_color(leg_cursor + offset, def["accent_color"])
+		if BioForgeBodyBuilder.has_body(String(entity["species"])):
+			var body := BioForgeBodyBuilder.body_for(String(entity["species"]))
+			for part: Dictionary in body["parts"]:
+				var key := BioForgeBodyBuilder.bucket_key(part)
+				var slot_index := int(part_cursors.get(key, 0))
+				part_cursors[key] = slot_index + 1
+				buckets[key].set_instance_color(slot_index, part["color"])
+				part_slots.append([key, slot_index, part])
+		if part_slots.is_empty():
+			body_index = placeholder_cursor
+			placeholder_cursor += 1
+			var feature := String(def["feature"])
+			var feature_bucket := ""
+			var feature_count := 0
+			if feature == "puff":
+				feature_bucket = "torus"
+				feature_count = 1
+			if feature == "ears" or feature == "horns" or feature == "beak":
+				feature_bucket = "cone"
+				feature_count = 1
+				if feature != "beak":
+					feature_count = 2
+			if feature == "spikes" or feature == "shell" or feature == "broad_back" or feature == "crest":
+				feature_bucket = "box"
+				feature_count = 1
+			if feature == "wings" or feature == "hopper":
+				feature_bucket = "box"
+				feature_count = 2
+			if not feature_bucket.is_empty():
+				feature_start = feature_cursors[feature_bucket]
+				feature_cursors[feature_bucket] += feature_count
+				for offset in range(feature_count):
+					buckets[feature_bucket].set_instance_color(
+						feature_start + offset, def["accent_color"]
+					)
+			buckets["body"].set_instance_color(body_index, def["body_color"])
+			buckets["head"].set_instance_color(body_index, def["accent_color"])
+			for offset in range(int(def["leg_count"])):
+				buckets["leg"].set_instance_color(leg_cursor + offset, def["accent_color"])
+			leg_cursor += int(def["leg_count"])
 		creatures.append({
 			"entity": entity,
 			"local_position": local_position,
@@ -464,12 +555,13 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 			"pause": rng.randf_range(0.0, 2.0),
 			"phase": rng.randf_range(0.0, TAU),
 			"heading": float(entity["rotation"]),
+			"lean": 0.0,
 			"rng": rng,
-			"body_index": index,
-			"leg_start": leg_cursor,
+			"body_index": body_index,
+			"leg_start": leg_start,
 			"feature_start": feature_start,
+			"part_slots": part_slots,
 		})
-		leg_cursor += int(def["leg_count"])
 	return {"creatures": creatures, "buckets": buckets}
 
 
@@ -499,7 +591,7 @@ func _bucket_mesh(mesh_key: String, items: Array) -> MultiMeshInstance3D:
 		multi.set_instance_color(index, item["color"])
 	var instance := MultiMeshInstance3D.new()
 	instance.multimesh = multi
-	instance.material_override = _material(Color.WHITE)
+	instance.material_override = _bucket_material(false)
 	return instance
 
 
@@ -560,8 +652,31 @@ func _mesh(key: String) -> Mesh:
 			torus.inner_radius = 0.36
 			torus.outer_radius = 0.5
 			mesh = torus
+		"plane":
+			# QuadMesh faces +Z in the XY plane, matching the
+			# web PlaneGeometry the wing parts were authored on.
+			var quad := QuadMesh.new()
+			quad.size = Vector2.ONE
+			mesh = quad
 	_meshes[key] = mesh
 	return mesh
+
+
+## Bucket material: instance colors carry the dress, so vertex
+## color must feed albedo. Alpha buckets blend; planes and
+## membranes are double-sided like their web materials.
+func _bucket_material(alpha: bool) -> StandardMaterial3D:
+	var key := "bucket_alpha" if alpha else "bucket"
+	if _materials.has(key):
+		return _materials[key]
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 0.85
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if alpha:
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_materials[key] = material
+	return material
 
 
 func _material(color: Color) -> StandardMaterial3D:

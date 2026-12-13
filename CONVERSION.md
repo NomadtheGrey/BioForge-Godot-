@@ -28,6 +28,10 @@ carry over as data; body-building code gets rewritten in GDScript
       flora.ts/species.ts; MultiMesh rendering. Landed on wip
       2026-12-13.)
 - [ ] 5. Creature bodies per family (procedural GDScript).
+      Web bodies are bespoke per species (193 switch cases in
+      creatureMeshes.ts/creatureMeshesLate.ts); parts extracted
+      to data, replayed through MultiMesh shape buckets.
+      Meadow landed 2026-12-13 (44 species); 10 families to go.
 - [ ] 6. One Law of Life: wild layers, census, absence clock.
 - [ ] 7. Pens + managed breeding (Clarissa's request).
 - [ ] 8. Crafting/recipes, tools, structures/base building.
@@ -35,4 +39,4 @@ carry over as data; body-building code gets rewritten in GDScript
 - [ ] 10. itch page update / Steam decision.
 
 Status as of 2026-12-13: slices 1-4 landed on wip; slice 5
-(creature bodies) awaits Adam's word.
+in progress, family by family in hop order.
