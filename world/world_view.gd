@@ -583,6 +583,18 @@ func liquid_at_world(world_position: Vector3) -> Dictionary:
 		world_seed, Vector2(world_position.x, world_position.z))
 
 
+## The Player's Hand dial standing in a loaded zone:
+## "calling", "warded", or "" — read from the zone's
+## own structures, the same truth the resolver reads
+## from the parked snapshot. No save state.
+func dial_at(coords: Vector2i) -> String:
+	var record: Dictionary = _zones.get(_zone_key(coords), {})
+	if record.is_empty():
+		return ""
+	return BioForgeHandOffice.dial_of(
+		record["data"].get("structures", []))
+
+
 func zone_data(coords: Vector2i) -> Dictionary:
 	var record: Dictionary = _zones.get(_zone_key(coords), {})
 	if record.is_empty():
