@@ -22,6 +22,17 @@ extends CharacterBody3D
 ## the way the web eye rides the carved bowl floor. The
 ## liquid query is wired by main (world owns the field).
 ##
+## Slice 8 batch 4, equipment on the body: Windlung
+## factors scale every stamina drain/regen and discrete
+## spend (quicksteps.ts), the water module raises the
+## swim ladder and tier 2 in walk stance stands ON pond
+## water (rivers never hold, rim skim is shore), Ember
+## Soles negate the lava burn, the spore tax and marsh
+## drag arrive from main's country read, a raised shield
+## slows the stride and drains instead of regen. Main
+## writes these factor fields from the equipment
+## derivations; the body only spends them.
+##
 ## Parity P5 batch 2, cavern instance: while instance_mode
 ## stands, zone streaming and the liquid field are surface
 ## offices and do not run (web instances hold no liquids;
@@ -61,6 +72,18 @@ var instance_mode := false
 ## True while a workstation screen stands open (forge):
 ## movement keys rest, mouse belongs to the panel.
 var controls_locked := false
+## Equipment factors (batch 4), written by main.
+var stamina_drain_factor := 1.0
+var stamina_regen_factor := 1.0
+var water_tier := 0
+var water_walk := true
+var ember_soles := false
+var spore_tax := false
+var marsh_drag := false
+var shield_raised := false
+## Last liquid read, for main's stance hint + tests.
+var liquid_now: Dictionary = {}
+var on_held_water := false
 var _head_y := EYE_HEIGHT
 
 var _pitch := 0.0
@@ -88,6 +111,32 @@ func set_touch_move(active: bool) -> void:
 
 func queue_jump() -> void:
 	_jump_queued = true
+
+
+## Facing bearing for shield arcs (web convention:
+## atan2(x, z) of the look direction, ground plane).
+func facing_angle() -> float:
+	var forward := -global_transform.basis.z
+	return atan2(forward.x, forward.z)
+
+
+## Discrete stamina spend (web spendStamina): the
+## Windlung drain factor rides every spend — striker,
+## braced block. All-or-nothing.
+func spend_stamina(amount: float) -> bool:
+	var cost := amount * stamina_drain_factor
+	if stamina < cost:
+		return false
+	stamina -= cost
+	vitals_changed.emit(health, stamina)
+	return true
+
+
+## Health write with the Peaceful floor (modes batch
+## owns death; environmental harm floors at 1).
+func take_damage(amount: float) -> void:
+	health = maxf(1.0, health - amount)
+	vitals_changed.emit(health, stamina)
 
 
 func apply_touch_look(relative: Vector2) -> void:
@@ -156,9 +205,16 @@ func _physics_process(delta: float) -> void:
 	var input_vector := Vector2.ZERO
 	if controls_locked:
 		_touch_move = false
-	if not controls_locked and (Input.is_action_pressed("move_forward") or _touch_move):
+	# CTRL is the Left Hand modifier: Ctrl+Up/Down cycles
+	# the hand and must not walk (web input law).
+	var ctrl_held := Input.is_key_pressed(KEY_CTRL)
+	if not controls_locked and not ctrl_held \
+			and (Input.is_action_pressed("move_forward") or _touch_move):
 		input_vector.y -= 1.0
-	if not controls_locked and Input.is_action_pressed("move_back"):
+	if not controls_locked and _touch_move and ctrl_held:
+		input_vector.y -= 1.0
+	if not controls_locked and not ctrl_held \
+			and Input.is_action_pressed("move_back"):
 		input_vector.y += 1.0
 	if not controls_locked and Input.is_action_pressed("move_left"):
 		input_vector.x -= 1.0
@@ -177,12 +233,33 @@ func _physics_process(delta: float) -> void:
 	if water_query.is_valid() and not instance_mode:
 		liquid = water_query.call(global_position)
 	var depth := float(liquid.get("depth", 0.0))
-	speed *= BioForgeWaterField.speed_factor(depth)
-	if String(liquid.get("liquid", "")) == "lava" and depth > 0.05:
+	liquid_now = liquid
+	# The held step (stillsteps, walk stance): plain pond
+	# water only, past ankle depth — rivers never hold,
+	# brine/lava ponds are not plain water, rim is shore.
+	on_held_water = water_tier >= 2 and water_walk \
+		and String(liquid.get("liquid", "")) == "water" \
+		and bool(liquid.get("pond", false)) and depth > 0.05
+	if on_held_water:
+		speed *= 1.0
+	if not on_held_water:
+		speed *= BioForgeWaterField.speed_factor(
+			depth, water_tier >= 1)
+	if marsh_drag and not instance_mode:
+		speed *= BioForgeEquipment.MARSH_DRAG
+	if shield_raised:
+		speed *= BioForgeEquipment.SHIELD_BRACED_SLOW
+	# Ember Soles: lava contact burn negated, drag stands.
+	if String(liquid.get("liquid", "")) == "lava" \
+			and depth > 0.05 and not ember_soles:
 		health = maxf(1.0, health - 12.0 * delta)
 		vitals_changed.emit(health, stamina)
 	var head_target := EYE_HEIGHT
-	if depth > 0.05:
+	if on_held_water:
+		# The eye stands on the surface (web setPlayerPosition);
+		# the body stays on the flat grid until carving.
+		head_target = float(liquid["surface_y"]) + EYE_HEIGHT
+	if not on_held_water and depth > 0.05:
 		head_target = clampf(
 			float(liquid["surface_y"]) + EYE_HEIGHT - depth, 0.4, EYE_HEIGHT)
 	_head_y = lerpf(_head_y, head_target, minf(1.0, delta * 6.0))
@@ -225,13 +302,23 @@ func _apply_look(turn: Vector2) -> void:
 
 func _update_stamina(delta: float, sprinting: bool, moving: bool) -> void:
 	var before := stamina
+	# Web shape: sprint drains, a raised shield suppresses
+	# regen and drains its own, spore country taxes on top;
+	# Windlung scales every term.
+	var change := 0.0
 	if sprinting:
-		stamina -= SPRINT_STAMINA_DRAIN * delta
-	if not sprinting and moving:
-		stamina += STAMINA_REGEN_MOVING * delta
-	if not sprinting and not moving:
-		stamina += STAMINA_REGEN_STILL * delta
-	stamina = clampf(stamina, 0.0, MAX_STAMINA)
+		change -= SPRINT_STAMINA_DRAIN * stamina_drain_factor
+	if not sprinting and not shield_raised and moving:
+		change += STAMINA_REGEN_MOVING * stamina_regen_factor
+	if not sprinting and not shield_raised and not moving:
+		change += STAMINA_REGEN_STILL * stamina_regen_factor
+	if shield_raised:
+		change -= BioForgeEquipment.SHIELD_RAISED_DRAIN_PER_SEC \
+			* stamina_drain_factor
+	if spore_tax and not instance_mode:
+		change -= BioForgeEquipment.SPORE_TAX_PER_SEC \
+			* stamina_drain_factor
+	stamina = clampf(stamina + change * delta, 0.0, MAX_STAMINA)
 	if not is_equal_approx(before, stamina):
 		vitals_changed.emit(health, stamina)
 

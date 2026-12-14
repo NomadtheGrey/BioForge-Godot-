@@ -15,6 +15,9 @@ signal jump_requested
 signal interact_requested
 signal forge_toggled
 signal tool_selected(index: int)
+signal left_hand_tapped
+signal brace_changed(active: bool)
+signal stance_tapped
 
 @onready var _status: Label = $Status
 @onready var _zone_label: Label = $ZoneLabel
@@ -31,6 +34,10 @@ var _pouch_title: Label
 var forge_panel: BioForgeForgePanel
 var _tool_buttons: Array[Button] = []
 var _tool_readout: Label
+var _left_hand_button: Button
+var _brace_button: Button
+var _stance_button: Button
+var _radar_label: Label
 
 
 func _ready() -> void:
@@ -180,6 +187,82 @@ func _ready() -> void:
 	_tool_readout.add_theme_font_size_override("font_size", 16)
 	_tool_readout.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_tool_readout)
+	# Left Hand tile (batch 4): tap cycles owned pieces
+	# forward — the touch path for CTRL+wheel. The tile
+	# names the held piece and its state word.
+	_left_hand_button = Button.new()
+	_left_hand_button.text = "LEFT HAND — empty"
+	_left_hand_button.anchor_top = 1.0
+	_left_hand_button.anchor_bottom = 1.0
+	_left_hand_button.offset_left = 24.0
+	_left_hand_button.offset_right = 264.0
+	_left_hand_button.offset_top = -196.0
+	_left_hand_button.offset_bottom = -132.0
+	_left_hand_button.add_theme_font_size_override("font_size", 16)
+	_left_hand_button.pressed.connect(func() -> void:
+		left_hand_tapped.emit())
+	add_child(_left_hand_button)
+	# BRACE hold (batch 4): touch raise, same state the
+	# right mouse drives. Shown while a shield is held.
+	_brace_button = Button.new()
+	_brace_button.text = "BRACE"
+	_brace_button.anchor_left = 1.0
+	_brace_button.anchor_right = 1.0
+	_brace_button.anchor_top = 1.0
+	_brace_button.anchor_bottom = 1.0
+	_brace_button.offset_left = -154.0
+	_brace_button.offset_right = -24.0
+	_brace_button.offset_top = -276.0
+	_brace_button.offset_bottom = -212.0
+	_brace_button.add_theme_font_size_override("font_size", 18)
+	_brace_button.visible = false
+	_brace_button.button_down.connect(func() -> void:
+		brace_changed.emit(true))
+	_brace_button.button_up.connect(func() -> void:
+		brace_changed.emit(false))
+	add_child(_brace_button)
+	# Water stance seat (batch 4): present only while the
+	# stance matters, naming the OTHER mode (web hint).
+	_stance_button = Button.new()
+	_stance_button.anchor_left = 0.5
+	_stance_button.anchor_right = 0.5
+	_stance_button.anchor_top = 1.0
+	_stance_button.anchor_bottom = 1.0
+	_stance_button.offset_left = -150.0
+	_stance_button.offset_right = 150.0
+	_stance_button.offset_top = -232.0
+	_stance_button.offset_bottom = -196.0
+	_stance_button.add_theme_font_size_override("font_size", 16)
+	_stance_button.visible = false
+	_stance_button.pressed.connect(func() -> void:
+		stance_tapped.emit())
+	add_child(_stance_button)
+	# Radar readout (batch 4): nearest-ping text until the
+	# minimap panel lands (named seam).
+	_radar_label = Label.new()
+	_radar_label.offset_left = 24.0
+	_radar_label.offset_top = 228.0
+	_radar_label.offset_right = 640.0
+	_radar_label.offset_bottom = 254.0
+	_radar_label.add_theme_font_size_override("font_size", 15)
+	_radar_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_radar_label)
+
+
+## Left Hand tile text + BRACE visibility from main.
+func set_left_hand(text: String, shield_held: bool) -> void:
+	_left_hand_button.text = text
+	_brace_button.visible = shield_held
+
+
+## Stance hint/button, "" hides it.
+func set_stance_hint(text: String) -> void:
+	_stance_button.text = text
+	_stance_button.visible = not text.is_empty()
+
+
+func set_radar(text: String) -> void:
+	_radar_label.text = text
 
 
 func set_status(text: String) -> void:
@@ -238,6 +321,10 @@ func set_pouch(title: String, lines: Array) -> void:
 		var label := Label.new()
 		label.text = String(def.get("name", line[0])) \
 			+ "  ×" + str(int(line[1]))
+		# WORN state-word (batch 4 gear grammar), when
+		# main supplies one as the line's third element.
+		if line.size() > 2 and not String(line[2]).is_empty():
+			label.text += "  · " + String(line[2])
 		label.add_theme_font_size_override("font_size", 17)
 		label.add_theme_color_override(
 			"font_color", def.get("color", Color.WHITE))

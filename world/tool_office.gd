@@ -12,6 +12,10 @@ extends RefCounted
 ## / ground. Labels are the HUD prompt.
 
 var world: BioForgeWorldView
+## Ranged striker ledger (batch 4): shots in flight,
+## aimed at where the target stood when loosed.
+var _projectiles: Array[Dictionary] = []
+var _clock := 0.0
 
 
 ## --- Tool slots (slice 8 batch 3) ---
@@ -27,7 +31,8 @@ var world: BioForgeWorldView
 ## ground itself; trowel fertilizes a plant or plants the
 ## ground; solvent takes the nearer of plant/creature;
 ## lure addresses a creature (taming verb, batch 6);
-## builder/striker stand as named seams (batches 5/4).
+## builder stands as a named seam (batch 5). The striker
+## has its own target read below (reach differs by kind).
 func nearest_tool_target(
 	player_pos: Vector3, tool_id: String
 ) -> Dictionary:
@@ -266,3 +271,132 @@ func apply_dissolve(creature: Dictionary) -> bool:
 	return true
 
 
+
+
+## --- Striker (slice 8 batch 4) ---
+##
+## Web useToolInteractions strike shape: companion
+## immunity before any cost (main checks), pace paid on
+## whiffs alike (equipment.try_strike_pace), close hits
+## inside reach + grace, ranged shots fly to the aim
+## point and land only if the target still stands near
+## it (burst takes every wild creature in radius).
+## Harm is modes-gated: while combat is unarmed
+## (Peaceful default) swings land on nothing.
+
+## Nearest creature the drawn striker can address:
+## close inside reach + grace, ranged inside 42 m.
+## {} when the swing is at air / the ground.
+func striker_target(
+	player_pos: Vector3, weapon: Dictionary
+) -> Dictionary:
+	var reach := BioForgeEquipment.STRIKER_RANGED_MAX
+	if String(weapon["kind"]) == "close":
+		reach = float(weapon["reach_or_speed"]) \
+			+ BioForgeEquipment.STRIKER_REACH_GRACE
+	var best: Dictionary = {}
+	var best_dist := reach
+	for record: Dictionary in world.active_records():
+		var center: Vector3 = (record["node"] as Node3D).position
+		for creature: Dictionary in record["creatures"]:
+			var local: Vector2 = creature["local_position"]
+			var pos := center + Vector3(local.x, 0.0, local.y)
+			var dist := Vector2(player_pos.x, player_pos.z) \
+				.distance_to(Vector2(pos.x, pos.z))
+			if dist > best_dist:
+				continue
+			best_dist = dist
+			var name := String(creature["entity"].get(
+				"name", String(creature["species"])))
+			best = {
+				"kind": "fauna", "record": record,
+				"creature": creature, "position": pos,
+				"distance": dist,
+				"label": "E — Strike " + name,
+			}
+	return best
+
+
+## Land a close strike (or refuse the harm while
+## Peaceful). Returns {harmed, died}.
+func strike_close(
+	target: Dictionary, weapon: Dictionary
+) -> Dictionary:
+	if target.is_empty() or not world.combat_armed:
+		return {"harmed": false, "died": false}
+	var creature: Dictionary = target["creature"]
+	if bool(creature["entity"].get("is_tamed", false)):
+		return {"harmed": false, "died": false}
+	var died := world.harm_creature(
+		target["record"], creature,
+		float(weapon["damage"]),
+		float(weapon["flinch_or_burst"]))
+	return {"harmed": true, "died": died}
+
+
+## Loose a ranged shot at an aim point. Unarmed combat:
+## the projectile never enters the ledger (web law).
+func loose_shot(
+	player_pos: Vector3, aim: Vector3, weapon: Dictionary
+) -> void:
+	if not world.combat_armed:
+		return
+	var distance := Vector2(player_pos.x, player_pos.z) \
+		.distance_to(Vector2(aim.x, aim.z))
+	var travel := maxf(0.05,
+		distance / float(weapon["reach_or_speed"]))
+	_projectiles.append({
+		"aim": aim, "arrives_at": _clock + travel,
+		"damage": float(weapon["damage"]),
+		"burst": float(weapon["flinch_or_burst"]),
+	})
+
+
+## Advance the ledger; arrivals resolve against where
+## creatures stand NOW. Returns hit lines for main's
+## status read [{species, died}].
+func step_projectiles(delta: float) -> Array:
+	_clock += delta
+	var hits: Array = []
+	var landed: Array[Dictionary] = []
+	for shot: Dictionary in _projectiles:
+		if _clock >= float(shot["arrives_at"]):
+			landed.append(shot)
+	for shot: Dictionary in landed:
+		_projectiles.erase(shot)
+		hits.append_array(_resolve_shot(shot))
+	return hits
+
+
+func _resolve_shot(shot: Dictionary) -> Array:
+	var hits: Array = []
+	var aim: Vector3 = shot["aim"]
+	var burst := float(shot["burst"])
+	var tolerance := BioForgeEquipment.STRIKER_AIM_TOLERANCE
+	if burst > 0.0:
+		tolerance = burst
+	var victims: Array = []
+	for record: Dictionary in world.active_records():
+		var center: Vector3 = (record["node"] as Node3D).position
+		for creature: Dictionary in record["creatures"]:
+			if bool(creature["entity"].get("is_tamed", false)):
+				continue
+			var local: Vector2 = creature["local_position"]
+			var pos := center + Vector3(local.x, 0.0, local.y)
+			var dist := Vector2(aim.x, aim.z) \
+				.distance_to(Vector2(pos.x, pos.z))
+			if dist <= tolerance:
+				victims.append([record, creature, dist])
+	if burst <= 0.0 and victims.size() > 1:
+		victims.sort_custom(func(a: Array, b: Array) -> bool:
+			return float(a[2]) < float(b[2]))
+		victims = [victims[0]]
+	for victim: Array in victims:
+		var creature: Dictionary = victim[1]
+		var died := world.harm_creature(
+			victim[0], creature, float(shot["damage"]), 0.0)
+		hits.append({
+			"species": String(creature["species"]),
+			"died": died,
+		})
+	return hits

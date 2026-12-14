@@ -23,6 +23,11 @@ extends Node3D
 
 const MAGNET_RADIUS := 5.0 # web standing numbers
 const MAGNET_SPEED := 3.5
+## Live pull, written by main from the lodestone slot
+## (batch 4: 9.0/4.5 worn, 13.0/5.5 braced). Pickup
+## radius never changes — the stone calls, the hand takes.
+var magnet_radius := MAGNET_RADIUS
+var magnet_speed := MAGNET_SPEED
 const PICKUP_RADIUS := 2.0
 const OVERFLOW_HOLDOFF_SECONDS := 3.0 # DRAFT: web stamps "a
 # few seconds" (pickupAt); exact figure not in the hook.
@@ -106,8 +111,8 @@ func step(delta: float, player_pos: Vector3) -> Array:
 				"position": Vector3(pos.x, float(drop["y"]), pos.y),
 			})
 			continue
-		if dist < MAGNET_RADIUS and dist > 0.001:
-			pos += (player_xz - pos) / dist * MAGNET_SPEED * delta
+		if dist < magnet_radius and dist > 0.001:
+			pos += (player_xz - pos) / dist * magnet_speed * delta
 			drop["x"] = pos.x
 			drop["z"] = pos.y
 		remaining.append(drop)
