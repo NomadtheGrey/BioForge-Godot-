@@ -7,7 +7,9 @@ extends RefCounted
 ## seed, 48 structure, 43 equipment, 2 fertilizer; the 194
 ## Pen slice (2026-12-14): holding_pen is the 604th row —
 ## Clarissa's pen never existed in web; it is Godot-born
-## under the One Law's managed expression.
+## under the One Law's managed expression. Player's Hand
+## (2026-12-14): calling_bloom + bitterthorn_ward are
+## rows 605-606, Godot-born under Adam's amendment.
 ## creature samples and 119 propagule seeds are GENERATED in
 ## web from the species/flora tables and are extracted here as
 ## the rows they resolve to, so the roster is one manifest).
@@ -366,6 +368,8 @@ const ITEM_ROWS: Array[String] = [
 	"pen_fence|Briar Fence|structure|#65a30d|common|99|Grid|kit|Briar stakes of uneven heights, thorned and lashed with withies — a pen wall grown, not built. Ground creatures respect it; anything with wings does not, and never pretended to.",
 	"pen_gate|Briar Gate|structure|#84cc16|common|99|Square|kit|A framed briar panel on a resin hinge. It swings open as you approach and shuts behind you — and it only answers to people, never to the penned. Hang a ladder on it like any panel.",
 	"holding_pen|Holding Pen|structure|#65a30d|uncommon|10|Circle|kit|A grown briar ring with a trough at its heart. Kept animals, kept fed, will in time make more of themselves: pen two tamed adults of a kind, order them to stay, and keep the trough stocked with Bio-Pellets. Pens grown near each other join into a yard that holds more than both alone — overlap them and the yard share grows. Click a placed pen to read its residents, its room, and its pairs.",
+	"calling_bloom|Calling Bloom|structure|#f472b6|uncommon|10|Flower2|kit|A grown flower breathing scent on the wind. Plant it and this zone is CALLED: wild life returns fuller and quicker — wanderers sooner, young born to a thinner country, its own animals reluctant to leave. It never calls what this land was not dealt, and never past the census the land can hold; the collection beyond that is the pens' office. One dial per zone: no ward stands where a bloom does. Click a placed bloom to read the law.",
+	"bitterthorn_ward|Bitterthorn Ward|structure|#7c2d12|uncommon|10|Shield|kit|A thorn grown bitter on every wind. Plant it and this zone is WARDED: nothing wanders in, nothing is born wild here, even the far country's last road is barred — and residents walk out to country that will have them, a few at a time. Zone-wide and species-blind; kept animals are untouched, and it is not a saga. One dial per zone: no bloom stands where a ward does. Click a placed ward to read the law.",
 	"rootweave_wall|Rootweave Wall|structure|#a16207|common|99|Layers|kit|Root slats laced with fiber withies and bound in resin — opaque, sturdy, and cheap: no chitin, no dew, no glass. The budget wall, and a vine ladder's best friend: hang ladders on its edges and climb.",
 	"saltglass_pane|Saltglass Pane|structure|#a7f3d0|common|99|Square|kit|A root-framed window panel: a sheet of saltglass set in a mullioned frame. See through it, shoot light through it — the wall that lets the country watch back.",
 	"banner_post|Banner Post|structure|#c2b49a|common|10|Flag|kit|A tall grown post with a bare cloth, placed with the Bio-Builder wherever you want the country marked — a trailhead, a claim, a homecoming. Click a placed banner while carrying cloth, silk, or wool and it takes that cloth's color for its dye.",
