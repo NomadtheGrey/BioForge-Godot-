@@ -2030,6 +2030,62 @@ func nearest_doorway(player_pos: Vector3) -> Dictionary:
 	return best_surface
 
 
+## Crafting access (slice 8 batch 2): within 6 m of any
+## bio-forge station in the loaded zones (web
+## checkCraftAccess, structuresList scan). Instances hold
+## no forge — the tether reads surface structures only.
+func near_forge(player_pos: Vector3) -> bool:
+	if in_instance():
+		return false
+	for record: Dictionary in _zones.values():
+		var coords: Vector2i = record["data"]["coords"]
+		var center := BioForgeWorldGen.zone_center(coords)
+		for structure: Dictionary in record["data"] \
+				.get("structures", []):
+			if String(structure["type"]) != "bio_forge_station":
+				continue
+			var pos: Vector2 = structure["local_position"]
+			var dist := Vector2(player_pos.x, player_pos.z) \
+				.distance_to(Vector2(
+					center.x + pos.x, center.z + pos.y))
+			if dist < BioForgeForge.FORGE_RANGE:
+				return true
+	return false
+
+
+## The forge prompt target (slice 8 batch 2): a station
+## within interact reach offers the workstation on E / USE.
+## Main ranks it doorway-first, forge second, glove last —
+## a plant never steals a portal, and the forge never
+## steals a doorway.
+func nearest_forge(player_pos: Vector3) -> Dictionary:
+	if in_instance():
+		return {}
+	var best: Dictionary = {}
+	var best_dist := INTERACT_RANGE
+	for record: Dictionary in _zones.values():
+		var coords: Vector2i = record["data"]["coords"]
+		var center := BioForgeWorldGen.zone_center(coords)
+		for structure: Dictionary in record["data"] \
+				.get("structures", []):
+			if String(structure["type"]) != "bio_forge_station":
+				continue
+			var pos: Vector2 = structure["local_position"]
+			var world := Vector3(
+				center.x + pos.x, 0.0, center.z + pos.y)
+			var dist := Vector2(player_pos.x, player_pos.z) \
+				.distance_to(Vector2(world.x, world.z))
+			if dist > best_dist:
+				continue
+			best_dist = dist
+			best = {
+				"kind": "forge",
+				"label": "E — Bio-Forge Workstation",
+				"position": world,
+			}
+	return best
+
+
 ## Nearest harvestable plant to the player (slice 8 batch 1):
 ## the glove's target on the E / USE seam until tool slots
 ## land (batch 2). Doorways keep priority in main — a plant
