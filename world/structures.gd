@@ -65,7 +65,9 @@ extends RefCounted
 ##   whole grown set are authored here. Clarissa's pens
 ##   LANDED 2026-12-14 (holding_pen ring + trough, briar
 ##   fence/gate panels); pen law lives in
-##   world/pen_office.gd.
+##   world/pen_office.gd. Player's Hand LANDED
+##   2026-12-14 (calling_bloom + bitterthorn_ward);
+##   dial law lives in world/hand_office.gd.
 ## DEPARTURE SET-PIECES — quest-gated, census + seam only:
 ##   portal_ring, deep_biotunnel_mouth, memorial (+beanstalk),
 ##   the_scar, the_presence (dealt above; interaction is the
@@ -966,6 +968,7 @@ static func obstacle_radius(structure: Dictionary) -> float:
 		# The pen's trough heart blocks; its ring is
 		# kept ground, walked over like a floor.
 		"holding_pen": 0.7,
+		"calling_bloom": 0.45, "bitterthorn_ward": 0.45,
 	}
 	if radii.has(type):
 		return float(radii[type])
@@ -1173,6 +1176,8 @@ static func parts_for(structure: Dictionary) -> Array[Dictionary]:
 		"sample_rack": func() -> Array: return _sample_rack_parts(),
 		"culture_vat": func() -> Array: return _vat_parts(structure),
 		"holding_pen": func() -> Array: return _pen_parts(structure),
+		"calling_bloom": func() -> Array: return _calling_bloom_parts(),
+		"bitterthorn_ward": func() -> Array: return _bitterthorn_parts(),
 		"pen_fence": func() -> Array: return _pen_fence_parts(),
 		"pen_gate": func() -> Array: return _pen_gate_parts(),
 		"biotunnel_mouth": func() -> Array: return _tunnel_parts(1.0),
@@ -1335,6 +1340,69 @@ static func _pen_parts(
 ## Briar fence panel (web item copy): stakes of uneven
 ## heights, thorned, lashed with withies. An edge
 ## panel — ground creatures respect it, wings do not.
+## The Calling Bloom (Player's Hand, 2026-12-14): a
+## grown flower breathing scent on the wind — tall
+## stem, open pink petals around a glowing heart,
+## scent-motes implied by the emissive crown. Reads
+## as invitation at a glance, across a zone.
+static func _calling_bloom_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	parts.append(_p("cylinder", Vector3(0.9, 0.18, 0.9),
+		Vector3(0, 0.09, 0), "365314"))
+	parts.append(_run(Vector3(0, 0.1, 0),
+		Vector3(0.08, 1.55, 0.04), 0.13, "3f6212"))
+	for i in range(3):
+		var a := float(i) / 3.0 * TAU + 0.7
+		parts.append(_p("sphere",
+			Vector3(0.62, 0.10, 0.30),
+			Vector3(cos(a) * 0.34, 0.55 + float(i) * 0.3,
+				sin(a) * 0.34),
+			"4d7c0f", Basis(Vector3.UP, -a)
+				* Basis(Vector3.BACK, 0.35)))
+	var crown := Vector3(0.08, 1.62, 0.04)
+	for i in range(8):
+		var a := float(i) / 8.0 * TAU
+		parts.append(_p("sphere",
+			Vector3(0.72, 0.13, 0.34),
+			crown + Vector3(cos(a) * 0.42, 0.10,
+				sin(a) * 0.42),
+			"f472b6", Basis(Vector3.UP, -a)
+				* Basis(Vector3.BACK, -0.45),
+			1.0, "", "ec4899", 0.35))
+	parts.append(_p("sphere", Vector3(0.42, 0.36, 0.42),
+		crown + Vector3(0, 0.16, 0), "fde68a",
+		Basis.IDENTITY, 1.0, "", "f59e0b", 0.9))
+	return parts
+
+
+## The Bitterthorn Ward (Player's Hand, 2026-12-14):
+## a thorn grown bitter on every wind — dark
+## root-knot, thorns out in every direction, one
+## dull ember eye. Reads as refusal at a glance.
+static func _bitterthorn_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	parts.append(_p("sphere", Vector3(1.0, 0.55, 1.0),
+		Vector3(0, 0.22, 0), "292524"))
+	parts.append(_run(Vector3(0, 0.2, 0),
+		Vector3(-0.06, 1.35, -0.03), 0.24, "44403c"))
+	for i in range(9):
+		var a := float(i) / 9.0 * TAU + 0.4
+		var y := 0.45 + float(i % 3) * 0.38
+		var lean := 0.85 + float(i % 2) * 0.25
+		parts.append(_p("cone",
+			Vector3(0.15, 0.85, 0.15),
+			Vector3(cos(a) * 0.38, y, sin(a) * 0.38),
+			"7c2d12",
+			Basis(Vector3(-sin(a), 0, cos(a)), lean)))
+	parts.append(_p("cone", Vector3(0.20, 0.95, 0.20),
+		Vector3(-0.06, 1.72, -0.03), "7c2d12",
+		Basis(Vector3.BACK, 0.10)))
+	parts.append(_p("sphere", Vector3(0.20, 0.20, 0.20),
+		Vector3(-0.06, 1.30, 0.16), "991b1b",
+		Basis.IDENTITY, 1.0, "", "dc2626", 0.45))
+	return parts
+
+
 static func _pen_fence_parts() -> Array[Dictionary]:
 	var parts: Array[Dictionary] = []
 	for i in range(7):
