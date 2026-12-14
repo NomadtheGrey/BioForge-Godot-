@@ -10,6 +10,11 @@ extends Node3D
 ## ground. Parity P2 (same day) brought the sky: binary suns, the
 ## ringed giant, stars, and the 600 s day/night cycle driving
 ## light, palette, and fog from world/sky.gd.
+## Slice 8 batch 1 (same day) lays the tools foundation:
+## item roster as data, the pouch with web tier caps, glove
+## harvest on the E / USE seam (doorways keep priority),
+## dropped items with magnet/pickup/overflow holdoff, and
+## the pouch panel on I. Forge and tool slots are batch 2/3.
 ## Parity P5 batch 2 (same day) opens the cavern instance:
 ## main polls the nearest doorway for the HUD prompt, works it
 ## on E / USE, writes the validated teleport, holds the sky's
@@ -34,7 +39,13 @@ extends Node3D
 var _zone_coords := Vector2i.ZERO
 var _clock_accum := 0.0
 var _doorway: Dictionary = {}
+var _harvest_target: Dictionary = {}
 var _prompt_accum := 0.0
+# Slice 8 batch 1: the pouch and the drops it overflows
+# into. Main owns both; the world owns plants, the HUD
+# renders. State shapes are save-ready (saves slice later).
+var _inventory := BioForgeInventory.new()
+var _drops := BioForgeDroppedItems.new()
 
 
 func _ready() -> void:
@@ -49,9 +60,11 @@ func _ready() -> void:
 	_hud.touch_move_changed.connect(_player.set_touch_move)
 	_hud.touch_look.connect(_player.apply_touch_look)
 	_hud.jump_requested.connect(_player.queue_jump)
-	_hud.interact_requested.connect(_work_doorway)
+	_hud.interact_requested.connect(_work_interact)
+	add_child(_drops)
+	_refresh_pouch()
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Godot conversion — parity P5 batch 3: the ruin interior. Ruin gates open into precursor interiors — glyphs, caches, and the artifact heart in the deepest room. Click to look, Esc releases, Shift sprints, Space jumps, E works a doorway.")
+	_hud.set_status("Godot conversion — slice 8 batch 1: the pouch. Harvest plants with E, drops drift to you, I opens the pouch. Click to look, Esc releases, Shift sprints, Space jumps.")
 	_update_zone_label(Vector2i.ZERO)
 
 
@@ -59,13 +72,27 @@ func _process(delta: float) -> void:
 	# Hunter alert regard reads the player's position (P4).
 	_world.player_position = _player.global_position
 	_world.has_player = true
-	# Doorway prompt (P5 batch 2), polled at 10 Hz — the
-	# seam until tools land and clicks step through.
+	# Interact prompt, polled at 10 Hz: doorways first (a
+	# plant never steals a portal), then the glove's nearest
+	# harvestable plant (slice 8 batch 1).
 	_prompt_accum += delta
 	if _prompt_accum >= 0.1:
 		_prompt_accum = 0.0
 		_doorway = _world.nearest_doorway(_player.global_position)
-		_hud.set_prompt(String(_doorway.get("label", "")))
+		_harvest_target = {}
+		if _doorway.is_empty():
+			_harvest_target = _world.nearest_harvestable(
+				_player.global_position)
+		var label := String(_doorway.get("label", ""))
+		if label.is_empty():
+			label = String(_harvest_target.get("label", ""))
+		_hud.set_prompt(label)
+	# Dropped items: magnetism + pickup (web numbers in
+	# BioForgeDroppedItems). Picked-up excess overflows back
+	# onto the ground with a holdoff — nothing vanishes.
+	for picked: Dictionary in _drops.step(delta, _player.global_position):
+		_collect(String(picked["item_id"]), int(picked["count"]),
+			picked["position"])
 	# The Heart's sanctuary (web useGameLoop): standing in
 	# the glow replenishes health and stamina.
 	if _world.in_instance():
@@ -92,8 +119,59 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact"):
-		_work_doorway()
+		_work_interact()
 		get_viewport().set_input_as_handled()
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		if key.pressed and not key.echo and key.keycode == KEY_I:
+			_hud.toggle_pouch()
+			get_viewport().set_input_as_handled()
+
+
+## E / USE dispatch: doorway if one stands, else the glove.
+func _work_interact() -> void:
+	if not _doorway.is_empty():
+		_work_doorway()
+		return
+	if _harvest_target.is_empty():
+		return
+	var result := _world.harvest_plant(_harvest_target, _sky.phase)
+	_harvest_target = {}
+	_hud.set_prompt("")
+	if result.is_empty():
+		return
+	if not bool(result.get("ok", false)):
+		_hud.set_status(String(result.get("title", ""))
+			+ " — " + String(result.get("body", "")))
+		return
+	var names: Array[String] = []
+	for line: Array in result["collected"]:
+		_collect(String(line[0]), int(line[1]), result["position"])
+		var def := BioForgeItemData.def_of(String(line[0]))
+		names.append(String(def.get("name", line[0]))
+			+ " ×" + str(int(line[1])))
+	_hud.set_status("Harvest Successful — Collected "
+		+ ", ".join(names)
+		+ " — gathered non-lethally; the plant stays rooted "
+		+ "and regrows.")
+
+
+## Pouch a gain; overflow falls on the ground at the given
+## position with the pickup holdoff (Adam's overflow law).
+func _collect(item_id: String, count: int, at: Vector3) -> void:
+	var taken := _inventory.add(item_id, count)
+	var overflow := count - taken
+	if overflow > 0:
+		_drops.spawn(item_id, overflow, at,
+			BioForgeDroppedItems.OVERFLOW_HOLDOFF_SECONDS)
+	_refresh_pouch()
+
+
+func _refresh_pouch() -> void:
+	_hud.set_pouch(
+		"Pouch — " + _inventory.tier_name()
+			+ " · cap " + str(_inventory.stack_cap("resin_sap")),
+		_inventory.lines())
 
 
 ## Work the nearest doorway: the world validates and

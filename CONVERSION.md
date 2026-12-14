@@ -242,6 +242,52 @@ new features; terrain PARKED, grid-look stays for now):
       dodeca/icosa scenery reads as spheres, glyph tablet
       representative, interact seam until tools.
 - [ ] 8. Tools/crafting/recipes, base building.
+      Census 2026-12-13 (web main c84811a): 603 items (390
+      raw / 120 seed / 48 structure / 43 equipment / 2
+      fertilizer; 194 samples + 119 propagule seeds are
+      generated rows; ten drop shapes vial 195 / seed 120 /
+      kit 92 / chunk 62 / puff 42 / cap 35 / orb 19 / gem
+      17 / plate 13 / coil 8); 85 recipes (71 composites /
+      10 defenses / 3 fertilizers / 1 seeds; 1 kind-spend,
+      3 graft, 1 finale-gated); 5 category kinds (cap 37 /
+      gel 7 / wool 3 / down 2 / greenery 17, most-abundant-
+      first resolver); 7 tool slots (glove/scanner/trowel/
+      solvent/lure/builder/striker); pouch tiers 10/25/50/
+      100, storage pod/hutch/vault 16/32/64 kinds + sample
+      rack 24, clusters pool adjacency; 116 tameable
+      species, 58 byproduct sheds, 19 kill-loot tables;
+      equipment ladders gauntlet ACT / helmet KNOW /
+      Quicksteps MOVE / shield WARD + Left Hand (CTRL).
+      Batch staircase: 1 = foundation (items/pouch/harvest/
+      drops); 2 = forge + recipes + kind spends + grow
+      prerequisites + subgroups UI; 3 = tool slots (scanner,
+      trowel planting, solvent dissolve, lure); 4 = equipment
+      ladders + Left Hand + striker; 5 = storage + player-
+      grown structures/base building; 6 = taming/companions
+      + byproducts + culture vat. Modes/quests gate the
+      rest (hunt harm, Departure roads).
+      Batch 1 LANDED 2026-12-13: item roster extracted as
+      data rows (items/item_data.gd, drop shape evaluated
+      per item); pouch (items/inventory.gd) with web tier
+      caps, overflow-returns-excess, initial gauntlet,
+      save-ready dict; glove harvest (items/harvest.gd)
+      from the flora table — census finding: web's 25-case
+      yield switch is fully shadowed by the table, 33
+      table-less species take the switch default — seed
+      roll 0-2 weighted, window crops refuse out of hour,
+      trimmings compost, regrowth 120 s stage 0->5 with
+      render scale riding the stage; dropped items
+      (items/dropped_items.gd) ten shapes tinted by item
+      color, magnet 5 m/3.5, pickup 2 m, overflow holdoff;
+      E/USE prompt doorway-first then glove; pouch panel
+      on I / POUCH touch button. Driven test 47/47, boot
+      300 clean, tools-a/b.png screenshots (pouch after
+      fern harvest; ten drop shapes). Home 3x3 sim ~37 ms
+      headless (503 creatures; was ~35). Limits: no forge/
+      tool slots yet (glove is the E seam), icons are web
+      lucide names as data (panel shows name+color), plant
+      regrowth/pouch/drops not persisted until saves,
+      harvest reach is the 3.5 m interact seam DRAFT.
 - [ ] 9. Saves, settings, export presets (web/.exe/.apk).
 - [ ] P6. Sound (last).
 - [ ] 7. Pens + managed breeding (Clarissa's request) — behind

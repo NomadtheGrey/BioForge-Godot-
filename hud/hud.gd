@@ -23,6 +23,9 @@ signal interact_requested
 @onready var _jump_button: Button = $TouchJump
 var _prompt: Label
 var _use_button: Button
+var _pouch_panel: PanelContainer
+var _pouch_lines: VBoxContainer
+var _pouch_title: Label
 
 
 func _ready() -> void:
@@ -68,6 +71,50 @@ func _ready() -> void:
 	_use_button.visible = false
 	_use_button.pressed.connect(_on_use_button_pressed)
 	add_child(_use_button)
+	# Pouch panel (slice 8 batch 1): web opens it with I or
+	# the Pouch touch button (HUD.tsx "Pouch [I]"). Contents
+	# are fed by main from BioForgeInventory; this panel only
+	# renders lines — name in the item's own color, count,
+	# category shelf order already applied by the pouch.
+	_pouch_panel = PanelContainer.new()
+	_pouch_panel.anchor_left = 1.0
+	_pouch_panel.anchor_right = 1.0
+	_pouch_panel.offset_left = -340.0
+	_pouch_panel.offset_right = -24.0
+	_pouch_panel.offset_top = 96.0
+	_pouch_panel.offset_bottom = 560.0
+	_pouch_panel.visible = false
+	var pouch_style := StyleBoxFlat.new()
+	pouch_style.bg_color = Color(0.05, 0.09, 0.11, 0.88)
+	pouch_style.corner_radius_top_left = 8
+	pouch_style.corner_radius_top_right = 8
+	pouch_style.corner_radius_bottom_left = 8
+	pouch_style.corner_radius_bottom_right = 8
+	pouch_style.content_margin_left = 14.0
+	pouch_style.content_margin_right = 14.0
+	pouch_style.content_margin_top = 10.0
+	pouch_style.content_margin_bottom = 10.0
+	_pouch_panel.add_theme_stylebox_override("panel", pouch_style)
+	add_child(_pouch_panel)
+	var scroll := ScrollContainer.new()
+	_pouch_panel.add_child(scroll)
+	_pouch_lines = VBoxContainer.new()
+	_pouch_lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_pouch_lines)
+	_pouch_title = Label.new()
+	_pouch_title.add_theme_font_size_override("font_size", 20)
+	_pouch_lines.add_child(_pouch_title)
+	var pouch_button := Button.new()
+	pouch_button.text = "POUCH"
+	pouch_button.anchor_left = 1.0
+	pouch_button.anchor_right = 1.0
+	pouch_button.offset_left = -154.0
+	pouch_button.offset_right = -24.0
+	pouch_button.offset_top = 24.0
+	pouch_button.offset_bottom = 72.0
+	pouch_button.add_theme_font_size_override("font_size", 18)
+	pouch_button.pressed.connect(toggle_pouch)
+	add_child(pouch_button)
 
 
 func set_status(text: String) -> void:
@@ -88,6 +135,33 @@ func set_prompt(text: String) -> void:
 	_prompt.text = text
 	_prompt.visible = not text.is_empty()
 	_use_button.visible = not text.is_empty()
+
+
+func toggle_pouch() -> void:
+	_pouch_panel.visible = not _pouch_panel.visible
+
+
+func pouch_open() -> bool:
+	return _pouch_panel.visible
+
+
+## Render pouch contents: title carries tier + stack cap
+## (the carrying law), lines are [item_id, count] in shelf
+## order from BioForgeInventory.lines().
+func set_pouch(title: String, lines: Array) -> void:
+	_pouch_title.text = title
+	for child: Node in _pouch_lines.get_children():
+		if child != _pouch_title:
+			child.queue_free()
+	for line: Array in lines:
+		var def := BioForgeItemData.def_of(String(line[0]))
+		var label := Label.new()
+		label.text = String(def.get("name", line[0])) \
+			+ "  ×" + str(int(line[1]))
+		label.add_theme_font_size_override("font_size", 17)
+		label.add_theme_color_override(
+			"font_color", def.get("color", Color.WHITE))
+		_pouch_lines.add_child(label)
 
 
 func _input(event: InputEvent) -> void:
