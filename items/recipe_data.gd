@@ -7,7 +7,9 @@ extends RefCounted
 ## tsx so subgroup/base-supply membership resolve by the web
 ## classifiers in forgeSubgroups.ts + baseSupplies.ts, the
 ## same evaluated-at-extraction law as drop shapes).
-## Census: 85 recipes — 71 composites, 10 defenses,
+## Census: 85 web recipes — 71 composites, 10 defenses,
+## plus craft_holding_pen (2026-12-14, Godot-born with
+## Clarissa's pens; cost DRAFT for Adam's pin pass).
 ## 3 fertilizers, 1 seeds; 1 kind-spend
 ## (craft_compost_from_scraps: any cap x4 + any gel x1),
 ## 3 shield grafts, 3 lodestone sets, 1 finale-gated
@@ -34,6 +36,7 @@ const RECIPE_ROWS: Array[String] = [
 	"craft_root_tile|root_tile_floor|4|Root-Tile Floor (x4)|composites|1000|soft_fiber:2,basic_compost:1||base|walls|Interlock woven fibers and cellulose into a sturdy bio-floor node.",
 	"craft_pen_fence|pen_fence|2|Briar Fence (x2)|composites|1000|soft_fiber:2,resin_sap:1||base|ways|Lash briar stakes into pen panels. Two to a craft, thorns out.",
 	"craft_pen_gate|pen_gate|1|Briar Gate|composites|1500|soft_fiber:3,resin_sap:2||base|ways|Frame a briar panel and hang it on a resin hinge — the one gap in the pen that opens, and only for you.",
+	"craft_holding_pen|holding_pen|1|Holding Pen|composites|3000|soft_fiber:6,resin_sap:3,bio_pellet:2||base|home|Grow a briar ring with a trough at its heart. Pen two tamed adults of a kind, order them to stay, and keep the trough fed with Bio-Pellets — kept animals, kept fed, make more of themselves. Pens grown near each other join into a yard and hold more than both alone.",
 	"craft_rootweave_wall|rootweave_wall|2|Rootweave Wall (x2)|composites|1200|soft_fiber:3,resin_sap:1||base|walls|Weave root slats and fiber withies into opaque wall panels, bound with resin. Cheap cover that asks nothing of a beetle.",
 	"craft_saltglass_pane|saltglass_pane|1|Saltglass Pane|composites|1500|saltglass_shard:2||base|walls|Set a sheet of saltglass in a root frame with a mullion cross — a window that asks only for what the Prism Beds shed.",
 	"craft_hearthpod|hearthpod|1|Hearthpod|composites|2500|soft_fiber:2,resin_sap:2,glow_spore:1||base|home|Grow a hearth-organ: a pod that warms itself and glows amber, and can never burn a thing.",

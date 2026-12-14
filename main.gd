@@ -220,6 +220,14 @@ func _process(delta: float) -> void:
 			+ " — " + String(warning.get("body", "")))
 		_voice_warning(warning)
 	_world.pending_chime_warnings.clear()
+	# Pen births (Clarissa's pens): the managed layer
+	# is taught, so a birth is announced — unlike the
+	# wild layers, which stay silent weather.
+	for birth: Dictionary in _world.pending_pen_births:
+		_hud.set_status(String(birth.get("title", ""))
+			+ " — " + String(birth.get("body", "")))
+		_audio.verbs.play("tame")
+	_world.pending_pen_births.clear()
 	# Audio conductor beat (P6): snapshot at 4 Hz, only
 	# while a world is open; the shelf applies either way.
 	_audio_accum += delta
@@ -286,7 +294,7 @@ func _process(delta: float) -> void:
 	# broth reads are pure-effective; re-read while open.
 	if _hud.base_panel.is_open() and not _panel_target.is_empty() \
 			and String(_panel_target["structure"]["type"]) \
-				== "culture_vat":
+				in ["culture_vat", "holding_pen"]:
 		_refresh_base_panel()
 	_sky.set_world_day_float(_world.world_day_float())
 	_update_zone_label(_zone_coords)
@@ -646,6 +654,15 @@ func _poll_prompt() -> void:
 				_world.base_office.selected_blueprint)
 				.get("name", ""))
 			label = "E — Grow " + name
+			if _world.base_office.selected_blueprint \
+					== BioForgePenOffice.PEN_TYPE:
+				# Placement preview teaches (Adam's UI
+				# law): the yard this pen would join,
+				# and what it would hold, before commit.
+				label += " · " + _world.pen_office \
+					.preview_text(Vector2(
+						verdict["world_position"].x,
+						verdict["world_position"].z))
 			if not bool(verdict.get("ghost_valid", false)):
 				label += " (" + String(
 					verdict.get("reason", "")) + ")"
@@ -696,9 +713,15 @@ func _update_ghost() -> void:
 			bool(_builder_special["ghost_valid"]))
 		return
 	var verdict := _ground_verdict()
+	var rings: Array = []
+	if _world.base_office.selected_blueprint \
+			== BioForgePenOffice.PEN_TYPE:
+		rings = _world.pen_office.preview_join_centers(
+			Vector2(verdict["world_position"].x,
+				verdict["world_position"].z))
 	_world.set_ghost(_world.base_office.selected_blueprint,
 		verdict["world_position"], float(verdict["rotation"]),
-		bool(verdict["ghost_valid"]))
+		bool(verdict["ghost_valid"]), rings)
 
 
 func _refresh_blueprint() -> void:
@@ -919,6 +942,9 @@ func _on_base_line(action: String, item_id: String) -> void:
 		"vat_broth_remove": func() -> Dictionary:
 			return _world.base_office.vat_broth_remove(
 				_panel_target, _inventory),
+		"pen_deposit": func() -> Dictionary:
+			return _world.pen_office.deposit(
+				_panel_target, _inventory, int(item_id)),
 	}
 	var worker: Callable = workers.get(action, Callable())
 	if not worker.is_valid():
@@ -966,6 +992,9 @@ func _on_base_footer(action_id: String) -> void:
 		result = _world.base_office.vat_hatch(_panel_target)
 		if bool(result.get("ok", false)):
 			_audio.verbs.play("tame")
+	if action_id == "pen_deposit_all":
+		result = _world.pen_office.deposit(
+			_panel_target, _inventory, 0)
 	for line: Array in result.get("lines", []):
 		_collect(String(line[0]), int(line[1]),
 			_player.global_position)

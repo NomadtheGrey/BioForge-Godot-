@@ -581,11 +581,43 @@ new features; terrain PARKED, grid-look stays for now):
       are visual-only on web, nothing to port; sleep
       has no web sound; sentinel bell + verb routing
       need Adam's ear; pens NOT built — next.
-- [ ] 7. Pens + managed breeding (Clarissa's request) — behind
-      parity per Adam's rule.
+- [x] 7. Pens + managed breeding (Clarissa's request) —
+      LANDED 2026-12-14 on wip (Adam's word, parity
+      complete). The managed expression of the One Law:
+      holding_pen grown structure (briar ring radius 6 m
+      DRAFT, trough built in) + briar fence/gate panels
+      in the blueprint cycle; pens join into YARDS
+      (overlap or rim-gap 4 m proposed), caps sum +
+      Adam's synergy (+1/join, +1 more/overlap, cap 6
+      proposed — all DRAFT constants in
+      world/pen_office.gd for the pin pass). Resident =
+      tamed, in the union, not following; containment
+      holds residents in the union. Pairs chosen by
+      penning; cycle FED from trough bio_pellets (1 per
+      cycle day, 2-day cycle, 1-day cooldown, trough
+      50/pen — DRAFT), timestamp law, empty trough
+      pauses never harms, full yard holds ready births
+      and starts no cycles. Young born tamed
+      (tamed_by "born") on the shared age field; penned
+      life stands outside the wild census. UI IS THE
+      LAW: placement preview (merged outline ghost +
+      "Yard of N — holds X" arithmetic), forge entry,
+      inventory description, pen panel (purpose,
+      residents, capacity WITH arithmetic, pairs +
+      progress + plain-word reasons, trough deposit).
+      v1 eligibility: flyers/pond citizens/Hearth Dog
+      not pen-bred, panel says why; oversize unruled.
+      Dissolve returns pen + trough pellets; split
+      yards pause, never cull. Driven test 71/71,
+      import + boot 300 clean; pen-a.png (yard union),
+      pen-b.png (panel arithmetic). Also fixed:
+      nearest_interactable now carries its dispatch
+      verb + distance (main read both; neither was set).
+      Next: THE PLAYER'S HAND (attract/repel dial,
+      ruled, unbuilt), then itch/Steam.
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-14: slices 1-6 + parity P2-P6 + slice 8 batches 1-6 + slice 9 saves/settings/exports landed on wip — parity complete, pens next; earlier slices 1-6 landed (74ba0b6,
+Status as of 2026-12-14: slices 1-6 + parity P2-P6 + slice 8 batches 1-6 + slice 9 saves/settings/exports + slice 7 pens landed on wip — parity complete, pens built, Player's Hand next; earlier slices 1-6 landed (74ba0b6,
 b1518c6, 78b6861, 7e3b145, 11 family landings ending 61a0545,
 slice 6 a5314b4+b59154d); main holds only the initial commit.
 Glow pass landed 2026-12-13 (see known gaps). PARITY RULE
