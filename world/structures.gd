@@ -62,8 +62,10 @@ extends RefCounted
 ##   bone_chime_sentinel, planter, mycologist_wall,
 ##   slumber_husk. Placement/storage law lives in
 ##   world/base_office.gd + items/storage.gd; parts for the
-##   whole grown set are authored here. Pen fence/gate are
-##   Clarissa's slice behind parity and are NOT built.
+##   whole grown set are authored here. Clarissa's pens
+##   LANDED 2026-12-14 (holding_pen ring + trough, briar
+##   fence/gate panels); pen law lives in
+##   world/pen_office.gd.
 ## DEPARTURE SET-PIECES — quest-gated, census + seam only:
 ##   portal_ring, deep_biotunnel_mouth, memorial (+beanstalk),
 ##   the_scar, the_presence (dealt above; interaction is the
@@ -961,6 +963,9 @@ static func obstacle_radius(structure: Dictionary) -> float:
 		"deep_biotunnel_mouth": 1.5, "memorial": 0.0,
 		"root_bed": 0.85, "hearthpod": 0.55,
 		"cave_mouth": 1.3,
+		# The pen's trough heart blocks; its ring is
+		# kept ground, walked over like a floor.
+		"holding_pen": 0.7,
 	}
 	if radii.has(type):
 		return float(radii[type])
@@ -1167,6 +1172,9 @@ static func parts_for(structure: Dictionary) -> Array[Dictionary]:
 		"storage_pod": func() -> Array: return _storage_pod_parts(structure),
 		"sample_rack": func() -> Array: return _sample_rack_parts(),
 		"culture_vat": func() -> Array: return _vat_parts(structure),
+		"holding_pen": func() -> Array: return _pen_parts(structure),
+		"pen_fence": func() -> Array: return _pen_fence_parts(),
+		"pen_gate": func() -> Array: return _pen_gate_parts(),
 		"biotunnel_mouth": func() -> Array: return _tunnel_parts(1.0),
 		"deep_biotunnel_mouth": func() -> Array: return _tunnel_parts(1.45),
 		"memorial": func() -> Array: return _memorial_parts(),
@@ -1272,6 +1280,101 @@ static func _root_floor_parts() -> Array[Dictionary]:
 		parts.append(_run(a, b, 0.09, "4a3320"))
 	parts.append(_p("sphere", Vector3(0.24, 0.12, 0.19),
 		Vector3(0, 0.15, 0), "4a3320"))
+	return parts
+
+
+## Clarissa's pen (2026-12-14): a briar ring whose
+## footprint radius IS the pen (pen_office PEN_RADIUS
+## 6 m — the two numbers are one law, named in both
+## places), kept-ground tint inside the disc so a
+## yard's union reads on foot, and the trough at the
+## heart, pellet-mound rising with stock. Stakes lean
+## uneven, thorns out; the ring is a boundary animals
+## respect, not a wall the player climbs.
+static func _pen_parts(
+	structure: Dictionary
+) -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	var radius := 6.0 # pen_office PEN_RADIUS
+	parts.append(_p("cylinder",
+		Vector3(radius * 2.0, 0.04, radius * 2.0),
+		Vector3(0, 0.02, 0), "84cc16",
+		Basis.IDENTITY, 0.20))
+	var stakes := 28
+	for i in range(stakes):
+		var a := float(i) / float(stakes) * TAU
+		var lean := sin(float(i) * 2.39) * 0.10
+		var height := 1.05 + 0.40 * absf(sin(float(i) * 1.71))
+		var at := Vector3(cos(a) * radius, height * 0.5,
+			sin(a) * radius)
+		var basis := Basis(Vector3(-sin(a), 0, cos(a)), lean)
+		parts.append(_p("cone",
+			Vector3(0.17, height, 0.17), at, "4d7c0f",
+			basis))
+		parts.append(_p("sphere",
+			Vector3(0.16, 0.16, 0.16),
+			Vector3(cos(a) * radius, height + 0.04,
+				sin(a) * radius), "84cc16"))
+	# The trough: a hollowed root bowl at the heart.
+	parts.append(_p("cylinder", Vector3(1.5, 0.42, 1.5),
+		Vector3(0, 0.21, 0), "5b4632"))
+	parts.append(_p("torus", _torus(0.72, 0.09),
+		Vector3(0, 0.44, 0), "4a3320",
+		Basis(Vector3.RIGHT, PI / 2.0)))
+	var pen: Dictionary = structure.get("pen", {})
+	var stock := int(pen.get("trough", 0))
+	if stock > 0:
+		var fill := clampf(float(stock) / 50.0, 0.08, 1.0)
+		parts.append(_p("sphere",
+			Vector3(1.15 * fill + 0.3, 0.34 * fill + 0.1,
+				1.15 * fill + 0.3),
+			Vector3(0, 0.40, 0), "10b981"))
+	return parts
+
+
+## Briar fence panel (web item copy): stakes of uneven
+## heights, thorned, lashed with withies. An edge
+## panel — ground creatures respect it, wings do not.
+static func _pen_fence_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	for i in range(7):
+		var x := -0.9 + float(i) * 0.3
+		var height := 1.15 + 0.35 * absf(sin(float(i) * 2.1))
+		parts.append(_p("cone", Vector3(0.12, height, 0.12),
+			Vector3(x, height * 0.5, 0), "4d7c0f",
+			Basis(Vector3.FORWARD,
+				sin(float(i) * 1.3) * 0.07)))
+	for y: float in [0.45, 0.95]:
+		parts.append(_run(Vector3(-1.0, y, 0.05),
+			Vector3(1.0, y + 0.06, 0.05), 0.035, "65a30d"))
+	return parts
+
+
+## Briar gate: a framed panel on a resin hinge. The
+## leaves ride the iris dynamic flags so proximity
+## opens it — for people; the fauna barrier reads
+## door_open and the penned never trigger it, because
+## only the player's nearness moves the leaves.
+static func _pen_gate_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	for sx: float in [-0.98, 0.98]:
+		parts.append(_p("cylinder", Vector3(0.16, 1.7, 0.16),
+			Vector3(sx, 0.85, 0), "3f6212"))
+	parts.append(_run(Vector3(-0.98, 1.62, 0),
+		Vector3(0.98, 1.62, 0), 0.05, "65a30d"))
+	for side: int in [-1, 1]:
+		var flag := "iris_l"
+		if side > 0:
+			flag = "iris_r"
+		for i in range(3):
+			var x := float(side) * (0.18 + float(i) * 0.3)
+			parts.append(_p("cone",
+				Vector3(0.11, 1.25, 0.11),
+				Vector3(x, 0.63, 0), "84cc16",
+				Basis.IDENTITY, 1.0, flag))
+		parts.append(_p("box", Vector3(0.92, 0.09, 0.06),
+			Vector3(float(side) * 0.48, 1.05, 0.04),
+			"65a30d", Basis.IDENTITY, 1.0, flag))
 	return parts
 
 

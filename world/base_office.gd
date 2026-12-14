@@ -13,9 +13,11 @@ extends RefCounted
 ## planter.ts, fungusWall.ts, slumber.ts, chimeWatch.ts).
 ##
 ## THE LINES THIS BATCH DRAWS, named plainly:
-## - Pens are NOT here. Clarissa's pens sit behind parity;
-##   pen_fence/pen_gate are excluded from the blueprint
-##   cycle even though web placement law knows them.
+## - Pens LANDED 2026-12-14 (Clarissa's slice, behind
+##   parity as ruled): holding_pen + briar fence/gate
+##   ride the blueprint cycle; pen law itself lives in
+##   world/pen_office.gd, this office only places,
+##   panels, and dissolves them.
 ## - Culture Vat: placement/carry/dissolve here; soup,
 ##   gestation, broth, hatching, and tier growth are
 ##   world/culture_vat.gd (batch 6), panelled below.
@@ -36,7 +38,7 @@ extends RefCounted
 const CELL_SIZE := 2.0
 const EDGE_PANELS: Array[String] = [
 	"chitin_glass_wall", "iris_slit_door", "rootweave_wall",
-	"saltglass_pane",
+	"saltglass_pane", "pen_fence", "pen_gate",
 ]
 const GROUND_LAYER: Array[String] = [
 	"root_tile_floor", "cultivation_mound", "heart_tile",
@@ -45,8 +47,6 @@ const NON_BUILDABLE: Array[String] = [
 	"cave_mouth", "cave_exit", "cave_descent", "vine_shaft",
 	"ruin_landmark", "ruin_exit", "precursor_cache",
 	"artifact_heart", "ruin_glyph", "heart_tile",
-	# Clarissa's pens: behind parity, never in this cycle.
-	"pen_fence", "pen_gate",
 ]
 const HAND_PLACEABLE: Array[String] = [
 	"storage_pod", "biotunnel_mouth", "sample_rack",
@@ -108,7 +108,8 @@ var carry: Dictionary = {}
 
 ## The blueprint cycle (web useGameInput structureCycle):
 ## structure-category items in roster order minus the
-## non-buildables — and minus Clarissa's pens (above).
+## non-buildables. Clarissa's pens joined the cycle
+## 2026-12-14, parity complete.
 static func blueprint_cycle() -> Array[String]:
 	var out: Array[String] = []
 	for row: String in BioForgeItemData.ITEM_ROWS:
@@ -653,10 +654,18 @@ func place_selected(
 		"extend_ladder": "The vine ladder now reaches story " \
 			+ str(int(spot["level"]) + 1) + ".",
 	}
+	var body := String(bodies.get(verb, "Grown " + name + "."))
+	if type == "holding_pen":
+		body = world.pen_office.preview_text(Vector2(
+			spot["world_position"].x,
+			spot["world_position"].z)) \
+			+ " Walk two tamed adults of a kind inside, " \
+			+ "order them to stay, and stock the trough " \
+			+ "with Bio-Pellets."
 	return {
 		"ok": true,
 		"title": String(titles.get(verb, "Living Composite Placed")),
-		"body": String(bodies.get(verb, "Grown " + name + ".")),
+		"body": body,
 		"structure": structure, "record": record,
 		"position": spot["world_position"],
 	}
@@ -736,6 +745,8 @@ func _born_record(type: String, spot: Dictionary) -> Dictionary:
 			},
 		"cultivation_mound": func() -> void:
 			structure["mound"] = {"stock": 0},
+		"holding_pen": func() -> void:
+			structure["pen"] = {"trough": 0, "cycles": {}},
 	}
 	var stamper: Callable = born.get(type, Callable())
 	if stamper.is_valid():
@@ -762,11 +773,27 @@ func nearest_interactable(
 	var verbs := {
 		"storage_pod": "Open", "sample_rack": "Open",
 		"planter": "Open", "mycologist_wall": "Open",
-		"culture_vat": "Open", "biotunnel_mouth": "Address",
+		"culture_vat": "Open", "holding_pen": "Open",
+		"biotunnel_mouth": "Address",
 		"slumber_husk": "Sleep in", "banner_post": "Dye",
 		"cultivation_mound": "Tend", "vine_ladder": "Climb",
 		"hearthpod": "Warm hands at",
 		"bone_chime_sentinel": "Listen to",
+	}
+	# Main dispatches on this verb; the label alone
+	# never worked the structure (pen slice caught it).
+	var dispatch := {
+		"storage_pod": "open_panel",
+		"sample_rack": "open_panel",
+		"planter": "open_panel",
+		"mycologist_wall": "open_panel",
+		"culture_vat": "open_panel",
+		"holding_pen": "open_panel",
+		"biotunnel_mouth": "tunnel",
+		"slumber_husk": "sleep", "banner_post": "dye",
+		"cultivation_mound": "tend_mound",
+		"vine_ladder": "climb", "hearthpod": "warm",
+		"bone_chime_sentinel": "listen",
 	}
 	if tool_id == "planter_trowel":
 		verbs.erase("cultivation_mound")
@@ -793,6 +820,8 @@ func nearest_interactable(
 			best = {
 				"kind": "structure", "record": record,
 				"structure": structure, "position": at,
+				"verb": String(dispatch[type]),
+				"distance": dist,
 				"label": "E — " + String(verbs[type]) + " " + name,
 			}
 	return best
@@ -1160,6 +1189,15 @@ func dissolve_structure(target: Dictionary) -> Dictionary:
 		for item_id: String in items.keys():
 			_add_collected(collected, item_id, int(items[item_id]))
 			returned_contents = true
+	var pen: Dictionary = structure.get("pen", {})
+	if type == "holding_pen" \
+			and int(pen.get("trough", 0)) > 0:
+		# Whole pickup: the trough's pellets return;
+		# residents simply stand in open country again
+		# (a split yard pauses, never culls).
+		_add_collected(collected, "bio_pellet",
+			int(pen["trough"]))
+		returned_contents = true
 	var wall: Dictionary = structure.get("wall", {})
 	for cap_id: String in wall.get("mounted", []):
 		_add_collected(collected, cap_id, 1)
@@ -1793,6 +1831,9 @@ func panel_view(
 			return _wall_view(target, inventory),
 		"culture_vat": func() -> Dictionary:
 			return _vat_view(target, inventory),
+		"holding_pen": func() -> Dictionary:
+			return world.pen_office.panel_view(
+				target, inventory, world.now_ms()),
 		"biotunnel_mouth": func() -> Dictionary:
 			return _tunnel_view(target),
 	}
