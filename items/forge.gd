@@ -86,7 +86,11 @@ const TABS: Array = [
 	["base", "Base Supplies"],
 ]
 
-var shield_growth: Dictionary = {}
+## Per-piece shield growth lives in the piece now
+## (items/equipment.gd, batch 4 — batch 2's seam
+## closed). Main injects the shared equipment; a forge
+## standing alone grows its own so tests stay honest.
+var equipment: BioForgeEquipment = null
 var finale_visit := false
 
 var _tier_cache: Dictionary = {}
@@ -192,14 +196,18 @@ func has_ingredients(
 	return true
 
 
+func _equipment() -> BioForgeEquipment:
+	if equipment == null:
+		equipment = BioForgeEquipment.new()
+	return equipment
+
+
 func graft_of(shield_id: String) -> String:
-	return String(shield_growth.get(shield_id, {}) \
-		.get("graft", ""))
+	return _equipment().graft_of(shield_id)
 
 
 func lodestone_of(shield_id: String) -> bool:
-	return bool(shield_growth.get(shield_id, {}) \
-		.get("lodestone", false))
+	return _equipment().lodestone_of(shield_id)
 
 
 ## Why a recipe cannot craft right now, or "" when it can
@@ -306,40 +314,9 @@ func craft(
 
 
 ## Graft/lodestone stamps + consume-upgrade inheritance
-## (web App handleCraftRecipe tail).
+## delegate to the piece (equipment.inherit_growth).
 func _stamp_growth(recipe: Dictionary) -> void:
-	var graft_shield := String(recipe["graft_shield"])
-	if not graft_shield.is_empty():
-		_growth_record(graft_shield)["graft"] = "spikes"
-		return
-	var lodestone_shield := String(recipe["lodestone_shield"])
-	if not lodestone_shield.is_empty():
-		_growth_record(lodestone_shield)["lodestone"] = true
-		return
-	var output_id := String(recipe["output_id"])
-	if output_id not in BioForgeRecipeData.SHIELD_ITEM_IDS:
-		return
-	for slot: Array in recipe["ingredients"]:
-		var ingredient_id := String(slot[0])
-		if ingredient_id == output_id:
-			continue
-		if ingredient_id not in BioForgeRecipeData.SHIELD_ITEM_IDS:
-			continue
-		var kind := graft_of(ingredient_id)
-		var lodestone := lodestone_of(ingredient_id)
-		if kind.is_empty() and not lodestone:
-			continue
-		if not kind.is_empty():
-			_growth_record(output_id)["graft"] = kind
-		if lodestone:
-			_growth_record(output_id)["lodestone"] = true
-		return
-
-
-func _growth_record(shield_id: String) -> Dictionary:
-	if not shield_growth.has(shield_id):
-		shield_growth[shield_id] = {}
-	return shield_growth[shield_id]
+	_equipment().inherit_growth(recipe)
 
 
 ## Grow a short ingredient's whole chain (web
@@ -547,10 +524,15 @@ func default_open_subgroup(
 	return String(shelves[0]["id"])
 
 
-## Save-ready growth state (optional fields).
+## Save-ready growth state rides the equipment dict
+## (optional fields); kept as a forge door for the
+## saves batch to walk through either way.
 func to_dict() -> Dictionary:
-	return {"shield_growth": shield_growth.duplicate(true)}
+	return {"shield_growth":
+		_equipment().shield_growth.duplicate(true)}
 
 
 func from_dict(state: Dictionary) -> void:
-	shield_growth = state.get("shield_growth", {}).duplicate(true)
+	var raw: Variant = state.get("shield_growth", {})
+	if raw is Dictionary:
+		_equipment().shield_growth = raw.duplicate(true)

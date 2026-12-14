@@ -89,13 +89,16 @@ static func family_liquid(family: String) -> String:
 ## Player wade/swim speed ladder (useGameLoop.ts, bare feet):
 ## ankle 0.85, waist 0.65, chest 0.5. The webfoots ladder
 ## (0.95/0.9/0.8) rides the water module in tools/crafting.
-static func speed_factor(depth: float) -> float:
+## Wade/swim ladder (useGameLoop): bare feet
+## 0.5/0.65/0.85, webfoots (water module tier >= 1)
+## raises it toward a stroke: 0.8/0.9/0.95.
+static func speed_factor(depth: float, webbed: bool = false) -> float:
 	if depth > 1.0:
-		return 0.5
+		return 0.8 if webbed else 0.5
 	if depth > 0.35:
-		return 0.65
+		return 0.9 if webbed else 0.65
 	if depth > 0.05:
-		return 0.85
+		return 0.95 if webbed else 0.85
 	return 1.0
 
 
@@ -542,7 +545,9 @@ static func landform_height_at(world_seed: String, wx: float, wz: float) -> floa
 
 
 ## Which liquid stands at a world point, how deep (web depth),
-## and its flat render surface — deepest body wins where two
+## its flat render surface, and whether it is pond water
+## (batch 4: the stillsteps held step stands on ponds only,
+## rivers never hold) — deepest body wins where two
 ## overlap (waterField.ts liquidFromLists). {} on dry land.
 static func liquid_at(world_seed: String, world_pos: Vector2) -> Dictionary:
 	var wx := world_pos.x
@@ -559,12 +564,14 @@ static func liquid_at(world_seed: String, world_pos: Vector2) -> Dictionary:
 				var depth := float(pond["water_y"]) - floor_y
 				if depth > 0.0 and (best.is_empty() or depth > float(best["depth"])):
 					best = {"liquid": pond["liquid"], "depth": depth,
-						"surface_y": pond["surface_y"], "water_y": pond["water_y"]}
+						"surface_y": pond["surface_y"], "water_y": pond["water_y"],
+						"pond": true}
 	for seg: Dictionary in rivers_at(world_seed, coords):
 		if _dist_to_seg(wx, wz, seg) >= CHANNEL_HALF_WIDTH:
 			continue
 		var depth := float(seg["water_y"]) - floor_y
 		if depth > 0.0 and (best.is_empty() or depth > float(best["depth"])):
 			best = {"liquid": seg["liquid"], "depth": depth,
-				"surface_y": seg["surface_y"], "water_y": seg["water_y"]}
+				"surface_y": seg["surface_y"], "water_y": seg["water_y"],
+				"pond": false}
 	return best

@@ -341,6 +341,46 @@ new features; terrain PARKED, grid-look stays for now):
       seeds 60 DRAFT until that column is extracted;
       structure dissolve rides batch 5; codex has no
       panel yet (counts only).
+      Batch 4 LANDED 2026-12-13: equipment ladders + Left
+      Hand + striker. Per-piece state home items/equipment.gd
+      (shield graft/lodestone slots moved out of forge,
+      batch 2 seam closed; held piece + striker draw
+      save-ready, raise/stance runtime postures). Left Hand
+      law: auto-fill (THE shield else lantern), never stows,
+      CTRL+wheel/arrows + touch tile cycle owned pieces,
+      held piece deducted from pouch, craft stows held
+      ingredient first; lantern/lamp-shield light only from
+      the hand (omni, ground-lit flat-grid seam, braced
+      throw 2.5 m). Shield WARD: right-hold/BRACE raise,
+      braced slow 0.55 + drain 3/s, guard break 1.5 s,
+      bite resolver + graft reflect + Spore Answer +
+      lodestone pull 9/4.5 worn 13/5.5 braced complete and
+      test-pinned (bite site modes-gated). Helmet KNOW:
+      ownership-is-installation derivations, zone read
+      tiers 0/1/2 gating the HUD label, radar tiers with
+      nearest-ping readout (minimap panel seam), Biolume
+      dark-gate dayness<0.25 + brow glow + cavern/ruin lift,
+      Spore Filter negates 8/s tax, Shade exposure trim in
+      glare country, Glyph cache glow through ruin walls,
+      Charge Sight rings built (warning sources seam).
+      Quicksteps MOVE: Windlung factors on all stamina
+      terms + discrete spends, Waders/Ember Soles answers,
+      water module tiers + F stance (opens walk, ponds
+      only, rim is shore, eye stands on surface). Striker:
+      six weapons, draw swap 7/wheel/tile, pace paid on
+      whiffs, companion immunity before cost, close
+      reach+grace, ranged ledger aim-point arrival + burst,
+      harm combat_armed-gated (Peaceful default).
+      WORN/GREW ONWARD words on pouch lines. Driven test
+      59/59, boot 600 clean exit 0, equip-a.png day /
+      equip-b.png night lantern screenshots, sim ~43 ms/
+      frame headless home 3x3 (600-frame run minus startup).
+      Limits: no first-person viewmodel (HUD tile + light
+      carry the hand); reflect/burst counter-hits + bite
+      site ride modes; scar/thaw/stillcold/zot/living face
+      effects named seams (spore/marsh spent); light
+      energies + shade brightness DRAFT re-bases; terrain
+      height for held light rides carving.
 - [ ] 9. Saves, settings, export presets (web/.exe/.apk).
 - [ ] P6. Sound (last).
 - [ ] 7. Pens + managed breeding (Clarissa's request) — behind
