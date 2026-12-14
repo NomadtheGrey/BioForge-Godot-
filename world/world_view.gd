@@ -117,6 +117,8 @@ extends Node3D
 ##   flora_buckets:Dictionary, census:Dictionary,
 ##   social_ctx:Dictionary, structure_buckets:Dictionary,
 ##   structure_dynamic:Array, door_solids:Array,
+##   structure_nodes:Array, structure_body:StaticBody3D,
+##   removed_structures:Array,
 ##   prey_rose_at_ms:int, removed:Array, settled:Array}
 ## Plant record shape: {entity:Dictionary, phase:float,
 ##   height:float, mature:bool, part_slots:Array}
@@ -185,6 +187,15 @@ var pending_drops: Array = []
 ## Tool verbs office (slice 8 batch 3): targets and
 ## verbs against the live records; wired in setup().
 var tool_office := BioForgeToolOffice.new()
+## Base office (slice 8 batch 5): placement, storage,
+## buildable verbs, movable vaults, dissolve reclaim.
+var base_office := BioForgeBaseOffice.new()
+## Chime warnings waiting for main to tell (sound slice
+## owns the bell; the warning text lands batch 5).
+var pending_chime_warnings: Array = []
+var _ghost_node: Node3D
+var _ghost_key := ""
+var _chime_accum := 0.0
 
 var _camera: Camera3D
 var _zones: Dictionary = {}
@@ -208,6 +219,11 @@ func setup(seed_value: String, camera: Camera3D) -> void:
 	world_seed = seed_value
 	_camera = camera
 	tool_office.world = self
+	base_office.world = self
+	_ghost_node = Node3D.new()
+	_ghost_node.name = "PlacementGhost"
+	_ghost_node.visible = false
+	add_child(_ghost_node)
 	_parked.load_for_seed(world_seed, _now_ms(), parked_path)
 	ensure_zones_around(Vector2i.ZERO)
 	if orbit_enabled:
@@ -218,6 +234,12 @@ func _now_ms() -> int:
 	if now_override_ms >= 0:
 		return now_override_ms
 	return int(Time.get_unix_time_from_system() * 1000.0)
+
+
+## Wall-clock now for timestamp-law readers (planter,
+## wall bin): one clock, injectable for the driven test.
+func now_ms() -> int:
+	return _now_ms()
 
 
 ## The world's wall-clock age in days — the calendar clock the
@@ -277,8 +299,18 @@ func ensure_zones_around(center: Vector2i) -> void:
 func park_all() -> void:
 	if in_instance() and instance_kind() == "cavern":
 		_capture_instance_plantings()
+	# Movable-vault projection: a quit mid-haul parks the
+	# carried entity at the player's feet in the saved
+	# copy only; the carry itself is never persisted.
+	var projection := base_office.carry_projection(
+		player_position)
 	for record: Dictionary in _zones.values():
-		_park_record(record, _now_ms())
+		var snapshot := _snapshot_from_live(record, _now_ms())
+		if not projection.is_empty() \
+				and projection["record"] == record:
+			snapshot["player_structures"].append(
+				projection["entity"])
+		_parked.store(snapshot)
 	_parked.save()
 
 
@@ -307,6 +339,14 @@ func _snapshot_from_live(record: Dictionary, parked_at_ms: int) -> Dictionary:
 		entity["rotation"] = float(creature["heading"])
 		fauna.append(entity)
 	var variant: Dictionary = data.get("variant", {})
+	# Player-grown structures whole, plus stateful dealt
+	# pieces (the starter mound's stock) as overrides.
+	var player_structures: Array = []
+	for structure: Dictionary in data.get("structures", []):
+		if bool(structure.get("player_placed", false)) \
+				or String(structure["type"]) \
+					== "cultivation_mound":
+			player_structures.append(structure.duplicate(true))
 	return {
 		"coords": data["coords"],
 		"census": record["census"].duplicate(),
@@ -316,6 +356,9 @@ func _snapshot_from_live(record: Dictionary, parked_at_ms: int) -> Dictionary:
 		"removed": record["removed"].duplicate(),
 		"settled": record["settled"].duplicate(true),
 		"variant": String(variant.get("id", "")),
+		"player_structures": player_structures,
+		"removed_structures": record.get(
+			"removed_structures", []).duplicate(),
 	}
 
 
@@ -382,8 +425,14 @@ func step_simulation(delta: float) -> void:
 			_step_plant_growth(plant, delta)
 			_place_plant(record, plant)
 		return
+	_chime_accum += delta
+	var chime_due := _chime_accum >= 1.0
+	if chime_due:
+		_chime_accum = 0.0
 	for record: Dictionary in _zones.values():
 		_step_structures(record, delta)
+		if chime_due:
+			base_office.step_chimes(record, _elapsed)
 		_step_record_creatures(record, delta)
 		for plant: Dictionary in record["plants"]:
 			_step_plant_growth(plant, delta)
@@ -1052,6 +1101,7 @@ func _build_zone(coords: Vector2i) -> void:
 	var prey_rose_at_ms := 0
 	var removed: Array = []
 	var settled: Array = []
+	var removed_structures: Array = []
 	var parked := _parked.snapshot(coords, data)
 	if parked.is_empty():
 		# First visit: the dealt cast stands, and the zone joins
@@ -1101,6 +1151,27 @@ func _build_zone(coords: Vector2i) -> void:
 		resolved["settled"] = settled
 		_parked.store(resolved)
 		_parked.save()
+	# Player building merges over the dealt set (batch 5):
+	# dissolved dealt pieces stay gone, player pieces and
+	# stateful overrides replace/append by id.
+	var parked_now := _parked.snapshot(coords, data)
+	removed_structures = parked_now.get(
+		"removed_structures", [])
+	var kept_structures: Array = []
+	for structure: Dictionary in data.get("structures", []):
+		if String(structure["id"]) not in removed_structures:
+			kept_structures.append(structure)
+	data["structures"] = kept_structures
+	for structure: Dictionary in parked_now.get(
+			"player_structures", []):
+		var replaced := false
+		for index in range(data["structures"].size()):
+			if String(data["structures"][index]["id"]) \
+					== String(structure["id"]):
+				data["structures"][index] = structure
+				replaced = true
+		if not replaced:
+			data["structures"].append(structure)
 	var zone_node := Node3D.new()
 	zone_node.name = "Zone_" + str(coords.x) + "_" + str(coords.y)
 	zone_node.position = BioForgeWorldGen.zone_center(coords)
@@ -1123,6 +1194,9 @@ func _build_zone(coords: Vector2i) -> void:
 		"structure_buckets": structures_built["buckets"],
 		"structure_dynamic": structures_built["dynamic"],
 		"door_solids": structures_built["door_solids"],
+		"structure_nodes": structures_built["nodes"],
+		"structure_body": structures_built["body"],
+		"removed_structures": removed_structures,
 		"census": census,
 		"prey_rose_at_ms": prey_rose_at_ms,
 		"removed": removed,
@@ -1211,10 +1285,11 @@ func _build_structures(parent: Node3D, data: Dictionary) -> Dictionary:
 			"structure": structure,
 		})
 	var built := _build_part_entries(parent, entries)
-	var door_solids := _build_structure_solids(parent, structures)
+	var solids := _build_structure_solids(parent, structures)
 	return {
 		"buckets": built["buckets"], "dynamic": built["dynamic"],
-		"door_solids": door_solids,
+		"door_solids": solids["door_solids"],
+		"nodes": built["nodes"], "body": solids["body"],
 	}
 
 
@@ -1230,6 +1305,7 @@ func _build_part_entries(parent: Node3D, entries: Array) -> Dictionary:
 			var key := BioForgeBodyBuilder.bucket_key(part)
 			part_totals[key] = int(part_totals.get(key, 0)) + 1
 	var buckets: Dictionary = {}
+	var nodes: Array = []
 	for key: String in part_totals.keys():
 		var glow := key.ends_with("_glow")
 		var multi := _empty_multi(
@@ -1246,6 +1322,7 @@ func _build_part_entries(parent: Node3D, entries: Array) -> Dictionary:
 		instance.material_override = _bucket_material(
 			key.contains("_alpha"), glow)
 		parent.add_child(instance)
+		nodes.append(instance)
 	var dynamic: Array[Dictionary] = []
 	var part_cursors: Dictionary = {}
 	for entry: Dictionary in entries:
@@ -1267,14 +1344,17 @@ func _build_part_entries(parent: Node3D, entries: Array) -> Dictionary:
 			buckets[key].set_instance_transform(slot_index,
 				BioForgeBodyBuilder.part_transform(
 					part, origin, part_life, 0.0))
-			if String(part["flag"]) in ["heart", "iris_l", "iris_r"]:
+			if String(part["flag"]) in ["heart", "iris_l",
+					"iris_r", "hearth", "husk", "vat",
+					"chime", "banner_cloth", "tenant"]:
 				dynamic.append({
 					"structure": entry.get("structure", {}),
 					"part": part,
 					"key": key, "index": slot_index,
 					"origin": origin, "life": part_life,
 				})
-	return {"buckets": buckets, "dynamic": dynamic}
+	return {"buckets": buckets, "dynamic": dynamic,
+		"nodes": nodes}
 
 
 ## Static collision for one zone's structures. Heights are
@@ -1282,7 +1362,7 @@ func _build_part_entries(parent: Node3D, entries: Array) -> Dictionary:
 ## 2.4 m); the web disc/box footprints govern the plan view.
 func _build_structure_solids(
 	parent: Node3D, structures: Array
-) -> Array[Dictionary]:
+) -> Dictionary:
 	var body := StaticBody3D.new()
 	body.name = "StructureBody"
 	parent.add_child(body)
@@ -1322,13 +1402,16 @@ func _build_structure_solids(
 			collision.shape = shape
 			collision.position = Vector3(pos.x, base_y + 0.06, pos.y)
 			body.add_child(collision)
-	return door_solids
+	return {"door_solids": door_solids, "body": body}
 
 
-## Structure life (P5): iris doors open on proximity (web
-## updateIrisDoorsProximity: 2.5 m trigger, 0.15 lerp, leaves
-## slide 0.9 m, passable above 65%); the heart tile beats on
-## the shared double-thump (1.1 s, per-id phase).
+## Structure life (P5 + batch 5): iris doors open on
+## proximity (web updateIrisDoorsProximity: 2.5 m trigger,
+## 0.15 lerp, leaves slide 0.9 m, passable above 65%); the
+## heart tile beats on the shared double-thump (1.1 s,
+## per-id phase); grown organs breathe (hearth/husk/vat),
+## chimes and banner cloth sway, planter tenants grow on
+## their timestamp. Breathing/sway numbers DRAFT.
 func _step_structures(record: Dictionary, _delta: float) -> void:
 	var dynamic: Array = record.get("structure_dynamic", [])
 	if dynamic.is_empty():
@@ -1346,9 +1429,12 @@ func _step_structures(record: Dictionary, _delta: float) -> void:
 		if flag == "iris_l" or flag == "iris_r":
 			if not seen_doors.has(structure["id"]):
 				seen_doors[structure["id"]] = true
+				var story := roundi(player_position.y
+					/ BioForgeStructures.STORY_HEIGHT)
 				var near := player_local.distance_to(
 					structure["local_position"]) \
-					< BioForgeStructures.IRIS_DOOR_TRIGGER_RADIUS
+					< BioForgeStructures.IRIS_DOOR_TRIGGER_RADIUS \
+					and story == int(structure.get("level", 0))
 				var target := 1.0 if near else 0.0
 				structure["door_open"] = float(structure["door_open"]) \
 					+ (target - float(structure["door_open"])) * 0.15
@@ -1382,6 +1468,57 @@ func _step_structures(record: Dictionary, _delta: float) -> void:
 				+ 0.55 * pulse
 			bucket.set_instance_custom_data(
 				int(slot["index"]), emissive)
+		if flag in ["hearth", "husk", "vat"]:
+			var phase := BioForgeStructures.phase_for_id(
+				String(structure["id"]))
+			var breath := 1.0 + 0.035 * sin(
+				_elapsed * 1.4 + phase * TAU)
+			var part: Dictionary = slot["part"].duplicate()
+			part["extents"] = Vector3(part["extents"]) * breath
+			record["structure_buckets"][slot["key"]] \
+				.set_instance_transform(int(slot["index"]),
+					BioForgeBodyBuilder.part_transform(
+						part, slot["origin"], slot["life"], 0.0))
+		if flag == "chime":
+			var part: Dictionary = slot["part"].duplicate()
+			var sway := sin(_elapsed * 2.2
+				+ Vector3(part["pos"]).x * 3.0) * 0.045
+			part["pos"] = Vector3(part["pos"]) \
+				+ Vector3(sway, 0, 0)
+			record["structure_buckets"][slot["key"]] \
+				.set_instance_transform(int(slot["index"]),
+					BioForgeBodyBuilder.part_transform(
+						part, slot["origin"], slot["life"], 0.0))
+		if flag == "banner_cloth":
+			var part: Dictionary = slot["part"].duplicate()
+			part["basis"] = Basis(Vector3.UP,
+				sin(_elapsed * 1.1) * 0.08) \
+				* Basis(part["basis"])
+			record["structure_buckets"][slot["key"]] \
+				.set_instance_transform(int(slot["index"]),
+					BioForgeBodyBuilder.part_transform(
+						part, slot["origin"], slot["life"], 0.0))
+		if flag == "tenant":
+			var planter: Dictionary = structure.get(
+				"planter", {})
+			var growth := BioForgeBaseOffice \
+				.planter_growth_effective(planter, now_ms())
+			var current := BioForgeBaseOffice.PLANTER_POT_SCALE \
+				* (0.3 + 0.7 * growth)
+			var built_scale := float(slot["part"].get(
+				"tenant_build_scale", current))
+			var ratio := current / maxf(built_scale, 0.001)
+			var part: Dictionary = slot["part"].duplicate()
+			var base_pos: Vector3 = part["pos"]
+			part["extents"] = Vector3(part["extents"]) * ratio
+			part["pos"] = Vector3(
+				base_pos.x * ratio,
+				0.68 + (base_pos.y - 0.68) * ratio,
+				base_pos.z * ratio)
+			record["structure_buckets"][slot["key"]] \
+				.set_instance_transform(int(slot["index"]),
+					BioForgeBodyBuilder.part_transform(
+						part, slot["origin"], slot["life"], 0.0))
 	for door: Dictionary in record.get("door_solids", []):
 		var node: CollisionShape3D = door["node"]
 		node.disabled = float(door["structure"]["door_open"]) > 0.65
@@ -2284,7 +2421,7 @@ func nearest_harvestable(player_pos: Vector3) -> Dictionary:
 			best = {
 				"kind": "harvest", "label": label,
 				"record": record, "plant": plant,
-				"position": world,
+				"position": world, "distance": dist,
 			}
 	return best
 
@@ -2366,6 +2503,124 @@ func rebuild_flora(record: Dictionary) -> void:
 	record["flora_nodes"] = built["nodes"]
 	for plant: Dictionary in record["plants"]:
 		_place_plant(record, plant)
+
+
+## Rebuild one surface record's structure buckets + solids
+## after a player-grown change (batch 5): the whole zone
+## set re-buckets — simple, correct, and rare (a placement,
+## not a frame). Instance scenery never routes here;
+## building is surface-only.
+func rebuild_structures(record: Dictionary) -> void:
+	for node: Node in record.get("structure_nodes", []):
+		(record["node"] as Node3D).remove_child(node)
+		node.queue_free()
+	var body: Variant = record.get("structure_body")
+	if body is Node:
+		(record["node"] as Node3D).remove_child(body)
+		(body as Node).queue_free()
+	var built := _build_structures(record["node"], record["data"])
+	record["structure_buckets"] = built["buckets"]
+	record["structure_dynamic"] = built["dynamic"]
+	record["door_solids"] = built["door_solids"]
+	record["structure_nodes"] = built["nodes"]
+	record["structure_body"] = built["body"]
+
+
+## Park one live record now (a placement or transfer just
+## changed its player building): snapshot + save, so a
+## quit never eats a grown base.
+func park_record_now(record: Dictionary) -> void:
+	if in_instance():
+		return
+	_park_record(record, _now_ms())
+	_parked.save()
+
+
+## A dealt structure the solvent took: remember its id so
+## the deal does not resurrect it on return.
+func mark_structure_removed(
+	record: Dictionary, structure: Dictionary
+) -> void:
+	var removed: Array = record.get("removed_structures", [])
+	if String(structure["id"]) not in removed:
+		removed.append(String(structure["id"]))
+	record["removed_structures"] = removed
+
+
+## Movable-vault cancel into an unloaded origin zone.
+func append_parked_player_structure(
+	coords: Vector2i, structure: Dictionary
+) -> void:
+	_parked.append_player_structure(coords, structure)
+
+
+## One structure type across every visited country
+## (BioTunnel's one living pair): loaded records live,
+## parked zones from the store, never double-counted.
+func count_structures_everywhere(type: String) -> int:
+	var total := 0
+	var loaded_keys := {}
+	for record: Dictionary in _zones.values():
+		var coords: Vector2i = record["data"]["coords"]
+		loaded_keys[_zone_key(coords)] = true
+		for structure: Dictionary in record["data"] \
+				.get("structures", []):
+			if String(structure["type"]) == type:
+				total += 1
+	total += _parked.count_parked_structures(type, loaded_keys)
+	return total
+
+
+## Placement ghost (batch 5): the blueprint's own parts,
+## translucent green where the law allows, red where it
+## refuses — same verdict as the click, so the ghost
+## never promises a refused spot.
+func set_ghost(
+	type: String, world_position: Vector3,
+	rotation_y: float, valid: bool
+) -> void:
+	if _ghost_node == null:
+		return
+	var key := type + "|" + str(valid)
+	if key != _ghost_key:
+		_ghost_key = key
+		for child: Node in _ghost_node.get_children():
+			_ghost_node.remove_child(child)
+			child.queue_free()
+		var material := StandardMaterial3D.new()
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		material.albedo_color = Color(0.35, 1.0, 0.45, 0.38)
+		if not valid:
+			material.albedo_color = Color(1.0, 0.3, 0.25, 0.38)
+		var sample := {
+			"id": "ghost", "type": type,
+			"storage": {"tier": 1, "items": {}},
+			"vat": {"tier": 1}, "banner": {},
+			"planter": {"species": ""},
+			"wall": {"mounted": []},
+			"mound": {"stock": 0},
+		}
+		for part: Dictionary in BioForgeStructures.parts_for(
+				sample):
+			if String(part["flag"]) in ["iris_l", "iris_r"]:
+				continue
+			var instance := MeshInstance3D.new()
+			instance.mesh = _mesh(String(part["shape"]))
+			instance.material_override = material
+			instance.transform = BioForgeBodyBuilder \
+				.part_transform(part, Vector3.ZERO,
+					Basis.IDENTITY, 0.0)
+			_ghost_node.add_child(instance)
+	_ghost_node.global_position = world_position
+	_ghost_node.rotation = Vector3(0, rotation_y, 0)
+	_ghost_node.visible = true
+
+
+func clear_ghost() -> void:
+	if _ghost_node != null:
+		_ghost_node.visible = false
 
 
 
@@ -2651,6 +2906,9 @@ func _build_cavern_record(cavern: Dictionary, depth: int) -> Dictionary:
 		"structure_buckets": structures_built["buckets"],
 		"structure_dynamic": structures_built["dynamic"],
 		"door_solids": [],
+		"structure_nodes": structures_built["nodes"],
+		"structure_body": null,
+		"removed_structures": [],
 		"census": {},
 		"prey_rose_at_ms": 0,
 		"removed": [],
@@ -2896,6 +3154,9 @@ func _build_ruin_record(ruin: Dictionary) -> Dictionary:
 		"structure_buckets": structures_built["buckets"],
 		"structure_dynamic": structures_built["dynamic"],
 		"door_solids": [],
+		"structure_nodes": structures_built["nodes"],
+		"structure_body": null,
+		"removed_structures": [],
 		"census": {},
 		"prey_rose_at_ms": 0,
 		"removed": [],
