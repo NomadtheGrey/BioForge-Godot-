@@ -288,6 +288,34 @@ new features; terrain PARKED, grid-look stays for now):
       lucide names as data (panel shows name+color), plant
       regrowth/pouch/drops not persisted until saves,
       harvest reach is the 3.5 m interact seam DRAFT.
+      Batch 2 LANDED 2026-12-13: forge + recipes. Recipe
+      book extracted as data rows (items/recipe_data.gd;
+      subgroup/base membership evaluated by web classifiers
+      at extraction); forge law (items/forge.gd) — access
+      tiers derived from recipe graph + gear pins (62/17/6),
+      forge tether (6 m station / Field Synthesizer tier<3 /
+      tier 3 forge-only), kind resolver most-abundant-first
+      with pick-transparent preview (1 kind recipe: compost
+      from scraps cap x4 + gel x1), atomic craft with
+      moment-of-craft overflow, graft/lodestone stamps +
+      consume-upgrade inheritance (lodestone pouched-shield
+      overflow is a web quirk, ported exact), owned locks in
+      web order, finale gift shelved with gate stated
+      (uncraftable until Answer visit), grow prerequisites
+      one atomic pass (kind slots leaf needs). Workstation
+      panel (hud/forge_panel.gd): web tabs + tier row +
+      search, Structures subgroup accordion partition
+      (base tab 40, defenses shelf 11, default-open first
+      craftable shelf), detail costs have/need + block
+      reason, craft timer craftTimeMs x0.4 as timestamp
+      deadline. Opens B / FORGE touch / E at station
+      (doorway > forge > glove). Driven test 41/41, boot
+      300 clean, forge-a/b.png screenshots, ~33 ms/frame
+      headless home 3x3. Limits: shield growth state lives
+      in forge until equipment batch 4; blueprint auto-
+      select + structure placement ride batch 5; search
+      shows finale gift with gate (web shelves it only
+      after visit; Godot states the gate instead).
 - [ ] 9. Saves, settings, export presets (web/.exe/.apk).
 - [ ] P6. Sound (last).
 - [ ] 7. Pens + managed breeding (Clarissa's request) — behind

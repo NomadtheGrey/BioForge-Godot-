@@ -13,6 +13,7 @@ signal touch_move_changed(active: bool)
 signal touch_look(relative: Vector2)
 signal jump_requested
 signal interact_requested
+signal forge_toggled
 
 @onready var _status: Label = $Status
 @onready var _zone_label: Label = $ZoneLabel
@@ -26,6 +27,7 @@ var _use_button: Button
 var _pouch_panel: PanelContainer
 var _pouch_lines: VBoxContainer
 var _pouch_title: Label
+var forge_panel: BioForgeForgePanel
 
 
 func _ready() -> void:
@@ -115,6 +117,23 @@ func _ready() -> void:
 	pouch_button.add_theme_font_size_override("font_size", 18)
 	pouch_button.pressed.connect(toggle_pouch)
 	add_child(pouch_button)
+	# Forge button (slice 8 batch 2): web HUD "Bio-Forge
+	# [B]" / touch "Forge" — the screen opens anywhere,
+	# the tether gates the craft (items/forge.gd).
+	var forge_button := Button.new()
+	forge_button.text = "FORGE"
+	forge_button.anchor_left = 1.0
+	forge_button.anchor_right = 1.0
+	forge_button.offset_left = -154.0
+	forge_button.offset_right = -24.0
+	forge_button.offset_top = 80.0
+	forge_button.offset_bottom = 128.0
+	forge_button.add_theme_font_size_override("font_size", 18)
+	forge_button.pressed.connect(func() -> void:
+		forge_toggled.emit())
+	add_child(forge_button)
+	forge_panel = BioForgeForgePanel.new()
+	add_child(forge_panel)
 
 
 func set_status(text: String) -> void:

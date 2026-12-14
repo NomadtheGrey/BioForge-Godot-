@@ -19,9 +19,9 @@ extends RefCounted
 ## State shape is save-ready and optional-field friendly:
 ## to_dict() -> {"items": {id: count}}; from_dict() tolerates
 ## missing/extra keys (save law: never bump the version, new
-## fields optional). Crafting (craftRecipe, kind spends, grow
-## prerequisites) is batch 2 — the forge — and will spend
-## through deduct() here so caps and kinds stay one law.
+## fields optional). Crafting (batch 2, items/forge.gd)
+## spends through deduct()/replace_counts() here so caps
+## and kinds stay one law.
 
 const TIER_CAPS: Array[int] = [10, 25, 50, 100]
 const TIER_NAMES: Array[String] = [
@@ -125,6 +125,34 @@ func add(item_id: String, count: int = 1) -> int:
 	if fits > 0:
 		_items[item_id] = count_of(item_id) + fits
 	return fits
+
+
+## How much of a gain would fit right now (web fitsCount):
+## the forge computes craft overflow against the pouch
+## BEFORE ingredients leave — the moment-of-craft capacity.
+func fits_count(item_id: String, count: int) -> int:
+	var room := maxi(0, stack_cap(item_id) - count_of(item_id))
+	return mini(count, room)
+
+
+## A plain {id: count} snapshot for planners (kind spends,
+## grow prerequisites) that simulate before committing.
+func counts() -> Dictionary:
+	var out: Dictionary = {}
+	for item_id: String in _items.keys():
+		if int(_items[item_id]) > 0:
+			out[item_id] = int(_items[item_id])
+	return out
+
+
+## Commit a simulated pouch whole (grow prerequisites'
+## one atomic write, web setInventory(work)).
+func replace_counts(next_counts: Dictionary) -> void:
+	_items = {}
+	for item_id: String in next_counts.keys():
+		var count := int(next_counts[item_id])
+		if count > 0:
+			_items[item_id] = count
 
 
 ## Spend exactly count, or nothing (web deductInventoryItem).

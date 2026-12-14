@@ -14,7 +14,11 @@ extends Node3D
 ## item roster as data, the pouch with web tier caps, glove
 ## harvest on the E / USE seam (doorways keep priority),
 ## dropped items with magnet/pickup/overflow holdoff, and
-## the pouch panel on I. Forge and tool slots are batch 2/3.
+## the pouch panel on I. Batch 2 (same day) lights the
+## Bio-Forge: 85 recipes as data, kind spends, access
+## tiers + forge tether, subgroups accordion, grow
+## prerequisites, graft/lodestone stamps — B / FORGE /
+## E at a station opens it. Tool slots are batch 3.
 ## Parity P5 batch 2 (same day) opens the cavern instance:
 ## main polls the nearest doorway for the HUD prompt, works it
 ## on E / USE, writes the validated teleport, holds the sky's
@@ -46,6 +50,8 @@ var _prompt_accum := 0.0
 # renders. State shapes are save-ready (saves slice later).
 var _inventory := BioForgeInventory.new()
 var _drops := BioForgeDroppedItems.new()
+var _forge := BioForgeForge.new()
+var _forge_target: Dictionary = {}
 
 
 func _ready() -> void:
@@ -61,10 +67,14 @@ func _ready() -> void:
 	_hud.touch_look.connect(_player.apply_touch_look)
 	_hud.jump_requested.connect(_player.queue_jump)
 	_hud.interact_requested.connect(_work_interact)
+	_hud.forge_toggled.connect(_toggle_forge)
+	_hud.forge_panel.craft_committed.connect(_commit_craft)
+	_hud.forge_panel.grow_requested.connect(_grow_prerequisites)
+	_hud.forge_panel.closed.connect(_on_forge_closed)
 	add_child(_drops)
 	_refresh_pouch()
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Godot conversion — slice 8 batch 1: the pouch. Harvest plants with E, drops drift to you, I opens the pouch. Click to look, Esc releases, Shift sprints, Space jumps.")
+	_hud.set_status("Godot conversion — slice 8 batch 2: the Bio-Forge. Harvest with E, B opens the forge (tier 3 needs a station), I opens the pouch. Click to look, Esc releases, Shift sprints, Space jumps.")
 	_update_zone_label(Vector2i.ZERO)
 
 
@@ -79,13 +89,21 @@ func _process(delta: float) -> void:
 	if _prompt_accum >= 0.1:
 		_prompt_accum = 0.0
 		_doorway = _world.nearest_doorway(_player.global_position)
+		_forge_target = {}
 		_harvest_target = {}
 		if _doorway.is_empty():
+			_forge_target = _world.nearest_forge(
+				_player.global_position)
+		if _doorway.is_empty() and _forge_target.is_empty():
 			_harvest_target = _world.nearest_harvestable(
 				_player.global_position)
 		var label := String(_doorway.get("label", ""))
 		if label.is_empty():
+			label = String(_forge_target.get("label", ""))
+		if label.is_empty():
 			label = String(_harvest_target.get("label", ""))
+		if _hud.forge_panel.is_open():
+			label = ""
 		_hud.set_prompt(label)
 	# Dropped items: magnetism + pickup (web numbers in
 	# BioForgeDroppedItems). Picked-up excess overflows back
@@ -126,12 +144,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key.pressed and not key.echo and key.keycode == KEY_I:
 			_hud.toggle_pouch()
 			get_viewport().set_input_as_handled()
+		if key.pressed and not key.echo and key.keycode == KEY_B:
+			_toggle_forge()
+			get_viewport().set_input_as_handled()
 
 
-## E / USE dispatch: doorway if one stands, else the glove.
+## E / USE dispatch: doorway first, forge second, glove
+## last (a plant never steals a portal or a workstation).
 func _work_interact() -> void:
+	if _hud.forge_panel.is_open():
+		return
 	if not _doorway.is_empty():
 		_work_doorway()
+		return
+	if not _forge_target.is_empty():
+		_open_forge()
 		return
 	if _harvest_target.is_empty():
 		return
@@ -181,20 +208,25 @@ func _refresh_pouch() -> void:
 func _work_doorway() -> void:
 	if _doorway.is_empty():
 		return
-	var result: Dictionary = {}
-	match String(_doorway["kind"]):
-		"enter":
-			result = _world.enter_cave(_doorway)
-		"exit":
-			result = _world.exit_cave()
-		"descent":
-			result = _world.descend_cave()
-		"vine":
-			result = _world.vine_climb()
-		"ruin_enter":
-			result = _world.enter_ruin(_doorway)
-		"ruin_exit":
-			result = _world.exit_ruin()
+	var workers := {
+		"enter": func() -> Dictionary:
+			return _world.enter_cave(_doorway),
+		"exit": func() -> Dictionary:
+			return _world.exit_cave(),
+		"descent": func() -> Dictionary:
+			return _world.descend_cave(),
+		"vine": func() -> Dictionary:
+			return _world.vine_climb(),
+		"ruin_enter": func() -> Dictionary:
+			return _world.enter_ruin(_doorway),
+		"ruin_exit": func() -> Dictionary:
+			return _world.exit_ruin(),
+	}
+	var worker: Callable = workers.get(
+		String(_doorway["kind"]), Callable())
+	if not worker.is_valid():
+		return
+	var result: Dictionary = worker.call()
 	if result.is_empty():
 		return
 	if not bool(result.get("ok", false)):
@@ -244,3 +276,127 @@ func _update_zone_label(coords: Vector2i) -> void:
 		+ " · Day " + str(int(floor(_world.world_day_float())) + 1) \
 		+ " · " + BioForgeSky.clock_text(_sky.phase)
 	_hud.set_zone_label(label)
+
+
+## Open/close the workstation (web B key / HUD button /
+## E at a station). Opening releases mouse capture and
+## rests movement keys; the world keeps living.
+func _toggle_forge() -> void:
+	if _hud.forge_panel.is_open():
+		_hud.forge_panel.close()
+		return
+	_open_forge()
+
+
+func _open_forge() -> void:
+	_hud.forge_panel.refresh(
+		_forge, _inventory,
+		_world.near_forge(_player.global_position))
+	_hud.forge_panel.open()
+	_player.controls_locked = true
+	_player.set_look_captured(false)
+	_hud.set_prompt("")
+
+
+func _on_forge_closed() -> void:
+	_player.controls_locked = false
+
+
+func _refresh_forge() -> void:
+	_hud.forge_panel.refresh(
+		_forge, _inventory,
+		_world.near_forge(_player.global_position))
+	_refresh_pouch()
+
+
+## Craft commit after the panel's timer deadline (web
+## handleCraftRecipe): access re-checked at the
+## consumption point, overflow drops at the player's feet.
+func _commit_craft(recipe_id: String) -> void:
+	var recipe := BioForgeRecipeData.recipe_of(recipe_id)
+	if recipe.is_empty():
+		return
+	var near_forge := _world.near_forge(_player.global_position)
+	var reason := _forge.block_reason(
+		recipe, _inventory, near_forge)
+	if not reason.is_empty():
+		_hud.set_status("Synthesis Blocked — " + reason)
+		_refresh_forge()
+		return
+	var result := _forge.craft(recipe, _inventory)
+	if not bool(result.get("ok", false)):
+		_refresh_forge()
+		return
+	if int(result["overflow"]) > 0:
+		_drops.spawn(String(result["output_id"]),
+			int(result["overflow"]), _player.global_position,
+			BioForgeDroppedItems.OVERFLOW_HOLDOFF_SECONDS)
+	var def := BioForgeItemData.def_of(
+		String(result["output_id"]))
+	_hud.set_status("Synthesis Complete — Synthesized "
+		+ str(int(result["output_count"])) + "x "
+		+ String(def.get("name", result["output_id"]))
+		+ " in Bio-Forge.")
+	_refresh_forge()
+
+
+## Grow Prerequisites (web handleGrowPrerequisites): access
+## gates on the parent recipe; one summary status reports
+## the haul; overflow drops at the player's feet.
+func _grow_prerequisites(
+	recipe_id: String, ingredient_id: String
+) -> void:
+	var parent := BioForgeRecipeData.recipe_of(recipe_id)
+	if parent.is_empty():
+		return
+	var need := 0
+	for slot: Array in parent["ingredients"]:
+		if String(slot[0]) == ingredient_id:
+			need = int(slot[1])
+	if need <= 0:
+		return
+	var near_forge := _world.near_forge(_player.global_position)
+	var forge_only := _forge.access_tier(parent) >= 3
+	var synthesizer := _inventory.count_of(
+		BioForgeForge.SYNTHESIZER_ITEM) > 0
+	if not near_forge and (forge_only or not synthesizer):
+		var reason := "Too far from a bio-forge station — " \
+			+ "the Field Synthesizer lets you craft in " \
+			+ "the field."
+		if forge_only:
+			reason = "Advanced synthesis requires a " \
+				+ "bio-forge station."
+		_hud.set_status("Synthesis Blocked — " + reason)
+		return
+	var result := _forge.grow_prerequisites(
+		ingredient_id, need, _inventory)
+	var grown: Array = result["grown"]
+	var target_def := BioForgeItemData.def_of(ingredient_id)
+	var target_name := String(
+		target_def.get("name", ingredient_id))
+	if grown.is_empty():
+		_hud.set_status("Nothing to Grow — No path to more "
+			+ target_name + " — a raw ingredient is "
+			+ "missing, or the pouch is full of it.")
+		_refresh_forge()
+		return
+	for overflow: Array in result["overflows"]:
+		_drops.spawn(String(overflow[0]), int(overflow[1]),
+			_player.global_position,
+			BioForgeDroppedItems.OVERFLOW_HOLDOFF_SECONDS)
+	var names: Array[String] = []
+	for line: Array in grown:
+		var grown_recipe := BioForgeRecipeData.recipe_of(
+			String(line[0]))
+		var grown_def := BioForgeItemData.def_of(
+			String(grown_recipe["output_id"]))
+		names.append(str(int(line[1])
+			* int(grown_recipe["output_count"])) + "× "
+			+ String(grown_def.get(
+				"name", grown_recipe["output_id"])))
+	_hud.set_status("Prerequisites Grown — Grew "
+		+ ", ".join(names) + ". " + target_name + ": "
+		+ str(mini(_inventory.count_of(ingredient_id), need))
+		+ "/" + str(need) + " for "
+		+ String(parent["name"]) + ".")
+	_refresh_forge()

@@ -58,6 +58,9 @@ var water_query: Callable
 ## True inside an instance (cavern): no zone streaming, no
 ## liquid field. Main owns the flag with the instance state.
 var instance_mode := false
+## True while a workstation screen stands open (forge):
+## movement keys rest, mouse belongs to the panel.
+var controls_locked := false
 var _head_y := EYE_HEIGHT
 
 var _pitch := 0.0
@@ -116,7 +119,20 @@ func replenish(health_rate: float, stamina_rate: float, delta: float) -> void:
 		vitals_changed.emit(health, stamina)
 
 
+## Panel mouse law: opening a screen releases capture,
+## closing hands the look back on the next click (web
+## modal shape — no forced recapture).
+func set_look_captured(captured: bool) -> void:
+	look_captured = captured
+	if captured:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if controls_locked:
+		return
 	if event is InputEventMouseButton:
 		var button := event as InputEventMouseButton
 		if button.button_index == MOUSE_BUTTON_LEFT and button.pressed:
@@ -138,13 +154,15 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	var input_vector := Vector2.ZERO
-	if Input.is_action_pressed("move_forward") or _touch_move:
+	if controls_locked:
+		_touch_move = false
+	if not controls_locked and (Input.is_action_pressed("move_forward") or _touch_move):
 		input_vector.y -= 1.0
-	if Input.is_action_pressed("move_back"):
+	if not controls_locked and Input.is_action_pressed("move_back"):
 		input_vector.y += 1.0
-	if Input.is_action_pressed("move_left"):
+	if not controls_locked and Input.is_action_pressed("move_left"):
 		input_vector.x -= 1.0
-	if Input.is_action_pressed("move_right"):
+	if not controls_locked and Input.is_action_pressed("move_right"):
 		input_vector.x += 1.0
 	if input_vector.length() > 1.0:
 		input_vector = input_vector.normalized()
