@@ -484,13 +484,62 @@ new features; terrain PARKED, grid-look stays for now):
       consequence + field-note witnesses are those systems'
       seams, hearth decide ring tag not drawn (notices name
       the days), pens NOT built.
-- [ ] 9. Saves, settings, export presets (web/.exe/.apk).
+- [x] 9. Saves, settings, export presets (web/.exe/.apk).
+      LANDED 2026-12-14 on wip. Local saves whole
+      (saves/save_system.gd, web saveSystem port): one
+      JSON per world under user://saves/, SAVE_FORMAT_
+      VERSION 1 never bumps (optional fields + fallbacks;
+      wrong-version reads unreadable, corrupt files skip
+      the library), atomic temp+rename writes, metadata
+      list most-recent-first, delete confirm, imports
+      land as NEW saves under a fresh id. Record embeds
+      the parked store whole (zones/census/fauna/player
+      structures/companions/vat, cave plantings) +
+      player/pouch/tools/equipment/drops/sky phase/
+      current zone; each world parks to its own seam
+      file. Start screen (hud/start_screen.gd): cloud
+      door heads Saved Worlds (Adam's ruling), library
+      PLAY/DELETE, new game name/seed+dice/difficulty
+      with web blurbs. Difficulty is the world's law
+      (isArmedAt/isHostileAt verbatim, Refuge excepted):
+      Normal/Hostile arm player-side harm beyond (0,0);
+      hunt chase/bite + duels remain the modes seam.
+      Autosave 30 s + save-on-quit + F5/SAVE button, one
+      funnel (web saveNow); mid-delve saves wake outside
+      at the mouth anchor; carry projects at the feet.
+      Settings (saves/settings.gd, device-only
+      user://settings.json): SOUND mix shelf verbatim
+      (5 channels, Master fold, effective_gain for P6),
+      PANELS toggles for the furniture this build has,
+      M mute + O/OPTIONS screen. Cloud mirror client
+      (saves/cloud_saves.gd + cloud_words.gd, the web
+      6,216-word list verbatim): opt-in words dealt or
+      brought home, mirror rides every save fire-and-
+      forget, index/bring-down/remove at the door,
+      imports as new; words device-only, never in a
+      record. Live round-trip against the Worker needs
+      Adam's hand (his words are never recorded/asked).
+      Export presets (export_presets.cfg): Web, Windows
+      Desktop, Android (internet permission for the
+      mirror) — all three parse; export blocked only on
+      missing templates (+ Android SDK/keystore) on this
+      machine. Driven test 51/51 (metadata/law/store/
+      import/delete/settings/cloud units + create/play/
+      save/load/delete integration), import + boot 300
+      clean exit 0, save-a.png start screen / save-b.png
+      options under Xvfb. Optimization deferred by Adam
+      2026-12-14 ("if we really need to optimize we'll
+      do that after") — sim-scope proposal stays queued,
+      unpinned. Limits: flora harvest/regrowth state not
+      persisted (web saves flora lists; Godot re-deals —
+      named), HUD drag offsets seam, co-op/credits/news/
+      feedback doors are their own slices, pens NOT built.
 - [ ] P6. Sound (last).
 - [ ] 7. Pens + managed breeding (Clarissa's request) — behind
       parity per Adam's rule.
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-14: slices 1-6 + parity P2-P5 + slice 8 batches 1-6 landed on wip; earlier slices 1-6 landed (74ba0b6,
+Status as of 2026-12-14: slices 1-6 + parity P2-P5 + slice 8 batches 1-6 + slice 9 saves/settings/exports landed on wip; earlier slices 1-6 landed (74ba0b6,
 b1518c6, 78b6861, 7e3b145, 11 family landings ending 61a0545,
 slice 6 a5314b4+b59154d); main holds only the initial commit.
 Glow pass landed 2026-12-13 (see known gaps). PARITY RULE

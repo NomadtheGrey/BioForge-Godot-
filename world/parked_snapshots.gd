@@ -80,14 +80,51 @@ func load_for_seed(seed_value: String, now_ms: int, path: String = DEFAULT_PATH)
 		cave_plantings = raw_plantings
 
 
-func save() -> bool:
-	var payload := {
+## The whole store as a plain dict (slice 9): a save
+## record embeds this verbatim, so each world carries
+## its own parked country instead of sharing the one
+## seam file. Round-trips through from_dict.
+func to_dict() -> Dictionary:
+	return {
 		"version": STORE_VERSION,
 		"world_seed": world_seed,
 		"created_at_ms": created_at_ms,
-		"zones": zones,
-		"cave_plantings": cave_plantings,
+		"zones": zones.duplicate(true),
+		"cave_plantings": cave_plantings.duplicate(true),
 	}
+
+
+## Adopt a saved store dict (slice 9 load path). Same
+## tolerance as the file load: malformed reads as a
+## fresh world for the seed, never a crash. `path`
+## becomes where save() writes from here on — per-save,
+## so worlds never park into each other's country.
+func from_dict(
+	data: Dictionary, seed_value: String,
+	now_ms: int, path: String
+) -> void:
+	world_seed = seed_value
+	created_at_ms = now_ms
+	zones = {}
+	cave_plantings = {}
+	_path = path
+	if int(data.get("version", 0)) != STORE_VERSION:
+		return
+	if String(data.get("world_seed", "")) != seed_value:
+		return
+	if not data.get("zones", {}) is Dictionary:
+		return
+	created_at_ms = int(data.get("created_at_ms", now_ms))
+	if created_at_ms <= 0:
+		created_at_ms = now_ms
+	zones = data["zones"].duplicate(true)
+	var raw_plantings: Variant = data.get("cave_plantings", {})
+	if raw_plantings is Dictionary:
+		cave_plantings = raw_plantings.duplicate(true)
+
+
+func save() -> bool:
+	var payload := to_dict()
 	var file := FileAccess.open(_path, FileAccess.WRITE)
 	if file == null:
 		return false

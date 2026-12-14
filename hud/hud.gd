@@ -21,6 +21,8 @@ signal stance_tapped
 signal blueprint_cycle(direction: int)
 signal blueprint_selected(item_id: String)
 signal carry_cancelled
+signal save_requested
+signal options_requested
 
 @onready var _status: Label = $Status
 @onready var _zone_label: Label = $ZoneLabel
@@ -46,6 +48,8 @@ var _left_hand_button: Button
 var _brace_button: Button
 var _stance_button: Button
 var _radar_label: Label
+var _tool_bar: HBoxContainer
+var _session_buttons: Array[Button] = []
 
 
 func _ready() -> void:
@@ -150,6 +154,35 @@ func _ready() -> void:
 	forge_button.pressed.connect(func() -> void:
 		forge_toggled.emit())
 	add_child(forge_button)
+	# Session seats (slice 9): web's session bar carries
+	# Save + sound + options top-right; here SAVE and
+	# OPTIONS stack under FORGE, same verbs as F5 / O.
+	var save_button := Button.new()
+	save_button.text = "SAVE"
+	save_button.anchor_left = 1.0
+	save_button.anchor_right = 1.0
+	save_button.offset_left = -154.0
+	save_button.offset_right = -24.0
+	save_button.offset_top = 136.0
+	save_button.offset_bottom = 184.0
+	save_button.add_theme_font_size_override("font_size", 18)
+	save_button.pressed.connect(func() -> void:
+		save_requested.emit())
+	add_child(save_button)
+	_session_buttons.append(save_button)
+	var options_button := Button.new()
+	options_button.text = "OPTIONS"
+	options_button.anchor_left = 1.0
+	options_button.anchor_right = 1.0
+	options_button.offset_left = -154.0
+	options_button.offset_right = -24.0
+	options_button.offset_top = 192.0
+	options_button.offset_bottom = 240.0
+	options_button.add_theme_font_size_override("font_size", 18)
+	options_button.pressed.connect(func() -> void:
+		options_requested.emit())
+	add_child(options_button)
+	_session_buttons.append(options_button)
 	forge_panel = BioForgeForgePanel.new()
 	add_child(forge_panel)
 	base_panel = BioForgeBasePanel.new()
@@ -221,6 +254,7 @@ func _ready() -> void:
 	# with the web's words. The readout names the active
 	# tool's loaded stock (seed / fertilizer on the trowel).
 	var bar := HBoxContainer.new()
+	_tool_bar = bar
 	bar.anchor_left = 0.5
 	bar.anchor_right = 0.5
 	bar.anchor_top = 1.0
@@ -449,3 +483,27 @@ func _on_jump_button_pressed() -> void:
 
 func _on_use_button_pressed() -> void:
 	interact_requested.emit()
+
+
+## Options PANELS shelf (slice 9): show/hide one piece
+## of HUD furniture by its settings id. Unknown ids are
+## ignored — a newer build's panel must not crash an
+## older HUD.
+func set_panel_visible(panel_id: String, shown: bool) -> void:
+	var targets := {
+		"vitals": [$Vitals],
+		"zone": [_zone_label],
+		"notifications": [_status],
+		"controls": [$ControlsHint],
+		"hotbar": [_tool_bar, _tool_readout, _left_hand_button],
+		"reticle": [_crosshair],
+	}
+	for node: Control in targets.get(panel_id, []):
+		node.visible = shown
+
+
+## Session seats hide behind the start screen (slice 9):
+## no SAVE before a world is attached.
+func set_session_visible(shown: bool) -> void:
+	for button: Button in _session_buttons:
+		button.visible = shown
