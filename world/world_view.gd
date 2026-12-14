@@ -191,8 +191,17 @@ var tool_office := BioForgeToolOffice.new()
 ## buildable verbs, movable vaults, dissolve reclaim.
 var base_office := BioForgeBaseOffice.new()
 ## Chime warnings waiting for main to tell (sound slice
-## owns the bell; the warning text lands batch 5).
+## owns the bell; the warning text lands batch 5). The
+## meadowback sentinel bell (batch 6) queues here too.
 var pending_chime_warnings: Array = []
+## Companion office (slice 8 batch 6): lure verdicts,
+## orders, sheds, hearth clocks. Wired in setup().
+var companion_office := BioForgeCompanionOffice.new()
+## Loose drops, wired by main: guard-collectors read the
+## snapshot and the world removes what they fetch;
+## pending_collected credits through main's pouch gain.
+var drop_source: BioForgeDroppedItems
+var pending_collected: Array = []
 var _ghost_node: Node3D
 var _ghost_key := ""
 var _chime_accum := 0.0
@@ -213,6 +222,12 @@ var _elapsed := 0.0
 var _prev_player_xz := Vector2.ZERO
 var _has_prev_player := false
 var _player_speed := 0.0
+# Batch 6 session clocks: loaded center (follower
+# migration), hearth arrival quiet times (web hearthRef).
+var _loaded_center := Vector2i(99999, 99999)
+var _zone_entered_at := 0.0
+var _hearth_last_departure_at := -1000000.0
+var _hearth_last_arrival_at := -1000000.0
 
 
 func setup(seed_value: String, camera: Camera3D) -> void:
@@ -220,6 +235,7 @@ func setup(seed_value: String, camera: Camera3D) -> void:
 	_camera = camera
 	tool_office.world = self
 	base_office.world = self
+	companion_office.world = self
 	_ghost_node = Node3D.new()
 	_ghost_node.name = "PlacementGhost"
 	_ghost_node.visible = false
@@ -258,6 +274,14 @@ func parked_snapshot(coords: Vector2i) -> Dictionary:
 func ensure_zones_around(center: Vector2i) -> void:
 	if in_instance():
 		return # streaming is a surface office (P5 batch 2)
+	# Follow companions cross with the player (web zone
+	# travel): extract before departing zones park, so a
+	# follower is never parked behind and never duplicated.
+	# Stay/guard companions remain where they were posted.
+	var followers: Array = []
+	if _loaded_center != center and _loaded_center.x != 99999:
+		followers = _extract_followers()
+		_zone_entered_at = _elapsed
 	var wanted: Dictionary = {}
 	for dx in range(-LOAD_RADIUS, LOAD_RADIUS + 1):
 		for dz in range(-LOAD_RADIUS, LOAD_RADIUS + 1):
@@ -291,6 +315,70 @@ func ensure_zones_around(center: Vector2i) -> void:
 		if _zones.has(_zone_key(coords)):
 			continue
 		_build_zone(coords)
+	_loaded_center = center
+	if not followers.is_empty():
+		_insert_followers(center, followers)
+
+
+## Pull follow companions out of every loaded record
+## (entities whole, live position/target folded in).
+## Records that lose one rebuild their fauna buckets.
+func _extract_followers() -> Array:
+	var followers: Array = []
+	for record: Dictionary in _zones.values():
+		var kept: Array = []
+		var lost := false
+		for creature: Dictionary in record["creatures"]:
+			var entity: Dictionary = creature["entity"]
+			var command := String(entity.get("command", ""))
+			var following := bool(entity.get("is_tamed", false)) \
+				and (command == "follow" or (command.is_empty()
+					and String(entity.get("state", "")) == "following"))
+			if following:
+				var carried := entity.duplicate(true)
+				carried["local_position"] = creature["local_position"]
+				carried["target"] = creature["target"]
+				carried["rotation"] = float(creature["heading"])
+				followers.append(carried)
+				lost = true
+			if not following:
+				kept.append(entity)
+		if lost:
+			record["data"]["fauna"] = kept
+			_rebuild_fauna(record)
+	return followers
+
+
+## Materialize followers beside the player in the new
+## center zone, web's loose entry ring. An id already
+## resident is never duplicated.
+func _insert_followers(center: Vector2i, followers: Array) -> void:
+	var record: Dictionary = _zones.get(_zone_key(center), {})
+	if record.is_empty():
+		return
+	var center_world := BioForgeWorldGen.zone_center(center)
+	var player_local := Vector2(
+		player_position.x - center_world.x,
+		player_position.z - center_world.z)
+	var resident: Dictionary = {}
+	for entity: Dictionary in record["data"]["fauna"]:
+		resident[String(entity["id"])] = true
+	var added := false
+	for index in range(followers.size()):
+		var entity: Dictionary = followers[index]
+		if resident.has(String(entity["id"])):
+			continue
+		var offset := Vector2(
+			float(index % 3 - 1) * 1.6,
+			(float(index / 3) - 0.5) * 1.6)
+		var born := _clamp_wander(player_local + offset)
+		entity["local_position"] = born
+		entity["target"] = born
+		record["data"]["fauna"].append(entity)
+		added = true
+	if added:
+		_rebuild_fauna(record)
+		park_record_now(record)
 
 
 ## Park every loaded zone and write the store — the quit seam, so
@@ -425,6 +513,7 @@ func step_simulation(delta: float) -> void:
 			_step_plant_growth(plant, delta)
 			_place_plant(record, plant)
 		return
+	_step_hearth_arrival()
 	_chime_accum += delta
 	var chime_due := _chime_accum >= 1.0
 	if chime_due:
@@ -439,20 +528,48 @@ func step_simulation(delta: float) -> void:
 			_place_plant(record, plant)
 
 
-## One record's creatures, with the dissolve sweep: a
-## creature the solvent finishes leaves the record and
-## drops its sample for main to spawn (web death sweep;
-## kill-loot tables ride batch 6 with taming).
+## One record's creatures, with the sweeps: dissolve
+## deaths, defender bites, guard-collected drops, hearth
+## departures, and sheds (batch 6). Queues apply after the
+## pass, never mid-iteration (web death-sweep shape).
 func _step_record_creatures(
 	record: Dictionary, delta: float
 ) -> void:
 	var dead: Array = []
+	var defender_hits: Array = []
+	var collected_ids: Dictionary = {}
 	for creature: Dictionary in record["creatures"]:
-		_step_creature(record, creature, delta)
+		var directive := _step_creature(record, creature, delta)
+		companion_office.step_sheds(record, creature, delta)
+		if String(creature["species"]) == "hearth_dog" \
+				and companion_office.step_hearth(
+					creature["entity"], delta):
+			_hearth_last_departure_at = _elapsed
+			dead.append(creature)
+			continue
+		var threat: Dictionary = directive.get(
+			"defender_target", {})
+		if not threat.is_empty():
+			defender_hits.append([threat,
+				float(directive["defender_damage"])])
+		var collect_id := String(directive.get(
+			"collect_drop_id", ""))
+		if not collect_id.is_empty():
+			collected_ids[collect_id] = true
 		if _step_dissolve(record, creature, delta):
 			dead.append(creature)
+	for hit: Array in defender_hits:
+		var threat: Dictionary = hit[0]
+		if threat in record["creatures"] and threat not in dead:
+			harm_creature(record, threat, float(hit[1]), 0.0)
+	for drop_id: String in collected_ids.keys():
+		if drop_source != null:
+			var taken := drop_source.take(drop_id)
+			if not taken.is_empty():
+				pending_collected.append(taken)
 	for creature: Dictionary in dead:
-		_remove_creature(record, creature)
+		if creature in record["creatures"]:
+			_remove_creature(record, creature)
 
 
 ## Solvent dissolve tick (Adam's pin, web verbatim):
@@ -488,13 +605,7 @@ func _step_dissolve(
 		- DISSOLVE_DAMAGE_PER_SECOND * elapsed
 	if float(entity["health"]) > 0.0:
 		return false
-	var center: Vector3 = (record["node"] as Node3D).position
-	var local: Vector2 = creature["local_position"]
-	pending_drops.append({
-		"item_id": "sample_" + String(creature["species"]),
-		"count": 1,
-		"position": center + Vector3(local.x, 0.0, local.y),
-	})
+	queue_death_drops(record, creature)
 	return true
 
 
@@ -518,15 +629,38 @@ func harm_creature(
 	entity["provoked_timer"] = PROVOKED_SECONDS
 	if float(entity["health"]) > 0.0:
 		return false
-	var center: Vector3 = (record["node"] as Node3D).position
-	var local: Vector2 = creature["local_position"]
-	pending_drops.append({
-		"item_id": "sample_" + String(creature["species"]),
-		"count": 1,
-		"position": center + Vector3(local.x, 0.0, local.y),
-	})
+	queue_death_drops(record, creature)
 	_remove_creature(record, creature)
 	return true
+
+
+## The shared death sweep (batch 6): every death leaves a
+## sample where it fell, plus its kill-loot table fanned
+## beside it (web offsets verbatim). Dissolve, striker,
+## projectile, and defender kills all queue here, so the
+## remains can never drift between killers.
+func queue_death_drops(
+	record: Dictionary, creature: Dictionary
+) -> void:
+	var center: Vector3 = (record["node"] as Node3D).position
+	var local: Vector2 = creature["local_position"]
+	var at := center + Vector3(local.x, 0.0, local.y)
+	pending_drops.append({
+		"item_id": "sample_" + String(creature["species"]),
+		"count": 1, "position": at,
+	})
+	var def := BioForgeSpeciesInteractionData.def_of(
+		String(creature["species"]))
+	var loot: Array = def.get("kill_loot", [])
+	for index in range(loot.size()):
+		var line: Array = loot[index]
+		pending_drops.append({
+			"item_id": String(line[0]),
+			"count": int(line[1]),
+			"position": at + Vector3(
+				float(index % 3 - 1) * 0.7, 0.0,
+				(float(index / 3) - 0.5) * 0.7),
+		})
 
 
 ## Remove one creature: record + data list out, instances
@@ -551,6 +685,102 @@ func _remove_creature(
 		for offset in range(int(def["leg_count"])):
 			buckets["leg"].set_instance_transform(
 				int(creature["leg_start"]) + offset, gone)
+
+
+## Spawn one creature entity into a live record (vat
+## hatch, hearth arrival): visual dress hydrates from the
+## record's country, buckets rebuild whole — rare, correct.
+## Returns the live creature record, {} if the id stands.
+func spawn_creature(
+	record: Dictionary, entity: Dictionary
+) -> Dictionary:
+	for standing: Dictionary in record["data"]["fauna"]:
+		if String(standing["id"]) == String(entity["id"]):
+			return {}
+	var hydrated := BioForgeWorldGen.hydrate_fauna(
+		entity, record["data"])
+	record["data"]["fauna"].append(hydrated)
+	_rebuild_fauna(record)
+	for creature: Dictionary in record["creatures"]:
+		if String(creature["entity"]["id"]) \
+				== String(entity["id"]):
+			return creature
+	return {}
+
+
+## THE HEARTH DOG ARRIVES (web slice 39): not found, not
+## caught — it arrives. Heart tile in the player's zone,
+## player settled, quiet clocks honored, no dog about in
+## the loaded country (web reads its one zone; the 3x3
+## check is the loaded-world adaptation). It walks in
+## beside the player and takes up on a 7 m perimeter;
+## its thirty-day decision clock starts.
+func _step_hearth_arrival() -> void:
+	if not has_player:
+		return
+	if _elapsed - _zone_entered_at \
+			<= BioForgeCompanionOffice.HEARTH_ARRIVE_SETTLE:
+		return
+	if _elapsed - _hearth_last_departure_at \
+			<= BioForgeCompanionOffice.HEARTH_DEPARTURE_QUIET:
+		return
+	if _elapsed - _hearth_last_arrival_at \
+			<= BioForgeCompanionOffice.HEARTH_ARRIVAL_QUIET:
+		return
+	var coords := BioForgeWorldGen.zone_coords_at(player_position)
+	var record: Dictionary = _zones.get(_zone_key(coords), {})
+	if record.is_empty():
+		return
+	var has_heart := false
+	for structure: Dictionary in record["data"].get("structures", []):
+		if String(structure["type"]) == "heart_tile":
+			has_heart = true
+	if not has_heart:
+		return
+	for loaded: Dictionary in _zones.values():
+		for creature: Dictionary in loaded["creatures"]:
+			if String(creature["species"]) == "hearth_dog":
+				return
+	_hearth_last_arrival_at = _elapsed
+	var center := BioForgeWorldGen.zone_center(coords)
+	var player_local := Vector2(
+		player_position.x - center.x,
+		player_position.z - center.z)
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var angle := rng.randf() * TAU
+	var born := Vector2(
+		clampf(player_local.x + cos(angle)
+			* BioForgeCompanionOffice.HEARTH_SPAWN_DISTANCE,
+			-48.0, 48.0),
+		clampf(player_local.y + sin(angle)
+			* BioForgeCompanionOffice.HEARTH_SPAWN_DISTANCE,
+			-48.0, 48.0))
+	spawn_creature(record, {
+		"id": "fauna_hearth_dog_" + str(int(_elapsed)),
+		"species": "hearth_dog",
+		"name": "Hearth Dog",
+		"local_position": born,
+		"target": born,
+		"rotation": rng.randf() * TAU,
+		"scale": 1.0,
+		"state": "wandering",
+		"is_tamed": false,
+		"anchor_x": born.x,
+		"anchor_z": born.y,
+		"pond_radius": BioForgeCompanionOffice.HEARTH_PERIMETER,
+		"speed": 1.8,
+		"health": 22.0,
+		"max_health": 22.0,
+		"byproduct_timer": 0.0,
+		"sample_timer": 0.0,
+		"hearth_feedings": 0,
+		"hearth_decide_timer":
+			BioForgeCompanionOffice.HEARTH_DECIDE_SECONDS,
+		"hearth_fed_timer": 999.0,
+		"hearth_age_days": 0.0,
+	})
+	park_record_now(record)
 
 
 ## Regrowth after a glove harvest (slice 8 batch 1): the
@@ -649,7 +879,7 @@ func _puff_part(
 	return part
 
 
-func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> void:
+func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> Dictionary:
 	# Live aging on the shared field (web useWorldEntities): one
 	# game day is 600 s; parked aging is the resolver's office.
 	var entity: Dictionary = creature["entity"]
@@ -664,7 +894,8 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 	var flinch := float(entity.get("flinch_timer", 0.0))
 	if flinch > 0.0:
 		entity["flinch_timer"] = maxf(0.0, flinch - delta)
-		return
+		_place_creature(record, creature, false)
+		return {}
 	var rng: RandomNumberGenerator = creature["rng"]
 	var position: Vector2 = creature["local_position"]
 	var species := String(creature["species"])
@@ -673,6 +904,26 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 	if has_player:
 		player_local = Vector2(
 			player_position.x - center.x, player_position.z - center.z)
+
+	# Companion orders (batch 6) decide before the wild
+	# engines: a tamed creature's social life is its bond.
+	if bool(entity.get("is_tamed", false)):
+		var order := companion_office.step_companion(
+			record, creature, player_local, has_player,
+			delta, _elapsed)
+		if bool(order["engaged"]):
+			creature["alert"] = false
+			var order_target: Vector2 = order["target"]
+			creature["target"] = order_target
+			var order_moving := false
+			if not bool(order["hold"]):
+				order_moving = _move_toward(record, creature,
+					order_target, float(order["speed_mult"]), delta)
+			if bool(order["sentinel"]):
+				creature["heading"] = _sentinel_heading(
+					record, creature)
+			_place_creature(record, creature, order_moving)
+			return order
 
 	# Social/species engines (P4 batch 2) decide first, web
 	# order: hunter regard/stare/pursuit, staff, mirror,
@@ -697,8 +948,18 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 				player_local.y - position.y)
 		if bool(directive["sentinel"]):
 			creature["heading"] = _sentinel_heading(record, creature)
+		var drop_item := String(directive.get("drop_item", ""))
+		if not drop_item.is_empty():
+			var drop_local: Vector2 = directive.get(
+				"drop_local", position)
+			var node_center: Vector3 = (
+				record["node"] as Node3D).position
+			pending_drops.append({
+				"item_id": drop_item, "count": 1,
+				"position": node_center + Vector3(
+					drop_local.x, 0.0, drop_local.y)})
 		_place_creature(record, creature, moving)
-		return
+		return directive
 
 	# Web wander: re-roll chances per 10 Hz tick, converted to
 	# this frame's dt. At target the re-roll is restless
@@ -749,6 +1010,7 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 	if not hermit_holds:
 		moving = _move_toward(record, creature, target, 1.0, delta)
 	_place_creature(record, creature, moving)
+	return {}
 
 
 ## Walk one creature toward its target at dealt speed times
@@ -820,6 +1082,14 @@ func _is_night() -> bool:
 	return phase >= 0.75 or phase < 0.25
 
 
+## Growth scale: shared ageDays curve, and the Hearth
+## Dog's own clock (web threeEngine, same curve).
+func _growth_scale(entity: Dictionary) -> float:
+	if String(entity.get("species", "")) == "hearth_dog":
+		return BioForgeCompanionOffice.hearth_growth(entity)
+	return BioForgeOneLaw.age_scale(entity)
+
+
 ## Writes one creature's instance transforms into its zone
 ## buckets. Bodied species (slice 5) place their extracted web
 ## parts; the rest keep the placeholder dress below.
@@ -832,7 +1102,7 @@ func _place_creature(record: Dictionary, creature: Dictionary, _moving: bool) ->
 	var entity: Dictionary = creature["entity"]
 	var def: Dictionary = entity["def"]
 	var body_scale: Vector3 = def["body_scale"]
-	var scale_factor: float = entity["scale"] * BioForgeOneLaw.age_scale(entity)
+	var scale_factor: float = entity["scale"] * _growth_scale(entity)
 	var local_position: Vector2 = creature["local_position"]
 	var bob := 0.0
 	var water_lift := _water_lift(record, creature, 0.0)
@@ -883,7 +1153,7 @@ func _place_bodied(record: Dictionary, creature: Dictionary, _moving: bool) -> v
 	var body := BioForgeBodyBuilder.body_for(species)
 	var local_position: Vector2 = creature["local_position"]
 	var phase: float = creature["phase"]
-	var scale_factor: float = entity["scale"] * BioForgeOneLaw.age_scale(entity)
+	var scale_factor: float = entity["scale"] * _growth_scale(entity)
 
 	var lift := 0.0
 	var altitude: float = body["altitude"]
@@ -1955,6 +2225,10 @@ func _build_fauna(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 			"stare_committed": false,
 			"alert_range": BioForgeCreatureMotion.alert_range(entity),
 			"species": String(entity["species"]),
+			# Interaction row cached at build (batch 6 shed
+			# sweep reads it per creature per step).
+			"interaction": BioForgeSpeciesInteractionData.def_of(
+				String(entity["species"])),
 			"liquid": {},
 			"liquid_cell": Vector2i(99999, 99999),
 			"wiggle": BioForgeCreatureMotion.wiggle_new(
