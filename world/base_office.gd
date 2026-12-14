@@ -16,11 +16,9 @@ extends RefCounted
 ## - Pens are NOT here. Clarissa's pens sit behind parity;
 ##   pen_fence/pen_gate are excluded from the blueprint
 ##   cycle even though web placement law knows them.
-## - Culture Vat: placement, born tier, movable-vault
-##   carry, and dissolve reclaim land here because they
-##   are structural. Gestation, soup, broth, hatching,
-##   and tier growth are creature renewal and land with
-##   taming in batch 6 — the vat panel says so in-world.
+## - Culture Vat: placement/carry/dissolve here; soup,
+##   gestation, broth, hatching, and tier growth are
+##   world/culture_vat.gd (batch 6), panelled below.
 ## - BioTunnel: mouth placement + the one-pair/two-mouth
 ##   rule land here (pure placement). Pairing and travel
 ##   are Departure-adjacent and stay a named seam.
@@ -1142,6 +1140,12 @@ func dissolve_structure(target: Dictionary) -> Dictionary:
 		if BioForgeItemData.has_item(sample):
 			_add_collected(collected, sample, 1)
 			returned_contents = true
+	var broth: Dictionary = vat.get("broth", {})
+	if type == "culture_vat" and not broth.is_empty():
+		# Whole pickup: the loaded gel returns; only its
+		# fermentation warmth is lost (broth law).
+		_add_collected(collected, String(broth["gel_id"]), 1)
+		returned_contents = true
 	var planter: Dictionary = structure.get("planter", {})
 	if type == "planter" \
 			and not String(planter.get("species", "")).is_empty():
@@ -1317,7 +1321,8 @@ func take_from_planter(
 				.def_of(back).get("name", back)) \
 			+ " back in your pouch."
 	return {"ok": true, "title": "Plant Taken", "body": body,
-		"collected": lines, "position": target["position"]}
+		"collected": lines, "lines": lines,
+		"position": target["position"]}
 
 
 ## Wall bin catch-up (fungusWall.ts timestamp law): run
@@ -1695,6 +1700,68 @@ func step_chimes(record: Dictionary, now_seconds: float) -> void:
 
 
 # ---------------------------------------------------------------------
+# Culture Vat verbs (batch 6; law in world/culture_vat.gd)
+# ---------------------------------------------------------------------
+
+## Start / upgrade / broth / hatch route through the vat
+## law module; every disturbance parks the record so a
+## quit never eats a running culture. Hatch spawns the
+## companion into the vat's own record.
+func vat_start(
+	target: Dictionary, sample_id: String,
+	inventory: BioForgeInventory
+) -> Dictionary:
+	var species := sample_id.trim_prefix("sample_")
+	var result := BioForgeCultureVat.start_gestation(
+		target["structure"], species, inventory, world.now_ms())
+	if bool(result.get("ok", false)):
+		world.park_record_now(target["record"])
+	return result
+
+
+func vat_upgrade(
+	target: Dictionary, inventory: BioForgeInventory
+) -> Dictionary:
+	var result := BioForgeCultureVat.upgrade_vat(
+		target["structure"], inventory)
+	if bool(result.get("ok", false)):
+		world.park_record_now(target["record"])
+	return result
+
+
+func vat_broth_load(
+	target: Dictionary, gel_id: String,
+	inventory: BioForgeInventory
+) -> Dictionary:
+	var result := BioForgeCultureVat.load_broth(
+		target["structure"], gel_id, inventory, world.now_ms())
+	if bool(result.get("ok", false)):
+		world.park_record_now(target["record"])
+	return result
+
+
+func vat_broth_remove(
+	target: Dictionary, inventory: BioForgeInventory
+) -> Dictionary:
+	var result := BioForgeCultureVat.remove_broth(
+		target["structure"], inventory, world.now_ms())
+	if bool(result.get("ok", false)):
+		world.park_record_now(target["record"])
+	return result
+
+
+func vat_hatch(target: Dictionary) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var result := BioForgeCultureVat.hatch(
+		target["structure"], world.now_ms(), rng)
+	if bool(result.get("ok", false)):
+		world.spawn_creature(target["record"], result["entity"])
+		world.park_record_now(target["record"])
+	return result
+
+
+# ---------------------------------------------------------------------
 # Panel views (hud/base_panel.gd renders these)
 # ---------------------------------------------------------------------
 
@@ -1717,7 +1784,7 @@ func panel_view(
 		"mycologist_wall": func() -> Dictionary:
 			return _wall_view(target, inventory),
 		"culture_vat": func() -> Dictionary:
-			return _vat_view(target),
+			return _vat_view(target, inventory),
 		"biotunnel_mouth": func() -> Dictionary:
 			return _tunnel_view(target),
 	}
@@ -1948,27 +2015,164 @@ func _wall_view(
 	}
 
 
-func _vat_view(target: Dictionary) -> Dictionary:
+## The vat's three faces (web VatModal): RESTING sample
+## shelf with soup bills, WORKING patience read, READY
+## hatch — plus the broth slot in every face. Reads are
+## pure-effective from the timestamp law; main re-reads
+## once a second while the panel stands open.
+func _vat_view(
+	target: Dictionary, inventory: BioForgeInventory
+) -> Dictionary:
 	var structure: Dictionary = target["structure"]
-	var vat: Dictionary = structure.get("vat", {})
+	var vat: Dictionary = structure.get("vat", {"tier": 1})
 	var tier := clampi(int(vat.get("tier", 1)), 1, 3)
-	var names := ["Culture Vat", "Deep Culture Vat",
-		"Genesis Vat"]
+	var now_ms := world.now_ms()
+	var gestating: Dictionary = vat.get("gestating", {})
+	var broth: Dictionary = vat.get("broth", {})
+	var broth_lines: Array = []
+	if not broth.is_empty():
+		var fermented := BioForgeCultureVat \
+			.broth_fermented_effective(broth, now_ms)
+		var warmth := BioForgeCultureVat.broth_warmth(fermented)
+		var stage := BioForgeCultureVat.broth_stage(warmth)
+		broth_lines.append({
+			"text": _item_name(String(broth["gel_id"])) + " — "
+				+ String(stage["label"]) + " ("
+				+ str(int(floor(warmth * 100.0))) + "% warm). "
+				+ String(stage["line"]),
+			"action": "", "item_id": "", "disabled": true})
+		broth_lines.append({
+			"text": String(BioForgeCultureVat.BROTH_PROMISE.get(
+				String(broth["gel_id"]), ""))
+				+ " The hatchling will drink it dry at the hatching.",
+			"action": "", "item_id": "", "disabled": true})
+		broth_lines.append({
+			"text": "Pour out — gel returns, warmth is lost",
+			"action": "vat_broth_remove", "item_id": "",
+			"disabled": false})
+	if broth.is_empty():
+		broth_lines.append({
+			"text": "The side dish stands empty. Pour a gel and it will ferment on its own warmth — no fire. It keeps working between gestations, so pour early and let it think.",
+			"action": "", "item_id": "", "disabled": true})
+		var any_gel := false
+		for gel_id: String in BioForgeCultureVat.BROTH_GELS:
+			if inventory.has(gel_id):
+				any_gel = true
+				broth_lines.append({
+					"text": _item_name(gel_id) + "  ×"
+						+ str(inventory.count_of(gel_id))
+						+ "  — pour in",
+					"action": "vat_broth_load",
+					"item_id": gel_id, "disabled": false})
+				broth_lines.append({
+					"text": String(BioForgeCultureVat
+						.BROTH_PROMISE.get(gel_id, "")),
+					"action": "", "item_id": "",
+					"disabled": true})
+		if not any_gel:
+			broth_lines.append({
+				"text": "No gels in the pouch.",
+				"action": "", "item_id": "", "disabled": true})
+	var gestation_lines: Array = []
+	var actions: Array = []
+	if not gestating.is_empty():
+		var species := String(gestating["species"])
+		var species_name := String(
+			BioForgeSpeciesInteractionData.def_of(species)
+				.get("name", species))
+		var progress := BioForgeCultureVat \
+			.gestation_progress_effective(gestating, broth, now_ms)
+		var total := float(gestating.get("total", 1.0))
+		var ready := progress >= total
+		var face := "Growing: " + species_name + " — " \
+			+ str(int(floor(progress / total * 100.0))) + "%"
+		if ready:
+			face = species_name + " — ready"
+		gestation_lines.append({"text": face, "action": "",
+			"item_id": "", "disabled": true})
+		if not ready:
+			gestation_lines.append({
+				"text": "The culture is working. The silhouette inside firms up as it grows — come back when it bobs, ready.",
+				"action": "", "item_id": "", "disabled": true})
+		actions.append({"id": "vat_hatch", "label": "HATCH",
+			"disabled": not ready})
+	if gestating.is_empty():
+		var startable: Array = []
+		for line: Array in inventory.lines():
+			var item_id := String(line[0])
+			if item_id.begins_with("sample_"):
+				var species := item_id.trim_prefix("sample_")
+				if not BioForgeSpeciesInteractionData \
+						.def_of(species).is_empty():
+					startable.append(species)
+		startable.sort_custom(func(a: String, b: String) -> bool:
+			var plan_a := BioForgeCultureVat.plan_for(a)
+			var plan_b := BioForgeCultureVat.plan_for(b)
+			if int(plan_a["vat_tier"]) != int(plan_b["vat_tier"]):
+				return int(plan_a["vat_tier"]) \
+					< int(plan_b["vat_tier"])
+			return a < b)
+		if startable.is_empty():
+			gestation_lines.append({
+				"text": "The vat rests, empty and breathing. It grows creatures from their Samples — something from the original creature. Tamed companions shed samples as they live beside you; the wild leave rare traces where they wander. Keep two cuttings from everything you love.",
+				"action": "", "item_id": "", "disabled": true})
+		for species: String in startable:
+			var plan := BioForgeCultureVat.plan_for(species)
+			var def := BioForgeSpeciesInteractionData.def_of(species)
+			var tier_ok := tier >= int(plan["vat_tier"])
+			var bill: Array[String] = []
+			var missing := false
+			for ing: Array in plan["ingredients"]:
+				var held := inventory.count_of(String(ing[0]))
+				if held < int(ing[1]):
+					missing = true
+				bill.append(_item_name(String(ing[0])) + " "
+					+ str(held) + "/" + str(int(ing[1])))
+			var note := ""
+			if not tier_ok:
+				var deepen := "deepened"
+				if int(plan["vat_tier"]) == 2:
+					deepen = "richened"
+				note = " · Needs a " + deepen + " vat"
+			var refusal := String(BioForgeCultureVat
+				.GESTATION_REFUSALS.get(species, ""))
+			if not refusal.is_empty():
+				note = " · " + refusal
+			gestation_lines.append({
+				"text": String(def["name"]) + " — "
+					+ String(BioForgeCultureVat.BAND_LABELS[
+						String(plan["band"])])
+					+ ", hatches in "
+					+ String(BioForgeCultureVat.CYCLE_LABELS.get(
+						int(plan["seconds"]), "a while"))
+					+ "  — BEGIN",
+				"action": "vat_start",
+				"item_id": "sample_" + species,
+				"disabled": not tier_ok or missing
+					or not refusal.is_empty()})
+			gestation_lines.append({
+				"text": " · ".join(bill) + note,
+				"action": "", "item_id": "",
+				"disabled": true})
+	var kit := BioForgeCultureVat.kit_for(tier)
+	if not kit.is_empty():
+		var kit_label := "NEEDS " + _item_name(kit).to_upper()
+		if inventory.has(kit):
+			kit_label = "APPLY " + _item_name(kit).to_upper()
+		actions.append({"id": "vat_upgrade",
+			"label": kit_label,
+			"disabled": not inventory.has(kit)})
+	actions.append({"id": "move", "label": "Move whole",
+		"disabled": false})
 	return {
-		"title": names[tier - 1],
-		"subtitle": "A translucent sac in a resin " \
-			+ "rib-frame, breathing slow.",
-		"sections": [{"heading": "Gestation", "lines": [{
-			"text": "The vat stands ready. Growing a " \
-				+ "creature from its Sample — soup, " \
-				+ "broth, and hatching — wakes with " \
-				+ "taming and companions (batch 6).",
-			"action": "", "item_id": "", "disabled": true}]}],
-		"actions": [{"id": "move", "label": "Move whole",
-			"disabled": false}],
-		"footer": "Placement, carrying, and dissolve " \
-			+ "reclaim are live now; creature renewal is " \
-			+ "the next batch's work.",
+		"title": BioForgeCultureVat.TIER_NAMES[tier - 1],
+		"subtitle": BioForgeCultureVat.TIER_LINES[tier - 1],
+		"sections": [
+			{"heading": "The Broth", "lines": broth_lines},
+			{"heading": "Gestation", "lines": gestation_lines},
+		],
+		"actions": actions,
+		"footer": "Fauna never respawn — the vat is how a loved creature returns. One gestation, one broth; the culture grows on wall-clock time, watched or not.",
 	}
 
 

@@ -2267,8 +2267,8 @@ static func _sample_rack_parts() -> Array[Dictionary]:
 	return parts
 
 
-## Culture Vat: translucent sac in a resin rib-frame.
-## Gestation itself is batch 6; the body breathes now.
+## Culture Vat: translucent sac in a resin rib-frame,
+## scaled by tier; gestation law is culture_vat.gd.
 static func _vat_parts(
 	structure: Dictionary
 ) -> Array[Dictionary]:
