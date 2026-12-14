@@ -38,7 +38,7 @@ extends RefCounted
 ##   Batch 1 with the world-dealt set: the heart tile is the
 ##   social engines' fallback heart (flora heart first, then
 ##   tile, then zone middle — web order).
-## INSTANCE INTERIORS — batch 2/3 (portal seam only here):
+## INSTANCE INTERIORS — batch 2/3 (landed):
 ##   cavern (cavern.ts: 44-56 cell cellular instance behind a
 ##     cave_mouth; features glow_fungus/common_resource/
 ##     rare_mineral/hazard/heart/descent/vine_shaft; citizens
@@ -49,7 +49,11 @@ extends RefCounted
 ##     rooms by fate variant; traces have none; features
 ##     clue/cache/artifact_heart/portal_ring/the_scar;
 ##     structures ruin_exit/precursor_cache/artifact_heart/
-##     ruin_glyph; lore + fragments ride quests)
+##     ruin_glyph; lore + fragments ride quests).
+##     LANDED 2026-12-13 batch 3: world/ruin_interior.gd owns
+##     gen/dealer/scenery; feature parts authored here; view
+##     owns the instance. Web ruins hold no citizens/hazards
+##     and persist nothing — renew-identical re-entry.
 ## PLAYER-GROWN (recipes/placement) — slice 8 tools/crafting,
 ##   NOT P5: root_tile_floor, walls/panes/doors (rootweave,
 ##   saltglass, pen_fence/pen_gate), hearthpod, lantern post,
@@ -79,6 +83,10 @@ extends RefCounted
 ##     portal parts authored here; view owns the instance.
 ##   Batch 3: ruin interior instance (gen by fate variant +
 ##     features + exit; loot/lore seams named for quests).
+##     LANDED 2026-12-13. Structures parity complete modulo
+##     named seams: player-grown set + Departure quest roads
+##     (tools/crafting + quests), terrain settling, ladder
+##     climb, sigil texture, capsule radius 0.35 vs web 0.42.
 ##   Later phases: terrain carving settles structures onto
 ##     shaped ground (flat grid-look until Adam's word);
 ##     Departure set-pieces with their quest roads.
@@ -1193,6 +1201,18 @@ static func parts_for(structure: Dictionary) -> Array[Dictionary]:
 			parts.append_array(_cave_descent_parts())
 		"vine_shaft":
 			parts.append_array(_vine_shaft_parts())
+		"ruin_exit":
+			parts.append_array(_ruin_exit_parts())
+		"precursor_cache":
+			parts.append_array(_precursor_cache_parts())
+		"artifact_heart":
+			parts.append_array(_artifact_heart_parts())
+		"ruin_glyph":
+			parts.append_array(_ruin_glyph_parts())
+		"portal_ring":
+			parts.append_array(_portal_ring_parts())
+		"the_scar":
+			parts.append_array(_the_scar_parts())
 	return parts
 
 
@@ -1218,9 +1238,9 @@ static func _cave_descent_parts() -> Array[Dictionary]:
 	var parts: Array[Dictionary] = [
 		_p("torus", _torus(1.05, 0.17), Vector3(0, 0.1, 0),
 			"44403c", flat, 1.0, "", "5b21b6", 0.5),
-		_p("plane", Vector3(2.0, 2.0, 0.02), Vector3(0, 0.05, 0),
+		_p("plane", Vector3(2.0, 0.02, 2.0), Vector3(0, 0.05, 0),
 			"010103", Basis(Vector3.RIGHT, -PI * 0.5)),
-		_p("plane", Vector3(1.24, 1.24, 0.02), Vector3(0, 0.08, 0),
+		_p("plane", Vector3(1.24, 0.02, 1.24), Vector3(0, 0.08, 0),
 			"7c3aed", Basis(Vector3.RIGHT, -PI * 0.5), 0.3,
 			"", "7c3aed", 0.9),
 	]
@@ -1659,4 +1679,149 @@ static func _presence_parts() -> Array[Dictionary]:
 			Vector3(cos(a) * 1.5, 2.2 + float(i % 2) * 0.5,
 				sin(a) * 1.5), "365314",
 			Basis.IDENTITY, 1.0, "", "a3e635", 1.3))
+	return parts
+
+
+## The threshold back out (structureBuilders ruin_exit): two
+## stone pillars — the right one shorter, time did that — a
+## tilted lintel, a teal shimmer plane, a slab underfoot.
+## Reads as a doorway at a glance, P5 batch 3.
+static func _ruin_exit_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("box", Vector3(1.9, 0.16, 1.1), Vector3(0, 0.08, 0),
+			"8a8378"),
+		_p("box", Vector3(0.42, 2.7, 0.42),
+			Vector3(-0.85, 1.35, 0), "8a8378",
+			Basis(Vector3.BACK, 0.03)),
+		_p("box", Vector3(0.42, 2.25, 0.42),
+			Vector3(0.85, 1.125, 0), "8a8378",
+			Basis(Vector3.BACK, -0.05)),
+		_p("box", Vector3(2.1, 0.38, 0.5),
+			Vector3(-0.05, 2.78, 0), "8a8378",
+			Basis(Vector3.BACK, 0.1)),
+		_p("plane", Vector3(1.3, 2.35, 0.02),
+			Vector3(0, 1.28, 0), "2dd4bf",
+			Basis.IDENTITY, 0.28, "", "2dd4bf", 0.9),
+	]
+	for i in range(3):
+		parts.append(_p("sphere", Vector3(0.52, 0.52, 0.52),
+			Vector3(-1.15 + float(i) * 1.1, 0.13,
+				0.72 - float(i % 2) * 1.35), "78716c"))
+	return parts
+
+
+## A precursor coffer (structureBuilders precursor_cache):
+## stone box, heavier lid, one cyan seam of light where the
+## two meet. Loot roll is the tools-slice seam.
+static func _precursor_cache_parts() -> Array[Dictionary]:
+	return [
+		_p("box", Vector3(0.95, 0.55, 0.68),
+			Vector3(0, 0.28, 0), "57534e"),
+		_p("box", Vector3(1.05, 0.2, 0.76),
+			Vector3(0, 0.65, 0), "44403c"),
+		_p("box", Vector3(1.0, 0.06, 0.72),
+			Vector3(0, 0.55, 0), "67e8f9",
+			Basis.IDENTITY, 1.0, "", "67e8f9", 1.2),
+		_p("box", Vector3(0.18, 0.3, 0.08),
+			Vector3(0, 0.45, 0.36), "a8a29e"),
+	]
+
+
+## The artifact heart (structureBuilders artifact_heart):
+## tapered pedestal, a rose octahedron turning above it
+## (flag "heart" — the view swells it on the double-thump,
+## same pulse law as the heart tile), three shardlets.
+static func _artifact_heart_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("cylinder", Vector3(0.84, 0.95, 0.84),
+			Vector3(0, 0.48, 0), "57534e"),
+		_p("torus", _torus(0.46, 0.05), Vector3(0, 0.98, 0),
+			"881337", Basis(Vector3.RIGHT, PI * 0.5), 1.0, "",
+			"fb7185", 0.6),
+		_p("sphere", Vector3(0.62, 0.84, 0.62),
+			Vector3(0, 1.5, 0), "fb7185",
+			Basis.IDENTITY, 1.0, "heart", "fb7185", 1.1),
+	]
+	for i in range(3):
+		var a := float(i) / 3.0 * TAU + 0.4
+		parts.append(_p("sphere", Vector3(0.16, 0.24, 0.16),
+			Vector3(cos(a) * 0.55, 1.28 + float(i) * 0.18,
+				sin(a) * 0.55), "fda4af",
+			Basis.IDENTITY, 1.0, "heart", "fb7185", 0.8))
+	return parts
+
+
+## A glyph stone (structureBuilders ruin_glyph): rubble base,
+## leaning tablet, three indigo script bars. The lore line it
+## carries is the quest seam (ruin_feature fate/band).
+static func _ruin_glyph_parts() -> Array[Dictionary]:
+	var lean := Basis(Vector3.RIGHT, -0.28)
+	var parts: Array[Dictionary] = [
+		_p("sphere", Vector3(1.1, 0.55, 0.9),
+			Vector3(0, 0.16, 0), "78716c"),
+		_p("box", Vector3(0.78, 1.15, 0.18),
+			Vector3(0, 0.78, 0), "8a8378", lean),
+	]
+	for i in range(3):
+		parts.append(_p("box",
+			Vector3(0.5 - float(i) * 0.08, 0.07, 0.04),
+			Vector3(0, 1.08 - float(i) * 0.26, 0.13),
+			"a5b4fc", lean, 1.0, "", "a5b4fc", 1.0))
+	return parts
+
+
+## The station ring (structureBuilders portal_ring): broken
+## pillars, a violet torus hanging in the frame, a dark disc
+## where the road would open, rootwood lintel, stonelets.
+## Repair is the Departure quest seam — census shape only.
+static func _portal_ring_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("box", Vector3(0.55, 3.1, 0.55),
+			Vector3(-1.55, 1.55, 0), "57534e",
+			Basis(Vector3.BACK, 0.04)),
+		_p("box", Vector3(0.55, 2.6, 0.55),
+			Vector3(1.55, 1.3, 0), "57534e",
+			Basis(Vector3.BACK, -0.06)),
+		_p("box", Vector3(0.8, 0.5, 0.8),
+			Vector3(-1.55, 0.25, 0), "44403c"),
+		_p("box", Vector3(0.8, 0.5, 0.8),
+			Vector3(1.55, 0.25, 0), "44403c"),
+		_p("box", Vector3(3.7, 0.42, 0.6),
+			Vector3(0, 3.28, 0), "365314",
+			Basis(Vector3.BACK, 0.05)),
+		_p("torus", _torus(1.15, 0.13), Vector3(0, 1.85, 0),
+			"a78bfa", Basis.IDENTITY, 1.0, "", "a78bfa", 1.1),
+		_p("plane", Vector3(2.1, 2.1, 0.02),
+			Vector3(0, 1.85, 0), "0b0714",
+			Basis.IDENTITY, 0.82),
+	]
+	for i in range(5):
+		var a := float(i) / 5.0 * TAU + 0.3
+		parts.append(_p("sphere", Vector3(0.34, 0.34, 0.34),
+			Vector3(cos(a) * 1.9, 0.17, sin(a) * 1.9),
+			"78716c"))
+	return parts
+
+
+## The Scar (structureBuilders the_scar): eight black-glass
+## shards around a dark wound disc, red cracks of light.
+## Motive/descent are the Departure quest seam.
+static func _the_scar_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("plane", Vector3(2.6, 0.02, 2.6),
+			Vector3(0, 0.04, 0), "0a0505",
+			Basis(Vector3.RIGHT, -PI * 0.5), 0.9),
+	]
+	for i in range(8):
+		var a := float(i) / 8.0 * TAU
+		var height := 0.9 + float(i % 3) * 0.45
+		var tilt_axis := Vector3(cos(a), 0.0, -sin(a))
+		parts.append(_p("cone",
+			Vector3(0.34, height, 0.34),
+			Vector3(cos(a) * 0.85, height * 0.42, sin(a) * 0.85),
+			"111827", Basis(tilt_axis, 0.32)))
+		parts.append(_p("box", Vector3(0.05, height * 0.7, 0.05),
+			Vector3(cos(a) * 0.72, height * 0.4, sin(a) * 0.72),
+			"dc2645", Basis(tilt_axis, 0.32), 1.0, "",
+			"dc2645", 1.2))
 	return parts
