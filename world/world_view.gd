@@ -138,9 +138,12 @@ const WANDER_RADIUS := 12.0
 const WANDER_ARRIVAL := 0.4
 const WANDER_LIMIT := 46.0 # DRAFT zone-bound margin
 # Web wild flora stands at growthStage 3: render scale is
-# entity scale * (0.45 + 3 * 0.14) (floraMeshes.ts
-# updateFloraMeshImpl). Growth itself arrives with later slices.
+# entity scale * (0.45 + stage * 0.14) (floraMeshes.ts
+# updateFloraMeshImpl). Slice 8 batch 1: harvest resets a
+# plant to stage 0 and it regrows over FLORA_MATURE_SECONDS
+# to stage 5 (useWorldEntities stage law, verbatim).
 const FLORA_GROWTH_SCALE := 0.87
+const FLORA_DEALT_STAGE := 3
 # Doorway reach (P5 batch 2): web steps through on a tool
 # click; until tools land, proximity + E is the seam. DRAFT.
 const INTERACT_RANGE := 3.5
@@ -353,6 +356,7 @@ func step_simulation(delta: float) -> void:
 		for creature: Dictionary in record["creatures"]:
 			_step_creature(record, creature, delta)
 		for plant: Dictionary in record["plants"]:
+			_step_plant_growth(plant, delta)
 			_place_plant(record, plant)
 		return
 	for record: Dictionary in _zones.values():
@@ -360,7 +364,28 @@ func step_simulation(delta: float) -> void:
 		for creature: Dictionary in record["creatures"]:
 			_step_creature(record, creature, delta)
 		for plant: Dictionary in record["plants"]:
+			_step_plant_growth(plant, delta)
 			_place_plant(record, plant)
+
+
+## Regrowth after a glove harvest (slice 8 batch 1): the
+## timer counts down from FLORA_MATURE_SECONDS and the
+## stage follows web useWorldEntities verbatim — ready at
+## stage 5, else min(4, floor((1 - timer / mature) * 5)).
+## Render scale rides the stage in _place_plant.
+func _step_plant_growth(plant: Dictionary, delta: float) -> void:
+	var timer := float(plant.get("harvest_timer", 0.0))
+	if timer <= 0.0:
+		return
+	timer = maxf(0.0, timer - delta)
+	plant["harvest_timer"] = timer
+	var stage := 5
+	if timer > 0.0:
+		stage = mini(4, int(floor(
+			(1.0 - timer / BioForgeHarvest.MATURE_SECONDS) * 5.0)))
+	plant["growth_stage"] = stage
+	plant["scale_factor"] = float(plant["base_scale"]) \
+		* (0.45 + float(stage) * 0.14)
 
 
 ## One plant's instance transforms for this frame (P2b): sway
@@ -1451,6 +1476,10 @@ func _build_flora(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 			"origin": Vector3(pos.x, origin_y, pos.y),
 			"yaw": Basis(Vector3.UP, float(entity["rotation"])),
 			"scale_factor": float(entity["scale"]) * FLORA_GROWTH_SCALE,
+			"base_scale": float(entity["scale"]),
+			"growth_stage": FLORA_DEALT_STAGE,
+			"harvest_timer": 0.0,
+			"fertilized_yield": false,
 			"phase": BioForgeFloraLife.phase_for(
 				world_seed, coords, String(entity["id"])),
 			"height": float(heights[species]),
@@ -1999,6 +2028,80 @@ func nearest_doorway(player_pos: Vector3) -> Dictionary:
 				if tier == "traces":
 					best_surface["label"] = "E — Examine the traces"
 	return best_surface
+
+
+## Nearest harvestable plant to the player (slice 8 batch 1):
+## the glove's target on the E / USE seam until tool slots
+## land (batch 2). Doorways keep priority in main — a plant
+## never steals a portal prompt. Returns {kind:"harvest",
+## label, record, plant} or {}.
+func nearest_harvestable(player_pos: Vector3) -> Dictionary:
+	var records: Array = []
+	if in_instance():
+		records = [_instance["record"]]
+	if not in_instance():
+		records = _zones.values()
+	var best: Dictionary = {}
+	var best_dist := INTERACT_RANGE
+	for record: Dictionary in records:
+		# Record node position is the origin law for both
+		# surface zones (zone center) and instances (offset).
+		var center: Vector3 = (record["node"] as Node3D).position
+		for plant: Dictionary in record["plants"]:
+			var origin: Vector3 = plant["origin"]
+			var world := center + origin
+			var dist := Vector2(player_pos.x, player_pos.z) \
+				.distance_to(Vector2(world.x, world.z))
+			if dist > best_dist:
+				continue
+			best_dist = dist
+			var species := String(plant["species"])
+			var name := String(plant["entity"].get("name", species))
+			var label := "E — Harvest " + name
+			if float(plant.get("harvest_timer", 0.0)) > 0.0:
+				label = name + " — regrowing"
+			best = {
+				"kind": "harvest", "label": label,
+				"record": record, "plant": plant,
+				"position": world,
+			}
+	return best
+
+
+## Work the glove on one plant (web handleHarvestFlora):
+## refusals read as {ok:false, title, body}; success resets
+## regrowth and returns the collected ledger for main to
+## pouch (overflow drops at the plant). phase is the sky
+## phase for window crops.
+func harvest_plant(target: Dictionary, phase: float) -> Dictionary:
+	var plant: Dictionary = target.get("plant", {})
+	if plant.is_empty():
+		return {}
+	var species := String(plant["species"])
+	var name := String(plant["entity"].get("name", species))
+	if float(plant.get("harvest_timer", 0.0)) > 0.0:
+		return {
+			"ok": false, "title": "Botanical Immature",
+			"body": "Specimen is still synthesizing nutrients. "
+				+ "Give it time or apply Growth Fertilizer.",
+		}
+	var refusal := BioForgeHarvest.window_refusal(species, phase)
+	if not refusal.is_empty():
+		return {"ok": false, "title": "Out of Its Hour",
+			"body": refusal}
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var collected := BioForgeHarvest.yields_for(
+		species, bool(plant.get("fertilized_yield", false)), rng)
+	plant["harvest_timer"] = BioForgeHarvest.MATURE_SECONDS
+	plant["growth_stage"] = 0
+	plant["fertilized_yield"] = false
+	plant["scale_factor"] = float(plant["base_scale"]) * 0.45
+	return {
+		"ok": true, "title": "Harvest Successful",
+		"collected": collected, "species": species,
+		"position": target["position"],
+	}
 
 
 ## Step through a cave mouth (web handleEnterCave): generate
