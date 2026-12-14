@@ -41,6 +41,14 @@ extends Node3D
 ## runs on underground); dayness() still reports the surface
 ## phase for the future visor gate, whose lift is equipment
 ## and rides tools/crafting, not this batch.
+##
+## Parity P5 batch 3, ruin gloom: no ceiling — the roofs fell
+## in — so dim daylight leaks (web setRuinMode: dir 0.32,
+## hemi 0.38, ambient 0.30, background/fog #10151c, fog
+## 0.03 FogExp2). Brighter than cavern dark, darker than any
+## surface hour; bodies/stars hide so the surface sky never
+## reads through the ruin. The Biolume Visor's ambient lift
+## (web 0.42) is equipment and rides tools/crafting.
 
 const DAY_SECONDS := 600.0
 const FRESH_PHASE := 0.35
@@ -90,6 +98,8 @@ var _star_dome: Node3D
 var _star_materials: Array[Dictionary] = []
 # Cavern dark state (P5 batch 2): depth 0 = surface sky.
 var _cavern_depth := 0
+# Ruin gloom state (P5 batch 3).
+var _ruin_gloom := false
 var _cavern_dark := Color(0.0078, 0.0078, 0.0314) # 0x020208
 
 
@@ -229,6 +239,25 @@ func in_cavern_dark() -> bool:
 	return _cavern_depth > 0
 
 
+## Enter the ruin gloom (web setRuinMode on): dim daylight
+## through the fallen roof. One writer, as cavern dark.
+func set_ruin_gloom() -> void:
+	_ruin_gloom = true
+	_apply(0.0)
+
+
+## Surface restore (web setRuinMode off).
+func clear_ruin_gloom() -> void:
+	_ruin_gloom = false
+	if _environment != null:
+		_environment.fog_density = FOG_DENSITY
+	_apply(0.0)
+
+
+func in_ruin_gloom() -> bool:
+	return _ruin_gloom
+
+
 func _process(delta: float) -> void:
 	phase += delta / DAY_SECONDS
 	if phase >= 1.0:
@@ -245,6 +274,10 @@ func _apply(_delta: float) -> void:
 	if _cavern_depth > 0:
 		_apply_cavern_dark()
 		return
+	if _ruin_gloom:
+		_apply_ruin_gloom()
+		return
+	_sun_light.shadow_enabled = true
 	var dayness := dayness_at(phase)
 	var sky := sky_color_at(phase)
 	if _environment != null:
@@ -324,7 +357,36 @@ func _apply_cavern_dark() -> void:
 			0.03, 0.06 - sink * 0.01)
 		_environment.fog_light_color = _cavern_dark
 		_environment.fog_density = 0.014 + sink * 0.0035
+	# No shadows underground: the surface world sits between
+	# the sun and the instance space and would shadow it all.
+	_sun_light.shadow_enabled = false
 	_sun_light.light_energy = maxf(0.01, 0.025 - sink * 0.006)
+	_companion_light.light_energy = 0.0
+	_sun_mesh_a.visible = false
+	_sun_glow_a.visible = false
+	_sun_mesh_b.visible = false
+	_sun_glow_b.visible = false
+	_planet_group.visible = false
+	_star_dome.visible = false
+
+
+## The ruin's gloom values, written in ONE place (web
+## setRuinMode): background/fog #10151c, a dim directional
+## leak from above, ambient high enough that stone reads and
+## glow still carries. Strengths DRAFT re-bases of web's.
+func _apply_ruin_gloom() -> void:
+	var gloom := Color.html("10151c")
+	if _environment != null:
+		_environment.background_color = gloom
+		_environment.ambient_light_color = Color(0.35, 0.4, 0.5)
+		_environment.ambient_light_energy = 0.45
+		_environment.fog_light_color = gloom
+		_environment.fog_density = 0.008
+	var cam := _camera.global_position
+	_sun_light.shadow_enabled = false
+	_sun_light.light_color = Color(0.85, 0.88, 0.95)
+	_sun_light.light_energy = 0.45
+	_aim_light(_sun_light, cam + Vector3(18.0, 70.0, 10.0), cam)
 	_companion_light.light_energy = 0.0
 	_sun_mesh_a.visible = false
 	_sun_glow_a.visible = false

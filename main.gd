@@ -13,7 +13,9 @@ extends Node3D
 ## Parity P5 batch 2 (same day) opens the cavern instance:
 ## main polls the nearest doorway for the HUD prompt, works it
 ## on E / USE, writes the validated teleport, holds the sky's
-## cavern dark, and measures the Heart's sanctuary. The world
+## cavern dark, and measures the Heart's sanctuary. Batch 3
+## opens the ruin interior through the same office — ruin
+## gloom instead of cavern dark, no sanctuary. The world
 ## owns instance state; the player owns vitals.
 ## World dealing/rendering/wander live in world/, movement
 ## and vitals in player/player_controller.gd, and bars/touch
@@ -49,7 +51,7 @@ func _ready() -> void:
 	_hud.jump_requested.connect(_player.queue_jump)
 	_hud.interact_requested.connect(_work_doorway)
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Godot conversion — parity P5 batch 2: the cavern instance. Cave mouths open into the Biolume Caverns — citizens, crystals, the Heart, and deeper dark below. Click to look, Esc releases, Shift sprints, Space jumps, E works a doorway.")
+	_hud.set_status("Godot conversion — parity P5 batch 3: the ruin interior. Ruin gates open into precursor interiors — glyphs, caches, and the artifact heart in the deepest room. Click to look, Esc releases, Shift sprints, Space jumps, E works a doorway.")
 	_update_zone_label(Vector2i.ZERO)
 
 
@@ -111,6 +113,10 @@ func _work_doorway() -> void:
 			result = _world.descend_cave()
 		"vine":
 			result = _world.vine_climb()
+		"ruin_enter":
+			result = _world.enter_ruin(_doorway)
+		"ruin_exit":
+			result = _world.exit_ruin()
 	if result.is_empty():
 		return
 	if not bool(result.get("ok", false)):
@@ -121,8 +127,13 @@ func _work_doorway() -> void:
 	_player.teleport_to(result["spawn"], float(result["yaw"]))
 	if bool(result["surface"]):
 		_sky.clear_cavern_dark()
+		_sky.clear_ruin_gloom()
 		_world.ensure_zones_around(_zone_coords)
-	if not bool(result["surface"]):
+	if not bool(result["surface"]) \
+			and _world.instance_kind() == "ruin":
+		_sky.set_ruin_gloom()
+	if not bool(result["surface"]) \
+			and _world.instance_kind() == "cavern":
 		_sky.set_cavern_dark(
 			int(result["depth"]), result.get("tint", {}))
 	_doorway = {}
@@ -140,10 +151,13 @@ func _on_player_zone_changed(coords: Vector2i) -> void:
 
 func _update_zone_label(coords: Vector2i) -> void:
 	if _world.in_instance():
-		_hud.set_zone_label(_world.instance_stratum()
-			+ " · Depth " + str(_world.instance_depth())
-			+ " · Day " + str(int(floor(_world.world_day_float())) + 1)
-			+ " · " + BioForgeSky.clock_text(_sky.phase))
+		var label := _world.instance_stratum()
+		if _world.instance_kind() == "cavern":
+			label += " · Depth " + str(_world.instance_depth())
+		label += " · Day " \
+			+ str(int(floor(_world.world_day_float())) + 1) \
+			+ " · " + BioForgeSky.clock_text(_sky.phase)
+		_hud.set_zone_label(label)
 		return
 	var data := _world.zone_data(coords)
 	var display := BioForgeWorldGen.display_coords(coords)

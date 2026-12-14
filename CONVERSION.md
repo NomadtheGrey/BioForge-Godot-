@@ -1,73 +1,306 @@
-# BioForge → Godot conversion — checklist
+# BioForge → Godot conversion — tracker home
 
-Decision: Adam, 2026-12-13. Repo: NomadtheGrey/BioForge-Godot-
-(note trailing hyphen). Web BioForge stays live as reference.
+Decision: Adam, 2026-12-13. Repo: NomadtheGrey/BioForge-Godot- (created
+2026-12-13, note trailing hyphen). Web BioForge stays live as reference.
 Reason: Godot maintainability/turnaround + multi-platform exports
 (web/.exe/.apk). Marketing remains weakest link; hook work parallel.
 
 ## Creature models
 No model files to convert — creatures are procedural Three.js code.
-Species designs/data (194 fauna / 199 flora, 11 biome families,
-hybrid graph)
+Species designs/data (194 fauna / 199 flora, 11 biome families, hybrid graph)
 carry over as data; body-building code gets rewritten in GDScript
 (primitives/ArrayMesh), family by family.
 
 ## Slices (discrete, verified, playable each step)
 - [x] 1. Scaffold: Godot 4.7 project, manifesto, wiring-only main,
       WIP branch discipline, conversion checklist in repo.
-      (Landed on wip 2026-12-13; headless boot clean.)
+      (Landed on wip 74ba0b6, 2026-12-13; headless boot clean,
+      12 files byte-verified at origin. Local clone:
+      ~/workspace/bioforge-godot/repo.)
 - [x] 2. World gen + one biome family + creature spawn/wander.
-      (Meadow home census exact; neighbors are marked meadow
-      placeholders until slice 4. Landed on wip 2026-12-13.)
+      (Landed on wip b1518c6, 2026-12-13; meadow home census exact,
+      neighbors marked meadow placeholders; driven test + boot clean,
+      12 files byte-verified at origin.)
 - [x] 3. Player controller + camera + HUD basics.
-      (First-person WASD/arrows, mouse capture look, sprint/jump,
-      health/stamina bars, zone readout, touch drag + hold-move.
-      Landed on wip 2026-12-13.)
+      (Landed on wip 78b6861, 2026-12-13; first-person WASD/arrows,
+      mouse capture look, sprint/jump on web numbers, health/stamina
+      bars, zone readout, touch drag + hold-move; driven test 12/12
+      + boot clean, 9 files byte-verified at origin. First push
+      approval timed out; retry approved same day.)
 - [x] 4. Remaining biome families (10) + flora/fungus.
       (All 11 families + variants + hybrid margins by the web
       algorithm and dice; census + bonus tables extracted from
       flora.ts/species.ts; MultiMesh rendering. Landed on wip
       2026-12-13.)
 - [x] 5. Creature bodies per family (procedural GDScript).
-      Web bodies are bespoke per species (193 switch cases in
-      creatureMeshes.ts/creatureMeshesLate.ts); parts extracted
-      to data, replayed through MultiMesh shape buckets.
-      All 11 families landed 2026-12-13: 194/194 species,
-      1062 parts.
+      Web bodies bespoke per species (193 switch cases); parts
+      extracted to data, MultiMesh shape buckets. Meadow wip 346288c (44 sp), wetland wip 5ac29fd
+      (28 sp), fungal wip 4ee9df7 (11 sp, incl. cavern
+      citizens), rootwood wip 5876efb (15 sp) landed
+      2026-12-13; ember wip 60c4d8d (12 sp) verified;
+      saltglass wip 4e58b7b (20 sp) verified;
+      frost wip dabb103 (12 sp) verified;
+      precursor wip 102991b (12 sp) verified;
+      bone wip ce3c301 (12 sp) verified;
+      storm wip 999ab06 (15 sp) verified;
+      living wip 61a0545 (13 sp) verified — SLICE 5
+      COMPLETE 2026-12-13: 194/194 species, 1062 parts,
+      11 landings 346288c..61a0545. Draw calls: home 3x3
+      426 creatures/123 MultiMesh instances; far hop-6
+      3x3 388 creatures/243.
 - [x] 6. One Law of Life: wild layers, census, absence clock.
-      (Pure resolver ported from web immigration.ts: wandering
-      transfers, wild births, far-country stranger, Moments,
-      shared age field. Parked snapshots persist in a small
-      user:// JSON — the minimal slice-9 predecessor, not a
-      save system. Landed on wip 2026-12-13.)
-- [ ] 7. Pens + managed breeding (Clarissa's request).
-- [ ] 8. Crafting/recipes, tools, structures/base building.
+      LANDED 2026-12-13 on wip a5314b4 + b59154d (one landing,
+      two pushes — 138K over the ~131K cap, biggest first;
+      10/10 files sha256-verified at origin). Pure resolver
+      (world/one_law.gd) ported from web immigration.ts;
+      parked snapshots in user://parked_snapshots.json (minimal
+      slice-9 predecessor, not a save system). Driven test
+      52/52, boot clean 300 frames. Known-gaps section carried
+      into repo CONVERSION.md in the same landing.
+PARITY SEQUENCE (Adam's order, 2026-12-13 — web state before
+new features; terrain PARKED, grid-look stays for now):
+- [x] P1. Flora bodies (199 species part data; cone grass out).
+      LANDED 2026-12-13 on wip 235821d (199/199 species, 883
+      parts, 230 emissive; web deals no grass dressing — cone
+      grass deleted, ground painted web-shape).
+- [x] P2. Day/Night/Sky (sun cycle, dayness). LANDED
+      2026-12-13 on wip de5fd68 (600 s cycle, binary suns,
+      ringed giant + moons, seeded stars, web palette/dayness,
+      HUD Day + clock; driven test 33/33, noon/midnight
+      screenshots). Phase persistence rides saves; Shelf 1 dome
+      dressing (constellations/nebulae/galaxies/comets/
+      meteors/aurora) is a named follow-up.
+- [x] P2b. Flora cheap-life (sway, petal-mill spin, puffbell
+      breathing — web motion flavors for plants). LANDED
+      2026-12-13 (web census: spin + puffbell hour ported;
+      sway is DRAFT — web deals swayOffset, never spends it;
+      tumble-sage roll + bounce-cap squash deferred, named in
+      world/flora_life.gd; driven test 23/23).
+- [x] P3. Water (ponds/rivers, swim; pond species deal again).
+      LANDED 2026-12-13, flat grid-look shape per Adam's ruling:
+      shaped field ported as math only (world/water_field.gd,
+      never rendered), same seed = same ponds/rivers/liquids
+      (dump bit-identical vs independent Python port of
+      terrain.ts); discs/ribbons flat, depth drives swim state;
+      pond/river species deal again (24 swim fauna + lake
+      jelly); player wade ladder + lava burn; land-swim ride.
+      Basins/channels carving + full terrain are later phases
+      on his word. Driven test 24/24, pond/lava screenshots.
+- [ ] P4. Creature motion flavors, in batches.
+      Batch 1 LANDED 2026-12-13: web wander model (10 Hz
+      re-roll chances, no invented pauses), bounded Brownian
+      idle wiggle all species (4 flavors + default, id-seeded
+      mulberry32), blink-hare blink, hollow-hermit day-hold,
+      boiler-crab steam vent, hunter alert regard (24
+      unprovoked hunters stop-and-face; provoked tier never
+      regards). DRAFT gait bob/lean/breathing retired (web
+      has none). Liquid lookup cached per 0.5 m cell: sim
+      step 150 -> 25 ms headless (503 creatures + flora).
+      Census in world/creature_motion.gd header.
+      Batch 2 LANDED 2026-12-13: social/species engines
+      (world/social_motion.gd) — valley staff (gladhand +
+      threshold hound escorts in/out, taster tasting ->
+      hash verdict -> shadow 100 paces/withdraw),
+      answer-deer mirror + calm regard (cap 150; hungry
+      country keeps 17 m), heartbearer road (heart <-> edge
+      post, 6 s rests, cargo clears at heart), meadowback
+      sentinel rotation (240 s watch, id order), moon-moth
+      candle road (night re-roll 60%, candle < 35 m),
+      fall-hawk circle/stoop x2.6/climb 8 s (cover breaks
+      stoop; talons gated), lodestone stare 2 s / reset
+      2.2x aggro, hush-hound pursuit x1.35 at any range +
+      heart-clearing sanctuary, gradient leash latch on the
+      regard (DRAFT until modes), cave citizens (gloom
+      skitter dart x1.7, spore husk swell/burst/spent —
+      motion only, caves P5, code-path verified; neither
+      deals yet). Per-zone social context built once at
+      load (staff flags/heart/candles/cover/herd) — no 3x3
+      scans; sim step flat vs batch 1 shape (~30 ms
+      headless home 3x3 on this machine, 503 creatures;
+      living staff country ~25 ms / 430). Driven test
+      56/56, boot clean, escort + hawk screenshots
+      (motion2-a/b.png). Seams: witness/field notes, sap
+      drop, armed harm — named in module header.
+      Batch 3 (gated): companion orders follow/stay/guard
+      patrol/collect/defend (needs taming), hunt chase/bite
+      (needs difficulty modes), dissolve flight + flinch
+      (need tools/weapons).
+      Ghosts, census-only: PeekCycle never wired in web;
+      noise helpers serve gen, not motion.
+- [x] P5. Structures (caves/ruins/world pieces), own batches.
+      COMPLETE 2026-12-13 modulo named seams below (player-
+      grown set + Departure quest roads ride tools/quests;
+      terrain settling, ladder climb, sigil texture, capsule
+      radius remain).
+      Census 2026-12-13 (full census in world/structures.gd
+      header): 46 StructureType kinds in four families —
+      world-dealt (cave_mouth+dressing, ruin_landmark+
+      dressing/gate, root bridges, tender_husk, bone scenery,
+      fulgurite, petrified_shroom, the_presence), starter
+      homestead (heart_tile, root floors, chitin wall, iris
+      door, forge, mound), instance interiors (cavern +
+      ruin interior + their doorway/feature kinds),
+      player-grown (slice 8), Departure set-pieces (quest
+      seams). Batch plan: 1 = world-dealt + homestead dealing/
+      rendering/collision; 2 = cavern instance; 3 = ruin
+      interior instance; Departure pieces ride quest roads.
+      Batch 1 LANDED 2026-12-13: web dealing verbatim
+      (streams, presence/tier/footprint/spacing numbers,
+      world fate from seed), part-row rendering through the
+      life buckets, static solids from the web collision
+      table (discs, edge-panel boxes, story levels, door
+      pass >65%), iris proximity (2.5 m, 0.15 lerp), heart
+      tile double-thump + social heart fallback order
+      completed (flora -> tile -> middle), clear-ground
+      placement law + blink guard, fauna panel barrier wired
+      (web function unwired there; fliers exempt, radius
+      DRAFT). Census 17x17 default seed: 249 cave mouths,
+      274 ruins (162 grand/99 medium/12 small/1 traces,
+      fate departure), 25 tender husks, 99 bone fragments,
+      36 fulgurite, 15 petrified, 1 leviathan ribs, bridges
+      in rootwood only. Driven test 33/33, boot clean,
+      homestead + grand-gate screenshots
+      (structures-a/b.png). Home 3x3: 536 structure parts,
+      301 buckets total, sim step ~33 ms headless (was ~30).
+      Limits: cave/ruin interiors batches 2/3 (mouths/gates
+      are portal seams), ladder climb seam, sigil rings not
+      canvas texture, dressing pieces non-solid as web,
+      player capsule 0.35 vs web radius 0.42.
+      Batch 2 LANDED 2026-12-13: the cavern instance
+      (world/cavern.gd). Web CA verbatim — seed law is the
+      instanceId alone (never world seed), stage streams,
+      fill 0.45/smooth 5/birth 5/survival 4, chamber repair
+      (>=24 kept, pockets sealed, width-2 L-corridors, 2
+      loops), southernmost entrance + 3x3 alcove, BFS depth,
+      feature bands (fungus/common/rare/hazard), Heart at
+      deepest cell, descent chance 0.55/0.4 + hops, vine
+      from depth 2, validation + 8-attempt retry, strata
+      names, biome tint by depth. Citizens deal inside
+      (web bands; skitter roam legs floor-checked), cave
+      flora glow_fungus/sunshard/prism, hazards scenery as
+      web, Heart sanctuary 4.5 m (+1.5 hp/s, +8 stamina/s).
+      Instance space at (0,-200,0); surface sim pauses
+      underground (web parked lists); descent stack restores
+      levels exactly as left; exit/vine land at the mouth
+      anchor through clear-ground; every teleport asked
+      against collision first. Doorways on E / USE prompt
+      (seam until tools; web steps through on tool click).
+      Sky owns cavern dark (web applyCavernLighting shape,
+      Godot numbers DRAFT); portal + heart lights web
+      color/range, energy DRAFT. Persistence: instances
+      renew identical on re-entry (web); only cave
+      plantings persist, shape ported into parked store
+      (planting itself rides tools). Verified against an
+      independent Python port of web cavern.ts +
+      cavernFauna.ts: grid/features/citizens identical on
+      5 cases (L1-L3). Driven test 79/79, boot 300 frames
+      clean, cavern-a/b.png screenshots. Home 3x3 sim
+      ~27 ms headless, 270 buckets + 11 meshes; inside
+      home cave sim ~1.2 ms, 12 buckets + floor/ceiling,
+      811 parts, 5 citizens, 69 plants. Limits: Biolume
+      Visor dark-lift is equipment (tools), heart sphere
+      representative (web octahedron), hazard scenery
+      only as web, interact seam until tools.
+      Batch 3 LANDED 2026-12-13: the ruin interior instance
+      (world/ruin_interior.gd). Web generator verbatim —
+      seed law is the landmark instanceId alone (fate reaches
+      it through the world seed's choice), layout/damage
+      streams, 8-attempt retry, roomGraph/BSP/placedRooms by
+      fate variant, tier sizes 32/40/44 cells, damage pass
+      (non-bridge collapse, one shrink, fate overgrowth —
+      every step grid-BFS-proved or reverted), features by
+      graph depth (shallow clues, cache/clue_deep alternating,
+      artifact heart deepest, grand-hall monument: portal
+      ring for Follow fates, the Scar for Confront, neither
+      for Answer/Honor). Traces refuse with the remnant line.
+      Web ruins hold NO citizens/hazards — overgrowth and
+      rubble are scenery. Nothing persists: re-entry
+      regenerates pristine (web); caches/heart one-shot per
+      entry ride tools/quests, glyph lore + fragments +
+      ring repair + scar descent are named seams
+      (ruin_feature {fate, band, tier} on every feature
+      structure; fate never named in UI). Instance office
+      generalized (kind cavern/ruin); exit lands at the
+      landmark anchor through clear-ground (stuck-in-ruin
+      law); wall/rubble solids + feature discs from the web
+      collision table; sky ruin gloom (web setRuinMode shape,
+      #10151c, no ceiling, numbers DRAFT; visor lift rides
+      tools). Verified EXACT vs web generateGameRuin (tsx):
+      canonical SHA-256 identical on all 33 fate x tier
+      cases (grid/rooms/edges/features/damage/validation) —
+      including web's stable-sort ties and the Kruskal
+      comparator quirk (b tie-break unreachable). Driven
+      test 157/157 (exact hashes, BFS exit reachability,
+      monument dealing, enter/exit round trip on a real
+      landmark, renew-identical re-entry, traces refusal,
+      gloom), import + boot 300 frames clean, ruin-a/b.png
+      screenshots (grand gardeners entrance + heart room).
+      Home 3x3 sim ~35 ms headless, 281 mesh nodes; inside
+      grand ruin sim ~0.04 ms, 9 buckets + floor slab,
+      1,139 parts, 18 feature lights, 0 citizens/plants.
+      Limits: loot/lore/quest interaction seams (tools),
+      dodeca/icosa scenery reads as spheres, glyph tablet
+      representative, interact seam until tools.
+- [ ] 8. Tools/crafting/recipes, base building.
 - [ ] 9. Saves, settings, export presets (web/.exe/.apk).
+- [ ] P6. Sound (last).
+- [ ] 7. Pens + managed breeding (Clarissa's request) — behind
+      parity per Adam's rule.
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-13: slices 1-6 landed on wip, glow pass,
-flora fix, parity P2 day/night/sky, P2b flora cheap-life,
-P3 water (flat grid-look, exact web dealing), P4 batches
-1-2 creature motion, and P5 batch 1 structures landed.
-Parity order
-(Adam): flora → day/night/sky → water → creature motion →
-structures → tools/crafting → saves → sound; terrain PARKED;
-pens behind parity.
+Status as of 2026-12-13: slices 1-6 landed on wip (74ba0b6,
+b1518c6, 78b6861, 7e3b145, 11 family landings ending 61a0545,
+slice 6 a5314b4+b59154d); main holds only the initial commit.
+Glow pass landed 2026-12-13 (see known gaps). PARITY RULE
+(Adam, 2026-12-13): get the Godot build back to the web
+version's state before slice 7 — no new features on a world
+that doesn't yet read as BioForge. Flora bodies are the first
+parity landing (commissioned same day). Slice 7 (pens +
+managed breeding) waits behind parity. Docs
+consistency audit (Drive/GitHub/local) CLOSED 2026-12-13: all
+23 findings fixed (local + Drive mirrors + MEMORY + repo docs
+push 413d7a4, verified at origin); canonicals declared —
+tracker home over repo copy, local over Drive mirrors.
 
-Canonical conversion record: the tracker home
-(~/workspace/bioforge-godot/CONVERSION.md); this repo copy is
-the checklist plus the known-gaps list below.
+## How bodies render (explained for Adam, 2026-12-13)
+- **MultiMesh shape buckets = instancing.** Instead of one draw
+  call per creature part (426 creatures × ~5 parts = 2,000+ calls),
+  parts are sorted into buckets by shape — spheres, boxes, cones,
+  cylinders — and each bucket is ONE draw call: "draw this shape N
+  times at these positions/scales/rotations/colors." Per-instance
+  color keeps each species' paint. Trade-off: a bucket shares one
+  material, and animation means the CPU updates transforms — fine
+  at our scale (home 3×3: 426 creatures, ~123 draw calls).
+- **Glow pass (DONE 2026-12-13).** Web emissive parts (glowing
+  eyes, lantern bits) bloom — light spills past the shape's edge.
+  Emissive truth was re-extracted from the web cases into the part
+  rows (eighth field) and a flora crown-glow table; emissive
+  buckets feed a shader (EMISSION = emissive × web intensity ×
+  1.6 DRAFT) and the WorldEnvironment blooms past HDR threshold
+  1.0. No day cycle yet, so bloom is always on.
+
+## Canonicals (declared 2026-12-13, docs audit)
+- This tracker (~/workspace/bioforge-godot/CONVERSION.md) is the
+  canonical conversion record. The repo's CONVERSION.md is a copy
+  that shrinks to checklist + pointer here (pending the slice 6
+  docs push; do not edit repo docs until it lands).
+- Local chat archives (~/workspace/chat-merges/, chat-index.md)
+  are canonical; Drive copies are mirrors. Edit local first, then
+  mirror to Drive.
 
 ## Known gaps / later (fidelity notes from slice 5)
 - BURROW MOUSE has no bespoke body — it never had one in the web
   build either (no case in creatureMeshes; renders the default
-  amber sphere). Adam to rule: design it a real body later, or
-  keep the honest sphere. (Jotted 2026-12-13 at Adam's ask.)
-- GLOW PASS DONE 2026-12-13 (Adam's word): emissive truth
-  re-extracted from the web cases (181 parts / 60 fauna species;
-  71 flora species crown-glow), emissive buckets + shader +
-  WorldEnvironment bloom. Numbers DRAFT; bloom always on (no
-  day cycle yet). Burrow Mouse left flat per Adam's ruling.
+  amber sphere). Adam ruled 2026-12-13: leave it for now, he's
+  fine with it; ask later whether to improve/detail it.
+- GLOW PASS DONE 2026-12-13 (Adam commissioned after the
+  explanation): 181 emissive parts / 60 fauna species + 71 flora
+  species (crown glows whole — representative dress) bloom via
+  emissive buckets + WorldEnvironment. Driven test green
+  (counts, bucket keys, soft_puff cyan, live 65 glow buckets /
+  556 instances in home 3x3), screenshot-verified under Xvfb.
+  GL Compatibility glow works; enabling it lifts the whole frame
+  (background color compensated dark). Numbers DRAFT.
 - FLORA FIX DONE 2026-12-13 (Adam spotted cone grass in the
   glow-pass screenshot): all 199 flora species wear exact web
   bodies (883 parts, 230 emissive / 72 species) via
@@ -78,54 +311,9 @@ the checklist plus the known-gaps list below.
   deleted, ground paints the web shape (flat until landforms).
   Home 3x3: 455 plants / 2,415 part instances, 200 MultiMesh
   draw calls total. Driven test green, screenshot-verified.
-- SKY P2 DONE 2026-12-13 (Adam's parity order): 600 s cycle,
-  binary suns in mutual orbit, ringed giant + 3 moons, seeded
-  star field, web palette/dayness/fog, HUD Day + clock. Phase
-  not persisted yet (saves slice). Shelf 1 dome dressing
-  (constellations, nebulae, galaxies, comets, meteors, aurora)
-  not yet ported. Light/ambient/fog strengths DRAFT.
 - Capsules read as ellipsoids; tapered cylinders lose taper;
   spiral_moth's tube spiral reads as a flat torus; flora
   hemisphere caps read as half-height ellipsoids, open cones
   solid.
-- MOTION P4 BATCH 1 DONE 2026-12-13: web wander model,
-  Brownian idle wiggle (all species), blink hare, hermit
-  day-hold, boiler-crab steam, hunter alert regard; DRAFT
-  bob/lean/breathing retired. Census in
-  world/creature_motion.gd. (Swim/dive landed with P3;
-  pond/river species deal again.)
-- MOTION P4 BATCH 2 DONE 2026-12-13: social/species
-  engines (world/social_motion.gd) — valley staff
-  (gladhand/threshold hound escorts, taster verdict),
-  answer-deer mirror + calm regard, heartbearer road,
-  meadowback sentinel rotation, moon-moth candle road,
-  fall-hawk circle/stoop/climb, lodestone stare, hush-hound
-  pursuit + heart sanctuary, leash latch, cave citizens
-  (gloom skitter dart, spore husk burst — motion only,
-  caves are P5, code-path verified). Batch 3 gated on
-  taming/modes/tools. Seams named in the module header:
-  witness notes, cargo sap drop, talon/bite/burst harm.
-- STRUCTURES P5 BATCH 1 DONE 2026-12-13: census of all 46
-  StructureType kinds in world/structures.gd header; batch 1
-  = world-dealt set (cave mouths + dressing, ruin landmarks
-  + dressing/gate by world fate, root bridges, tender
-  husks, bone scenery, fulgurite, petrified shrooms, the
-  Presence) + starter homestead with beating heart tile.
-  Web dealing/collision numbers verbatim; part-row buckets;
-  iris doors open on proximity; clear-ground placement law;
-  fauna panel barrier wired (unwired in web). Batches 2/3 =
-  cavern / ruin interiors. Driven test 33/33; home 3x3 sim
-  step ~33 ms headless, 301 buckets.
-- STRUCTURES P5 BATCH 2 DONE 2026-12-13: the cavern
-  instance (world/cavern.gd). Web CA verbatim, seed =
-  instanceId alone; citizens + cave flora deal inside;
-  Heart sanctuary 4.5 m; descent stack, vine climb,
-  exit through clear-ground; instance space (0,-200,0),
-  surface sim pauses underground; sky owns cavern dark
-  (numbers DRAFT); doorways on E/USE until tools;
-  plantings seam in the parked store (instances renew
-  identical, as web). Verified vs an independent Python
-  port: grid/features/citizens identical, 5 cases L1-L3.
-  Driven test 79/79, boot clean, cavern screenshots.
-  Home 3x3 sim ~27 ms, 270 buckets; inside cave ~1.2 ms,
-  12 buckets. Batch 3 = ruin interior.
+- No swim/dive/steam/Brownian motion flavors yet; pond/river
+  species deal nowhere until landforms exist.
