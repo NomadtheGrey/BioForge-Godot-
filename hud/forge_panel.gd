@@ -26,6 +26,7 @@ extends PanelContainer
 ## desktop (web HUD "Bio-Forge [B]").
 
 signal craft_committed(recipe_id: String)
+signal blueprint_selected(item_id: String)
 signal grow_requested(recipe_id: String, ingredient_id: String)
 signal closed
 
@@ -376,6 +377,18 @@ func _render_detail() -> void:
 		_render()
 	)
 	_detail_box.add_child(craft_button)
+	# Blueprint select (batch 5, web forge click): a
+	# structure output can load the builder straight from
+	# its recipe; main switches tools and closes us.
+	if String(def.get("category", "")) == "structure":
+		var blueprint_button := Button.new()
+		blueprint_button.text = "Select blueprint — " \
+			+ String(def.get("name", recipe["output_id"]))
+		blueprint_button.custom_minimum_size.y = 48.0
+		var output_id := String(recipe["output_id"])
+		blueprint_button.pressed.connect(func() -> void:
+			blueprint_selected.emit(output_id))
+		_detail_box.add_child(blueprint_button)
 
 
 ## Grow Prerequisites offer (web reagent rows): a short

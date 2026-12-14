@@ -29,6 +29,15 @@ extends Node3D
 ## never stows, CTRL cycles, lantern light only from
 ## the hand), visor treatments, water stance, and the
 ## striker verb (harm modes-gated, Peaceful default).
+## Batch 5 (same day) grows the base: builder placement
+## with ghost/validity, blueprint select + forge
+## auto-select, storage clusters + sample rack, the
+## buildables wave (walls/floors/doors, hearthpod,
+## planter, sentinel, Mycologist's Wall, slumber husk),
+## movable vaults, structure dissolve reclaim. Culture
+## Vat body/placement lands; gestation is batch 6.
+## BioTunnel mouths place (one pair); travel is the
+## Departure seam. Pens are Clarissa's, behind parity.
 ## Parity P5 batch 2 (same day) opens the cavern instance:
 ## main polls the nearest doorway for the HUD prompt, works it
 ## on E / USE, writes the validated teleport, holds the sky's
@@ -66,6 +75,12 @@ var _forge_target: Dictionary = {}
 # state + pouch spends; the world owns targets and verbs.
 var _tools := BioForgeTools.new()
 var _tool_target: Dictionary = {}
+# Slice 8 batch 5: base targets. The base office owns
+# placement/storage/verbs; main owns prompt priority,
+# aim, panels, and pouch collects.
+var _base_target: Dictionary = {}
+var _builder_special: Dictionary = {}
+var _panel_target: Dictionary = {}
 # Slice 8 batch 4: equipment state + held lights. Main
 # wires derivations onto player/sky/drops; the piece
 # owns its state (items/equipment.gd).
@@ -94,6 +109,14 @@ func _ready() -> void:
 	_hud.forge_panel.craft_committed.connect(_commit_craft)
 	_hud.forge_panel.grow_requested.connect(_grow_prerequisites)
 	_hud.forge_panel.closed.connect(_on_forge_closed)
+	_hud.forge_panel.blueprint_selected.connect(
+		_select_blueprint)
+	_hud.base_panel.line_action.connect(_on_base_line)
+	_hud.base_panel.footer_action.connect(_on_base_footer)
+	_hud.base_panel.closed.connect(_on_base_panel_closed)
+	_hud.blueprint_cycle.connect(_cycle_blueprint)
+	_hud.blueprint_selected.connect(_select_blueprint)
+	_hud.carry_cancelled.connect(_cancel_carry)
 	_hud.tool_selected.connect(_select_tool_index)
 	_hud.left_hand_tapped.connect(func() -> void:
 		_cycle_left_hand(1))
@@ -107,7 +130,9 @@ func _ready() -> void:
 	_refresh_pouch()
 	_refresh_tools()
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Slice 8 batch 4: equipment ladders. 1-7 tool, E works it, CTRL+wheel Left Hand, right-hold brace, F stance, B forge, I pouch.")
+	_hud.set_status("Slice 8 batch 5: grown base + storage. 1-7 tool, E works it, wheel/↑↓ blueprint on BUILD, B forge, I pouch (tap a structure row to load its blueprint).")
+	_refresh_blueprint()
+	_refresh_carry()
 	_update_zone_label(Vector2i.ZERO)
 
 
@@ -121,37 +146,13 @@ func _process(delta: float) -> void:
 	_prompt_accum += delta
 	if _prompt_accum >= 0.1:
 		_prompt_accum = 0.0
-		_doorway = _world.nearest_doorway(_player.global_position)
-		_forge_target = {}
-		_harvest_target = {}
-		_tool_target = {}
-		if _doorway.is_empty():
-			_forge_target = _world.nearest_forge(
-				_player.global_position)
-		if _doorway.is_empty() and _forge_target.is_empty():
-			if _tools.active_tool == "harvest_glove":
-				_harvest_target = _world.nearest_harvestable(
-					_player.global_position)
-			if _tools.active_tool == "striker":
-				var weapon := _equipment.drawn_weapon(_inventory)
-				if not weapon.is_empty():
-					_tool_target = _world.tool_office.striker_target(
-						_player.global_position, weapon)
-			if _tools.active_tool != "harvest_glove" \
-					and _tools.active_tool != "striker":
-				_tool_target = _world.tool_office.nearest_tool_target(
-					_player.global_position, _tools.active_tool)
-		var label := String(_doorway.get("label", ""))
-		if label.is_empty():
-			label = String(_forge_target.get("label", ""))
-		if label.is_empty():
-			label = String(_harvest_target.get("label", ""))
-		if label.is_empty():
-			label = String(_tool_target.get("label", ""))
-		if _hud.forge_panel.is_open():
-			label = ""
-		_hud.set_prompt(label)
-		_update_stance_hint()
+		_poll_prompt()
+	# Chime warnings the world queued (batch 5).
+	for warning: Dictionary in _world.pending_chime_warnings:
+		_hud.set_status(String(warning.get("title", ""))
+			+ " — " + String(warning.get("body", "")))
+	_world.pending_chime_warnings.clear()
+	_update_ghost()
 	# Dropped items: magnetism + pickup (web numbers in
 	# BioForgeDroppedItems). Picked-up excess overflows back
 	# onto the ground with a holdoff — nothing vanishes.
@@ -239,6 +240,24 @@ func _unhandled_input(event: InputEvent) -> void:
 				and key.keycode == KEY_F and not key.ctrl_pressed:
 			_toggle_stance()
 			get_viewport().set_input_as_handled()
+		# Builder arrows cycle the blueprint (web);
+		# Esc puts a carried structure back.
+		if key.pressed and not key.echo and not key.ctrl_pressed \
+				and _tools.active_tool == "builder" \
+				and key.keycode in [KEY_UP, KEY_DOWN]:
+			var direction := 1
+			if key.keycode == KEY_UP:
+				direction = -1
+			_cycle_blueprint(direction)
+			get_viewport().set_input_as_handled()
+		if key.pressed and not key.echo \
+				and key.keycode == KEY_ESCAPE:
+			if _world.base_office.carrying():
+				_cancel_carry()
+				get_viewport().set_input_as_handled()
+			if _hud.base_panel.is_open():
+				_hud.base_panel.close()
+				get_viewport().set_input_as_handled()
 		# Trowel arrows load fertilizer instead of walking
 		# (web); WASD still moves.
 		if key.pressed and not key.echo and not key.ctrl_pressed \
@@ -257,6 +276,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var button := event as InputEventMouseButton
 		if button.button_index == MOUSE_BUTTON_RIGHT \
+				and button.pressed \
+				and _world.base_office.carrying():
+			_cancel_carry()
+			get_viewport().set_input_as_handled()
+		if button.button_index == MOUSE_BUTTON_RIGHT \
+				and not _world.base_office.carrying() \
 				and not _hud.forge_panel.is_open():
 			_on_brace_changed(button.pressed)
 			get_viewport().set_input_as_handled()
@@ -265,6 +290,18 @@ func _unhandled_input(event: InputEvent) -> void:
 				and _tools.active_tool == "striker" \
 				and not _hud.forge_panel.is_open():
 			_work_striker()
+			get_viewport().set_input_as_handled()
+		# Left click grows/sets down while the ghost stands
+		# (web builder click; E / USE is the same verb).
+		if button.button_index == MOUSE_BUTTON_LEFT \
+				and button.pressed and _player.look_captured \
+				and not _hud.forge_panel.is_open() \
+				and not _hud.base_panel.is_open() \
+				and (_world.base_office.carrying()
+					or _tools.active_tool == "builder"
+					or (_tools.active_tool == "harvest_glove"
+						and _blueprint_active())):
+			_work_interact()
 			get_viewport().set_input_as_handled()
 		if button.pressed and button.ctrl_pressed \
 				and button.button_index in [
@@ -284,6 +321,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			_refresh_tools()
 			get_viewport().set_input_as_handled()
 		if button.pressed and not button.ctrl_pressed \
+				and _tools.active_tool == "builder" \
+				and button.button_index in [
+					MOUSE_BUTTON_WHEEL_UP,
+					MOUSE_BUTTON_WHEEL_DOWN]:
+			var direction := 1
+			if button.button_index == MOUSE_BUTTON_WHEEL_UP:
+				direction = -1
+			_cycle_blueprint(direction)
+			get_viewport().set_input_as_handled()
+		if button.pressed and not button.ctrl_pressed \
 				and _tools.active_tool == "planter_trowel" \
 				and button.button_index in [
 					MOUSE_BUTTON_WHEEL_UP,
@@ -296,16 +343,486 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
+
+# --- Base office wiring (slice 8 batch 5) ---
+#
+# Prompt priority: carry put-down, doorway, forge, base
+# interactable / builder, then glove/tool. A plant never
+# steals a portal; storage never steals a doorway.
+
+## Camera aim on the player's story floor (web ground
+## ray, y=0; upper stories aim at their floor — DRAFT
+## adaptation). Touch fallback: a point in front, so
+## USE can always place (desktop never the only path).
+func _aim_point() -> Vector3:
+	var camera := _player.camera()
+	var origin := camera.global_position
+	var direction := -camera.global_transform.basis.z
+	var story := roundi(_player.global_position.y
+		/ BioForgeStructures.STORY_HEIGHT)
+	var floor_y := float(story) \
+		* BioForgeStructures.STORY_HEIGHT
+	if direction.y < -0.05:
+		var t := (floor_y - origin.y) / direction.y
+		if t > 0.0 and t <= 12.0:
+			var point := origin + direction * t
+			if Vector2(point.x, point.z).distance_to(Vector2(
+					_player.global_position.x,
+					_player.global_position.z)) <= 7.5:
+				return Vector3(point.x, floor_y, point.z)
+	var forward := -_player.global_transform.basis.z
+	forward.y = 0.0
+	forward = forward.normalized()
+	var fallback := _player.global_position + forward * 2.2
+	return Vector3(fallback.x, floor_y, fallback.z)
+
+
+func _facing() -> Vector2:
+	var forward := -_player.camera().global_transform.basis.z
+	var flat := Vector2(forward.x, forward.z)
+	if flat.length() < 0.01:
+		var body := -_player.global_transform.basis.z
+		flat = Vector2(body.x, body.z)
+	return flat.normalized()
+
+
+func _blueprint_active() -> bool:
+	if _tools.active_tool == "builder":
+		return true
+	return _tools.active_tool == "harvest_glove" \
+		and _world.base_office.is_hand_placeable(
+			_world.base_office.selected_blueprint)
+
+
+func _ground_verdict() -> Dictionary:
+	return _world.base_office.ground_verdict(
+		_world.base_office.selected_blueprint,
+		_aim_point(), _facing(), _inventory)
+
+
+func _poll_prompt() -> void:
+	_doorway = {}
+	_forge_target = {}
+	_harvest_target = {}
+	_tool_target = {}
+	_base_target = {}
+	_builder_special = {}
+	var label := ""
+	if _world.base_office.carrying():
+		var verdict := _world.base_office.carry_verdict(
+			_aim_point(), _facing())
+		var entity: Dictionary = _world.base_office.carry["entity"]
+		var name := String(BioForgeItemData.def_of(
+			String(entity["type"])).get("name", entity["type"]))
+		label = "E — Set down the " + name
+		if not bool(verdict.get("ghost_valid", false)):
+			label += " (" + String(verdict.get("reason", "")) + ")"
+		_hud.set_prompt(label)
+		_update_stance_hint()
+		return
+	_doorway = _world.nearest_doorway(_player.global_position)
+	if _doorway.is_empty():
+		_forge_target = _world.nearest_forge(
+			_player.global_position)
+	if _doorway.is_empty() and _forge_target.is_empty():
+		_base_target = _world.base_office.nearest_interactable(
+			_player.global_position, _tools.active_tool)
+		if _tools.active_tool == "harvest_glove":
+			_harvest_target = _world.nearest_harvestable(
+				_player.global_position)
+		if _tools.active_tool == "striker":
+			var weapon := _equipment.drawn_weapon(_inventory)
+			if not weapon.is_empty():
+				_tool_target = _world.tool_office.striker_target(
+					_player.global_position, weapon)
+		if _tools.active_tool not in ["harvest_glove", "striker",
+				"builder"]:
+			_tool_target = _world.tool_office.nearest_tool_target(
+				_player.global_position, _tools.active_tool)
+		if _tools.active_tool == "builder":
+			var camera := _player.camera()
+			_builder_special = _world.base_office.builder_target(
+				_player.global_position, camera.global_position,
+				-camera.global_transform.basis.z, _facing(),
+				_inventory)
+	label = String(_doorway.get("label", ""))
+	if label.is_empty():
+		label = String(_forge_target.get("label", ""))
+	if label.is_empty() and not _base_target.is_empty():
+		# A close plant keeps the glove; storage a step
+		# farther does not steal the harvest.
+		var harvest_wins := not _harvest_target.is_empty() \
+			and float(_base_target.get("distance", 99.0)) > 1.6
+		if not harvest_wins:
+			label = String(_base_target.get("label", ""))
+	if label.is_empty() and _tools.active_tool == "builder":
+		if not _builder_special.is_empty():
+			label = String(_builder_special.get("label", ""))
+		if label.is_empty():
+			var verdict := _ground_verdict()
+			var name := String(BioForgeItemData.def_of(
+				_world.base_office.selected_blueprint)
+				.get("name", ""))
+			label = "E — Grow " + name
+			if not bool(verdict.get("ghost_valid", false)):
+				label += " (" + String(
+					verdict.get("reason", "")) + ")"
+	if label.is_empty() and _blueprint_active() \
+			and _tools.active_tool == "harvest_glove" \
+			and _inventory.has(
+				_world.base_office.selected_blueprint):
+		var verdict := _ground_verdict()
+		if bool(verdict.get("ghost_valid", false)):
+			var name := String(BioForgeItemData.def_of(
+				_world.base_office.selected_blueprint)
+				.get("name", ""))
+			label = "E — Set down " + name + " (by hand)"
+	if label.is_empty():
+		label = String(_harvest_target.get("label", ""))
+	if label.is_empty():
+		label = String(_tool_target.get("label", ""))
+	if _hud.forge_panel.is_open() or _hud.base_panel.is_open():
+		label = ""
+	_hud.set_prompt(label)
+	_update_stance_hint()
+	_refresh_blueprint()
+
+
+## Ghost follows the same verdict the click will use.
+func _update_ghost() -> void:
+	if _hud.forge_panel.is_open() or _hud.base_panel.is_open():
+		_world.clear_ghost()
+		return
+	if _world.base_office.carrying():
+		var verdict := _world.base_office.carry_verdict(
+			_aim_point(), _facing())
+		var entity: Dictionary = _world.base_office.carry["entity"]
+		_world.set_ghost(String(entity["type"]),
+			verdict["world_position"],
+			float(verdict["rotation"]),
+			bool(verdict["ghost_valid"]))
+		return
+	if not _blueprint_active():
+		_world.clear_ghost()
+		return
+	if _tools.active_tool == "builder" \
+			and not _builder_special.is_empty():
+		var spot: Dictionary = _builder_special["spot"]
+		_world.set_ghost(
+			_world.base_office.selected_blueprint,
+			spot["world_position"], float(spot["rotation"]),
+			bool(_builder_special["ghost_valid"]))
+		return
+	var verdict := _ground_verdict()
+	_world.set_ghost(_world.base_office.selected_blueprint,
+		verdict["world_position"], float(verdict["rotation"]),
+		bool(verdict["ghost_valid"]))
+
+
+func _refresh_blueprint() -> void:
+	var type := _world.base_office.selected_blueprint
+	var name := String(BioForgeItemData.def_of(type)
+		.get("name", type))
+	var text := "Blueprint: " + name + " ×" \
+		+ str(_inventory.count_of(type))
+	if _tools.active_tool == "harvest_glove" \
+			and _world.base_office.is_hand_placeable(type):
+		text += " · by hand"
+	_hud.set_blueprint(text, _blueprint_active()
+		and not _world.base_office.carrying())
+
+
+func _refresh_carry() -> void:
+	if not _world.base_office.carrying():
+		_hud.set_carry("")
+		return
+	var entity: Dictionary = _world.base_office.carry["entity"]
+	var name := String(BioForgeItemData.def_of(
+		String(entity["type"])).get("name", entity["type"]))
+	_hud.set_carry("Carrying the " + name
+		+ " — E sets it down")
+
+
+func _cycle_blueprint(direction: int) -> void:
+	if _world.base_office.carrying():
+		return
+	_world.base_office.cycle_blueprint(direction)
+	_refresh_blueprint()
+	_refresh_tools()
+
+
+## Blueprint select (forge/pouch click, web law): load
+## the builder, or the glove for hand-placeables.
+func _select_blueprint(item_id: String) -> void:
+	if _world.base_office.carrying():
+		return
+	if not _world.base_office.select_blueprint(item_id):
+		_hud.set_status("No Blueprint — " + item_id
+			+ " is not a grown structure.")
+		return
+	if _hud.forge_panel.is_open():
+		_hud.forge_panel.close()
+	var name := String(BioForgeItemData.def_of(item_id)
+		.get("name", item_id))
+	if _tools.unlocked(_inventory).has("builder"):
+		_tools.select("builder", _inventory)
+		_hud.set_status("Blueprint Loaded — " + name
+			+ " on the Bio-Builder. Aim the ghost, E grows it.")
+	if not _tools.unlocked(_inventory).has("builder"):
+		if _world.base_office.is_hand_placeable(item_id):
+			_tools.select("harvest_glove", _inventory)
+			_hud.set_status("Blueprint Loaded — " + name
+				+ " sets down by hand, no builder needed.")
+		if not _world.base_office.is_hand_placeable(item_id):
+			_hud.set_status("Blueprint Loaded — " + name
+				+ " waits for the Bio-Builder module.")
+	_refresh_blueprint()
+	_refresh_tools()
+
+
+func _place_blueprint() -> void:
+	var result := _world.base_office.place_selected(
+		_inventory, _aim_point(), _player.global_position,
+		_facing(), _builder_special)
+	_hud.set_status(String(result.get("title", "")) + " — "
+		+ String(result.get("body", "")))
+	_refresh_pouch()
+	_refresh_blueprint()
+
+
+func _put_down_carry() -> void:
+	var result := _world.base_office.put_down_carry(
+		_aim_point(), _facing())
+	_hud.set_status(String(result.get("title", "")) + " — "
+		+ String(result.get("body", "")))
+	_refresh_carry()
+	_refresh_blueprint()
+
+
+func _cancel_carry() -> void:
+	if not _world.base_office.carrying():
+		return
+	var result := _world.base_office.cancel_carry()
+	_hud.set_status(String(result.get("title", "")) + " — "
+		+ String(result.get("body", "")))
+	_refresh_carry()
+	_refresh_blueprint()
+
+
+## Base interactable dispatch: panels open, immediate
+## verbs work in place.
+func _work_base_target() -> void:
+	var verb := String(_base_target.get("verb", ""))
+	if verb == "open_panel":
+		_panel_target = _base_target
+		_hud.base_panel.show_view(_world.base_office.panel_view(
+			_panel_target, _inventory))
+		_player.controls_locked = true
+		_player.set_look_captured(false)
+		_hud.set_prompt("")
+		return
+	var structure: Dictionary = _base_target["structure"]
+	if verb == "sleep":
+		if not BioForgeBaseOffice.is_sleep_hour(_sky.phase):
+			_hud.set_status("Slumber Husk — Sleep comes at "
+				+ "dusk or in the night. The husk waits, "
+				+ "breathing slow.")
+			return
+		_sky.set_phase(BioForgeBaseOffice.SLUMBER_DAWN_PHASE)
+		_player.stamina = BioForgePlayerController.MAX_STAMINA
+		_hud.set_vitals(_player.health, _player.stamina)
+		_hud.set_status("Slumber — You fold into the husk "
+			+ "and the night passes over the camp. You wake "
+			+ "at first light, stamina whole.")
+		_update_zone_label(_zone_coords)
+		return
+	if verb == "dye":
+		var result := _world.base_office.dye_banner(
+			_base_target, _inventory)
+		_hud.set_status(String(result["title"]) + " — "
+			+ String(result["body"]))
+		_refresh_pouch()
+		return
+	if verb == "tend_mound":
+		var result := _world.base_office.tend_mound(
+			_base_target, _inventory)
+		for line: Array in result.get("lines", []):
+			_collect(String(line[0]), int(line[1]),
+				_player.global_position)
+		_hud.set_status(String(result["title"]) + " — "
+			+ String(result["body"]))
+		_refresh_pouch()
+		return
+	if verb == "climb":
+		var result := _world.base_office.climb_ladder(
+			_base_target, _player.global_position,
+			roundi(_player.global_position.y
+				/ BioForgeStructures.STORY_HEIGHT))
+		if not bool(result.get("ok", false)):
+			_hud.set_status(String(result["title"]) + " — "
+				+ String(result["body"]))
+			return
+		_player.teleport_to(result["position"],
+			_player.rotation.y)
+		_hud.set_status("Vine Ladder — Hand over hand, "
+			+ "the grown rungs hold.")
+		return
+	if verb == "warm":
+		_hud.set_status("Hearthpod — Warmth without flame. "
+			+ "The pod breathes heat into your hands; camp "
+			+ "feels like a place.")
+		return
+	if verb == "listen":
+		_hud.set_status("Bone Chime Sentinel — Hollow straw "
+			+ "on silk, still. It will ring if hunters "
+			+ "cross within 25 m.")
+		return
+	if verb == "tunnel":
+		_hud.set_status("BioTunnel — The membrane stirs. "
+			+ "Pairing and travel ride the Departure seam; "
+			+ "the mouth itself is grown and waiting.")
+		return
+
+
+func _refresh_base_panel() -> void:
+	if _panel_target.is_empty():
+		return
+	_hud.base_panel.show_view(_world.base_office.panel_view(
+		_panel_target, _inventory))
+
+
+func _on_base_panel_closed() -> void:
+	_panel_target = {}
+	if not _hud.forge_panel.is_open():
+		_player.controls_locked = false
+
+
+func _on_base_line(action: String, item_id: String) -> void:
+	if _panel_target.is_empty():
+		return
+	var result: Dictionary = {}
+	var workers := {
+		"deposit": func() -> Dictionary:
+			return _world.base_office.deposit(
+				_panel_target, item_id, _inventory),
+		"withdraw": func() -> Dictionary:
+			return _world.base_office.withdraw(
+				_panel_target, item_id, _inventory),
+		"plant": func() -> Dictionary:
+			return _world.base_office.plant_in_planter(
+				_panel_target, item_id, _inventory),
+		"take_tenant": func() -> Dictionary:
+			return _world.base_office.take_tenant(
+				_panel_target, _inventory),
+		"mount": func() -> Dictionary:
+			return _world.base_office.mount_cap(
+				_panel_target, item_id, _inventory),
+		"unmount": func() -> Dictionary:
+			return _world.base_office.unmount_cap(
+				_panel_target, item_id),
+	}
+	var worker: Callable = workers.get(action, Callable())
+	if not worker.is_valid():
+		return
+	result = worker.call()
+	for line: Array in result.get("lines", []):
+		_collect(String(line[0]), int(line[1]),
+			_player.global_position)
+	if not String(result.get("title", "")).is_empty():
+		_hud.set_status(String(result["title"]) + " — "
+			+ String(result.get("body", "")))
+	_refresh_pouch()
+	_refresh_base_panel()
+
+
+func _on_base_footer(action_id: String) -> void:
+	if _panel_target.is_empty():
+		return
+	if action_id == "move":
+		var result := _world.base_office.lift_carry(
+			_panel_target)
+		_hud.base_panel.close()
+		_hud.set_status(String(result["title"]) + " — "
+			+ String(result["body"]))
+		_refresh_carry()
+		_refresh_blueprint()
+		return
+	var result: Dictionary = {}
+	if action_id == "upgrade":
+		result = _world.base_office.upgrade_storage(
+			_panel_target, _inventory)
+	if action_id == "feed_bin":
+		result = _world.base_office.feed_wall_bin(
+			_panel_target, _inventory)
+	if action_id == "harvest_bin":
+		result = _world.base_office.harvest_wall_bin(
+			_panel_target)
+	for line: Array in result.get("lines", []):
+		_collect(String(line[0]), int(line[1]),
+			_player.global_position)
+	if not String(result.get("title", "")).is_empty():
+		_hud.set_status(String(result["title"]) + " — "
+			+ String(result["body"]))
+	_refresh_pouch()
+	_refresh_base_panel()
+
+
+## Solvent on a structure: reclaim ledger through the
+## pouch, overflow at the feet (web law).
+func _dissolve_target_structure() -> void:
+	var result := _world.base_office.dissolve_structure(
+		_tool_target)
+	_tool_target = {}
+	_hud.set_prompt("")
+	if not bool(result.get("ok", false)):
+		_hud.set_status(String(result.get("title", ""))
+			+ " — " + String(result.get("body", "")))
+		return
+	var names: Array[String] = []
+	for line: Array in result["lines"]:
+		_collect(String(line[0]), int(line[1]),
+			_player.global_position)
+		names.append(String(BioForgeItemData.def_of(
+			String(line[0])).get("name", line[0]))
+			+ " ×" + str(int(line[1])))
+	_hud.set_status("Dissolved — The " + String(result["name"])
+		+ " returns to the pouch: " + ", ".join(names) + ".")
+	_refresh_pouch()
+	_refresh_blueprint()
+
+
 ## E / USE dispatch: doorway first, forge second, glove
 ## last (a plant never steals a portal or a workstation).
 func _work_interact() -> void:
-	if _hud.forge_panel.is_open():
+	if _hud.forge_panel.is_open() or _hud.base_panel.is_open():
+		return
+	if _world.base_office.carrying():
+		_put_down_carry()
 		return
 	if not _doorway.is_empty():
 		_work_doorway()
 		return
 	if not _forge_target.is_empty():
 		_open_forge()
+		return
+	if not _base_target.is_empty():
+		var harvest_wins := not _harvest_target.is_empty() \
+			and float(_base_target.get("distance", 99.0)) > 1.6
+		if not harvest_wins:
+			_work_base_target()
+			return
+	if _tools.active_tool == "builder":
+		_place_blueprint()
+		return
+	if _tools.active_tool == "harvest_glove" \
+			and _blueprint_active() \
+			and _inventory.has(
+				_world.base_office.selected_blueprint) \
+			and bool(_ground_verdict().get("ghost_valid", false)) \
+			and (_harvest_target.is_empty()
+				or float(_harvest_target.get(
+					"distance", 0.0)) > 1.6):
+		_place_blueprint()
 		return
 	if _tools.active_tool != "harvest_glove":
 		_work_tool()
@@ -336,6 +853,10 @@ func _work_interact() -> void:
 ## Select a gauntlet slot by index (keys 1-7 / touch
 ## tiles): locked slots refuse in the web's words.
 func _select_tool_index(index: int) -> void:
+	if _world.base_office.carrying():
+		_hud.set_status("Hands Full — Set the carried "
+			+ "structure down (or put it back) first.")
+		return
 	var tool_id := BioForgeTools.tool_at(index)
 	if tool_id.is_empty():
 		return
@@ -352,7 +873,10 @@ func _select_tool_index(index: int) -> void:
 		return
 	_tool_target = {}
 	_harvest_target = {}
+	_base_target = {}
+	_builder_special = {}
 	_refresh_tools()
+	_refresh_blueprint()
 
 
 ## Tool bar render: active lit, locked dimmed, readout
@@ -388,11 +912,19 @@ func _refresh_tools() -> void:
 					"name", weapon["item_id"])) \
 				+ " (" + String(weapon["kind"]) + " drawn; " \
 				+ "7/wheel swaps)"
-	var seams := {
-		"taming_lure": " — taming verb lands batch 6",
-		"builder": " — placement lands batch 5",
-	}
-	readout += String(seams.get(_tools.active_tool, ""))
+	if _tools.active_tool == "taming_lure":
+		readout += " — taming verb lands batch 6"
+	if _tools.active_tool == "builder":
+		var type := _world.base_office.selected_blueprint
+		readout += " — " + String(BioForgeItemData.def_of(type)
+			.get("name", type)) + " ×" \
+			+ str(_inventory.count_of(type)) \
+			+ " (wheel/↑↓ cycles blueprint)"
+	if _tools.active_tool == "harvest_glove" \
+			and _blueprint_active():
+		var type := _world.base_office.selected_blueprint
+		readout += " — " + String(BioForgeItemData.def_of(type)
+			.get("name", type)) + " sets down by hand"
 	_hud.set_tools(active_index, unlocked_indices, readout)
 
 
@@ -405,14 +937,13 @@ func _work_tool() -> void:
 	if tool_id == "striker":
 		_work_striker()
 		return
-	if tool_id in ["taming_lure", "builder"]:
-		var batches := {
-			"taming_lure": "batch 6 (taming/companions)",
-			"builder": "batch 5 (storage/base building)",
-		}
+	if tool_id == "builder":
+		_place_blueprint()
+		return
+	if tool_id == "taming_lure":
 		_hud.set_status(BioForgeTools.tool_name(tool_id)
 			+ " — the slot stands ready; its verb lands in "
-			+ String(batches[tool_id]) + ".")
+			+ "batch 6 (taming/companions).")
 		return
 	if _tool_target.is_empty():
 		if tool_id == "planter_trowel":
@@ -434,6 +965,9 @@ func _work_tool() -> void:
 			return
 		if kind == "fauna":
 			_dissolve_target_creature()
+			return
+		if kind == "structure":
+			_dissolve_target_structure()
 			return
 
 
@@ -693,6 +1227,8 @@ func _update_zone_label(coords: Vector2i) -> void:
 ## E at a station). Opening releases mouse capture and
 ## rests movement keys; the world keeps living.
 func _toggle_forge() -> void:
+	if _world.base_office.carrying() or _hud.base_panel.is_open():
+		return
 	if _hud.forge_panel.is_open():
 		_hud.forge_panel.close()
 		return
@@ -710,7 +1246,8 @@ func _open_forge() -> void:
 
 
 func _on_forge_closed() -> void:
-	_player.controls_locked = false
+	if not _hud.base_panel.is_open():
+		_player.controls_locked = false
 
 
 func _refresh_forge() -> void:
@@ -765,8 +1302,16 @@ func _commit_craft(recipe_id: String) -> void:
 			+ "in the " + shield_name \
 			+ " — dropped things will drift to you while " \
 			+ "it is worn."
+	# Forge auto-select (web): a fresh storage pod or
+	# sample rack loads its own blueprint.
+	if String(result["output_id"]) in ["storage_pod",
+			"sample_rack"]:
+		_world.base_office.select_blueprint(
+			String(result["output_id"]))
+		status += " Blueprint loaded — set it down by hand."
 	_hud.set_status(status)
 	_refresh_forge()
+	_refresh_blueprint()
 
 
 ## Grow Prerequisites (web handleGrowPrerequisites): access
