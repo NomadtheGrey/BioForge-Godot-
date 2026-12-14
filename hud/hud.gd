@@ -18,6 +18,9 @@ signal tool_selected(index: int)
 signal left_hand_tapped
 signal brace_changed(active: bool)
 signal stance_tapped
+signal blueprint_cycle(direction: int)
+signal blueprint_selected(item_id: String)
+signal carry_cancelled
 
 @onready var _status: Label = $Status
 @onready var _zone_label: Label = $ZoneLabel
@@ -32,6 +35,11 @@ var _pouch_panel: PanelContainer
 var _pouch_lines: VBoxContainer
 var _pouch_title: Label
 var forge_panel: BioForgeForgePanel
+var base_panel: BioForgeBasePanel
+var _blueprint_bar: HBoxContainer
+var _blueprint_label: Label
+var _carry_banner: HBoxContainer
+var _carry_label: Label
 var _tool_buttons: Array[Button] = []
 var _tool_readout: Label
 var _left_hand_button: Button
@@ -144,6 +152,69 @@ func _ready() -> void:
 	add_child(forge_button)
 	forge_panel = BioForgeForgePanel.new()
 	add_child(forge_panel)
+	base_panel = BioForgeBasePanel.new()
+	add_child(base_panel)
+	# Blueprint bar (batch 5): prev/next + selected grown
+	# structure, the touch path for wheel/Up/Down cycling.
+	# Shown while the builder (or a hand-placeable glove
+	# blueprint) is active; validity word rides the label.
+	_blueprint_bar = HBoxContainer.new()
+	_blueprint_bar.anchor_left = 0.5
+	_blueprint_bar.anchor_right = 0.5
+	_blueprint_bar.offset_left = -330.0
+	_blueprint_bar.offset_right = 330.0
+	_blueprint_bar.offset_top = 24.0
+	_blueprint_bar.offset_bottom = 76.0
+	_blueprint_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	_blueprint_bar.add_theme_constant_override("separation", 8)
+	add_child(_blueprint_bar)
+	var prev_button := Button.new()
+	prev_button.text = "◀"
+	prev_button.custom_minimum_size = Vector2(56, 48)
+	prev_button.add_theme_font_size_override("font_size", 20)
+	prev_button.pressed.connect(func() -> void:
+		blueprint_cycle.emit(-1))
+	_blueprint_bar.add_child(prev_button)
+	_blueprint_label = Label.new()
+	_blueprint_label.custom_minimum_size = Vector2(420, 48)
+	_blueprint_label.horizontal_alignment = \
+		HORIZONTAL_ALIGNMENT_CENTER
+	_blueprint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_blueprint_label.add_theme_font_size_override("font_size", 18)
+	_blueprint_bar.add_child(_blueprint_label)
+	var next_button := Button.new()
+	next_button.text = "▶"
+	next_button.custom_minimum_size = Vector2(56, 48)
+	next_button.add_theme_font_size_override("font_size", 20)
+	next_button.pressed.connect(func() -> void:
+		blueprint_cycle.emit(1))
+	_blueprint_bar.add_child(next_button)
+	_blueprint_bar.visible = false
+	# Carry banner (batch 5 movable vaults): what is on
+	# your back, and the touch cancel that puts it home.
+	_carry_banner = HBoxContainer.new()
+	_carry_banner.anchor_left = 0.5
+	_carry_banner.anchor_right = 0.5
+	_carry_banner.offset_left = -330.0
+	_carry_banner.offset_right = 330.0
+	_carry_banner.offset_top = 84.0
+	_carry_banner.offset_bottom = 136.0
+	_carry_banner.alignment = BoxContainer.ALIGNMENT_CENTER
+	_carry_banner.add_theme_constant_override("separation", 8)
+	add_child(_carry_banner)
+	_carry_label = Label.new()
+	_carry_label.custom_minimum_size = Vector2(430, 48)
+	_carry_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_carry_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_carry_label.add_theme_font_size_override("font_size", 17)
+	_carry_banner.add_child(_carry_label)
+	var cancel_button := Button.new()
+	cancel_button.text = "Put it back"
+	cancel_button.custom_minimum_size = Vector2(140, 48)
+	cancel_button.pressed.connect(func() -> void:
+		carry_cancelled.emit())
+	_carry_banner.add_child(cancel_button)
+	_carry_banner.visible = false
 	# Tool bar (slice 8 batch 3): seven gauntlet slots,
 	# web keys 1-7 and touch tiles the same verb. Locked
 	# slots stand dimmed; selecting one refuses in main
@@ -265,6 +336,18 @@ func set_radar(text: String) -> void:
 	_radar_label.text = text
 
 
+## Blueprint bar text/visibility from main (batch 5).
+func set_blueprint(text: String, shown: bool) -> void:
+	_blueprint_label.text = text
+	_blueprint_bar.visible = shown
+
+
+## Carry banner text; "" hides it (batch 5).
+func set_carry(text: String) -> void:
+	_carry_label.text = text
+	_carry_banner.visible = not text.is_empty()
+
+
 func set_status(text: String) -> void:
 	_status.text = text
 
@@ -315,16 +398,31 @@ func set_pouch(title: String, lines: Array) -> void:
 	_pouch_title.text = title
 	for child: Node in _pouch_lines.get_children():
 		if child != _pouch_title:
+			_pouch_lines.remove_child(child)
 			child.queue_free()
 	for line: Array in lines:
-		var def := BioForgeItemData.def_of(String(line[0]))
-		var label := Label.new()
-		label.text = String(def.get("name", line[0])) \
+		var item_id := String(line[0])
+		var def := BioForgeItemData.def_of(item_id)
+		var text := String(def.get("name", item_id)) \
 			+ "  ×" + str(int(line[1]))
 		# WORN state-word (batch 4 gear grammar), when
 		# main supplies one as the line's third element.
 		if line.size() > 2 and not String(line[2]).is_empty():
-			label.text += "  · " + String(line[2])
+			text += "  · " + String(line[2])
+		# Structure rows are blueprint selectors (batch 5,
+		# web inventory click): tap to load the builder.
+		if String(def.get("category", "")) == "structure":
+			var button := Button.new()
+			button.text = text + "  · blueprint"
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.custom_minimum_size = Vector2(0, 40)
+			button.add_theme_font_size_override("font_size", 16)
+			button.pressed.connect(func() -> void:
+				blueprint_selected.emit(item_id))
+			_pouch_lines.add_child(button)
+			continue
+		var label := Label.new()
+		label.text = text
 		label.add_theme_font_size_override("font_size", 17)
 		label.add_theme_color_override(
 			"font_color", def.get("color", Color.WHITE))

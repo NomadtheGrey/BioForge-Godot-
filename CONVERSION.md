@@ -381,6 +381,56 @@ new features; terrain PARKED, grid-look stays for now):
       effects named seams (spore/marsh spent); light
       energies + shade brightness DRAFT re-bases; terrain
       height for held light rides carving.
+      Batch 5 LANDED 2026-12-13: storage + player-grown
+      base building. Builder placement (world/base_office.gd):
+      blueprint cycle from structure items (pens excluded —
+      Clarissa's slice behind parity; heart tile/world set
+      excluded), forge auto-select for fresh storage pod/
+      sample rack + forge/pouch blueprint select, ghost
+      green/red on the same verdict as the click, web grid/
+      edge-panel/ground-layer occupancy, panel stacking,
+      ceiling/base-panel/base-ceiling/grow-ceiling, vine
+      ladder place/extend/climb, hand-placement exemption
+      (pod/rack/BioTunnel by glove), costs consumed only
+      after validity, surface-only refusals in web words.
+      Storage (items/storage.gd): pod 16/25, hutch 32/50,
+      vault 64/100 kinds/per-stack verbatim; sample rack
+      24/25 samples-only, never upgrades/clusters; adjacency
+      cluster pooling derived live (2.6 m connected groups,
+      slots sum, deepest per-stack shown, physical stacks
+      bounded per pod); deposit/withdraw/upgrade panel
+      (hud/base_panel.gd, tap-to-move touch parity); slotted
+      upgrades refuse deposit. Movable vaults whole: lift/
+      carry/put-down/cancel, kit inert while carrying, quit
+      mid-haul parks a projection at the feet. Buildables
+      wave renders/collides per web radii: floors/walls
+      (rootweave/chitin/saltglass)/iris door (pass >65%),
+      hearthpod, planter (timestamp growth, pot scale),
+      Bone Chime Sentinel (25 m warn, 60 s cooldown, text
+      warning; sound slice owns the bell), Mycologist's
+      Wall (cap mounts, glow caps, compost bin timestamp
+      catch-up), Slumber Husk (dusk/night gate, wake phase
+      0.26, stamina whole; shower/hermit systems unbuilt,
+      named seam), plus generic placement for the rest of
+      the grown set. Culture Vat line: body/placement/
+      movable/dissolve land here; gestation/soup/hatching/
+      tier growth ride taming batch 6. BioTunnel line:
+      mouth placement + one-pair/two-mouth rule land here;
+      pairing/travel/Departure remain the named seam.
+      Structure dissolve reclaim (contents, tenant, mounted
+      caps, tier kits, structure item; overflow drops;
+      world-grown refusals). State save-ready: parked store
+      gains additive player_structures + removed_structures
+      per zone (contents ride inside entities; no version
+      bump, no save system yet). Driven test 52/52, boot
+      300 clean exit 0, base-a.png/base-b.png grown-base
+      screenshots under Xvfb, sim ~39 ms/step home 3x3
+      headless (batch 4 was ~43). Limits: snap-trap turret
+      defense verb, banner dye order ported but dye tint
+      DRAFT, ghost aim story-floor adaptation DRAFT,
+      structure silhouettes DRAFT until pin pass, chime
+      sound rides P6, vat gestation + BioTunnel travel
+      seams as above, pens NOT built.
 - [ ] 9. Saves, settings, export presets (web/.exe/.apk).
 - [ ] P6. Sound (last).
 - [ ] 7. Pens + managed breeding (Clarissa's request) — behind
