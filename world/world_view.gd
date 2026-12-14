@@ -201,6 +201,12 @@ var pending_chime_warnings: Array = []
 ## Companion office (slice 8 batch 6): lure verdicts,
 ## orders, sheds, hearth clocks. Wired in setup().
 var companion_office := BioForgeCompanionOffice.new()
+## Pen office (Clarissa's pens, 2026-12-14): yards,
+## residents, fed cycles, the teaching panel. Wired
+## in setup(); stepped at 1 Hz beside the chimes.
+var pen_office := BioForgePenOffice.new()
+## Pen births waiting for main to announce.
+var pending_pen_births: Array = []
 ## Loose drops, wired by main: guard-collectors read the
 ## snapshot and the world removes what they fetch;
 ## pending_collected credits through main's pouch gain.
@@ -240,6 +246,7 @@ func setup(seed_value: String, camera: Camera3D) -> void:
 	tool_office.world = self
 	base_office.world = self
 	companion_office.world = self
+	pen_office.world = self
 	_ghost_node = Node3D.new()
 	_ghost_node.name = "PlacementGhost"
 	_ghost_node.visible = false
@@ -666,6 +673,8 @@ func step_simulation(delta: float) -> void:
 	var chime_due := _chime_accum >= 1.0
 	if chime_due:
 		_chime_accum = 0.0
+	if chime_due:
+		_step_pens()
 	for record: Dictionary in _zones.values():
 		_step_structures(record, delta)
 		if chime_due:
@@ -674,6 +683,21 @@ func step_simulation(delta: float) -> void:
 		for plant: Dictionary in record["plants"]:
 			_step_plant_growth(plant, delta)
 			_place_plant(record, plant)
+
+
+## Clarissa's pens at 1 Hz: settle fed cycles against
+## the timestamp clock, spawn the young where they were
+## born, park the records they changed, and queue the
+## announcement for main. The managed layer is taught,
+## so a birth is told — the wild layers stay silent.
+func _step_pens() -> void:
+	var births := pen_office.step(now_ms())
+	for birth: Dictionary in births:
+		spawn_creature(birth["record"], birth["entity"])
+		park_record_now(birth["record"])
+		pending_pen_births.append({
+			"title": birth["title"], "body": birth["body"],
+		})
 
 
 ## One record's creatures, with the sweeps: dissolve
@@ -1188,6 +1212,13 @@ func _move_toward(
 	if float(body.get("altitude", 0.0)) <= 1.0:
 		landed = BioForgeStructures.resolve_fauna_panel_step(
 			landed, 0.35, record["data"].get("structures", []))
+	# Pen containment (Clarissa's pens): a resident
+	# roams its yard's whole union and no farther.
+	# Followers are visitors and pass through whole.
+	if bool(entity.get("is_tamed", false)) \
+			and String(entity.get("command", "")) != "follow":
+		landed = pen_office.contain(
+			String(entity["id"]), record, landed)
 	creature["local_position"] = landed
 	return true
 
@@ -2999,11 +3030,19 @@ func count_structures_everywhere(type: String) -> int:
 ## never promises a refused spot.
 func set_ghost(
 	type: String, world_position: Vector3,
-	rotation_y: float, valid: bool
+	rotation_y: float, valid: bool,
+	extra_rings: Array = []
 ) -> void:
 	if _ghost_node == null:
 		return
-	var key := type + "|" + str(valid)
+	var key := type + "|" + str(valid) + "|" \
+		+ str(extra_rings.size())
+	for ring: Vector2 in extra_rings:
+		key += "|" + str(snappedf(ring.x, 0.1)) \
+			+ "," + str(snappedf(ring.y, 0.1))
+	if not extra_rings.is_empty():
+		key += "@" + str(snappedf(world_position.x, 0.1)) \
+			+ "," + str(snappedf(world_position.z, 0.1))
 	if key != _ghost_key:
 		_ghost_key = key
 		for child: Node in _ghost_node.get_children():
@@ -3023,6 +3062,7 @@ func set_ghost(
 			"planter": {"species": ""},
 			"wall": {"mounted": []},
 			"mound": {"stock": 0},
+			"pen": {"trough": 0, "cycles": {}},
 		}
 		for part: Dictionary in BioForgeStructures.parts_for(
 				sample):
@@ -3035,6 +3075,24 @@ func set_ghost(
 				.part_transform(part, Vector3.ZERO,
 					Basis.IDENTITY, 0.0)
 			_ghost_node.add_child(instance)
+		# The merged outline (pen teaching): rings of
+		# the pens this placement would join, drawn at
+		# their own centres so the yard reads as one
+		# place before the pen exists.
+		for ring: Vector2 in extra_rings:
+			var ring_part := BioForgeStructures.part(
+				"torus",
+				Vector3(11.98, 11.98, 0.18),
+				Vector3(ring.x - world_position.x, 0.12,
+					ring.y - world_position.z),
+				"65a30d", Basis(Vector3.RIGHT, PI / 2.0))
+			var ring_instance := MeshInstance3D.new()
+			ring_instance.mesh = _mesh("torus")
+			ring_instance.material_override = material
+			ring_instance.transform = BioForgeBodyBuilder \
+				.part_transform(ring_part, Vector3.ZERO,
+					Basis.IDENTITY, 0.0)
+			_ghost_node.add_child(ring_instance)
 	_ghost_node.global_position = world_position
 	_ghost_node.rotation = Vector3(0, rotation_y, 0)
 	_ghost_node.visible = true
