@@ -649,9 +649,13 @@ new features; terrain PARKED, grid-look stays for now):
       hand-b.png (panel teaching). Next: itch/Steam.
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-14: slices 1-6 + parity P2-P6 + slice 8 batches 1-6 + slice 9 saves/settings/exports + slice 7 pens + Player's Hand landed on wip — parity complete, pens and dial built, itch/Steam next; earlier slices 1-6 landed (74ba0b6,
+Status as of 2026-12-14: slices 1-6 + parity P2-P6 + slice 8 batches 1-6 + slice 9 saves/settings/exports + slice 7 pens + Player's Hand landed — parity complete, pens and dial built; earlier slices 1-6 landed (74ba0b6,
 b1518c6, 78b6861, 7e3b145, 11 family landings ending 61a0545,
-slice 6 a5314b4+b59154d); main holds only the initial commit.
+slice 6 a5314b4+b59154d). FIRST wip→main merge done 2026-12-14 on
+Adam's word: PR #1, main e8c5d63, tree identical to wip 1c01f52.
+Next: export templates (web/.exe/.apk — presets parse, templates
+missing on this machine), then itch/Steam decision (slice 10);
+itch copy still serves the stale October web build.
 Glow pass landed 2026-12-13 (see known gaps). PARITY RULE
 (Adam, 2026-12-13): get the Godot build back to the web
 version's state before slice 7 — no new features on a world
@@ -718,3 +722,25 @@ tracker home over repo copy, local over Drive mirrors.
   solid.
 - No swim/dive/steam/Brownian motion flavors yet; pond/river
   species deal nowhere until landforms exist.
+
+## Godot 4.8 upgrade + first exports (2026-12-14, Adam's word)
+- Godot 4.8-stable editor + export templates fetched from official
+  GitHub releases (godotengine/godot 4.8-stable); templates installed
+  ~/.local/share/godot/export_templates/4.8.stable/. Project upgraded
+  4.7 -> 4.8: import clean, boot 300 frames exit 0 zero errors, only
+  change project.godot features stamp. GDScript project; .NET change
+  does not apply.
+- Builds local under ~/workspace/bioforge-godot/builds/ (NOT uploaded
+  anywhere; Adam's word gates itch/Steam):
+  - Web: builds/web/index.html + wasm 32.0 MB, pck 0.93 MB.
+    variant/thread_support=false = single-threaded build, no
+    COOP/COEP headers needed; itch.io compatible as-is.
+    itch zip builds/bioforge-godot-web.zip 10.6 MB, contents at root.
+  - Windows: builds/windows/BioForge.exe 104.4 MB (PE32+ x86-64
+    verified) + BioForge.pck 0.93 MB. Boot not testable here.
+  - Android: BLOCKED, named exactly — no Java SDK, no Android SDK
+    (platform-tools), no debug keystore on this machine. Preset +
+    templates ready; toolchain install is the remaining step.
+- Note: untracked profile_sim.gd in the clone got packed into builds
+  (harmless dev script, not referenced by main). Exclude or delete
+  before a public build if Adam wants a clean pack.
