@@ -583,6 +583,58 @@ func zone_data(coords: Vector2i) -> Dictionary:
 	return record["data"]
 
 
+## World facts for the audio conductor (P6): the
+## standing record's fauna/structures in world XZ and
+## its flora count. The conductor is a listener — it
+## reads transitions, never writes. Instance records
+## answer while underground/in a ruin (web snapshot
+## fauna is the standing list either way).
+func audio_facts(coords: Vector2i) -> Dictionary:
+	var record: Dictionary = {}
+	if in_instance():
+		record = _instance["record"]
+	if not in_instance():
+		record = _zones.get(_zone_key(coords), {})
+	if record.is_empty():
+		return {"fauna": [], "structures": [],
+			"flora_count": 0}
+	var origin := (record["node"] as Node3D).position
+	var fauna: Array = []
+	for creature: Dictionary in record.get("creatures", []):
+		var entity: Dictionary = creature["entity"]
+		var local: Vector2 = creature["local_position"]
+		fauna.append({
+			"id": String(entity["id"]),
+			"species": String(creature["species"]),
+			"state": String(entity.get("state", "")),
+			"alert": bool(creature.get("alert", false)),
+			"x": origin.x + local.x,
+			"z": origin.z + local.y,
+			"is_tamed": bool(entity.get("is_tamed", false)),
+			"health": float(entity.get("health", 0.0)),
+			"max_health": float(
+				entity.get("max_health", 0.0)),
+		})
+	var structures: Array = []
+	var data: Dictionary = record.get("data", {})
+	for structure: Dictionary in data.get("structures", []):
+		var local: Vector2 = structure.get(
+			"local_position", Vector2.ZERO)
+		structures.append({
+			"type": String(structure["type"]),
+			"id": String(structure.get("id", "")),
+			"door_open": float(
+				structure.get("door_open", 0.0)),
+			"x": origin.x + local.x,
+			"z": origin.z + local.y,
+		})
+	return {
+		"fauna": fauna,
+		"structures": structures,
+		"flora_count": record.get("plants", []).size(),
+	}
+
+
 func _process(delta: float) -> void:
 	step_simulation(delta)
 	if orbit_enabled:
