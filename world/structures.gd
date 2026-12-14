@@ -75,6 +75,8 @@ extends RefCounted
 ##     beat; clear-ground placement law; fauna panel barrier.
 ##   Batch 2: cavern instance (gen + render + citizens deal +
 ##     exit/descent/shaft doorways + portal travel seam).
+##     LANDED 2026-12-13: world/cavern.gd owns gen/dealer;
+##     portal parts authored here; view owns the instance.
 ##   Batch 3: ruin interior instance (gen by fate variant +
 ##     features + exit; loot/lore seams named for quests).
 ##   Later phases: terrain carving settles structures onto
@@ -1126,6 +1128,19 @@ static func _torus(radius: float, tube: float) -> Vector3:
 		2.0 * (radius + tube), 2.0 * (radius + tube), 2.0 * tube)
 
 
+## Public part authoring for instance scenery (cavern shell,
+## P5 batch 2) — one part-dictionary shape for all grown
+## architecture, authored in one place.
+static func part(
+	shape: String, extents: Vector3, pos: Vector3, color_hex: String,
+	basis: Basis = Basis.IDENTITY, alpha: float = 1.0,
+	flag: String = "", emissive_hex: String = "",
+	emissive_intensity: float = 0.0
+) -> Dictionary:
+	return _p(shape, extents, pos, color_hex, basis, alpha,
+		flag, emissive_hex, emissive_intensity)
+
+
 ## Every part of one structure, structure-local. Dressing
 ## parts carry flag "dressing": their pos is already an
 ## anchor-relative world offset, so the view must not yaw them.
@@ -1172,6 +1187,76 @@ static func parts_for(structure: Dictionary) -> Array[Dictionary]:
 			parts.append_array(_petrified_parts())
 		"the_presence":
 			parts.append_array(_presence_parts())
+		"cave_exit":
+			parts.append_array(_cave_exit_parts())
+		"cave_descent":
+			parts.append_array(_cave_descent_parts())
+		"vine_shaft":
+			parts.append_array(_vine_shaft_parts())
+	return parts
+
+
+## The portal home (structureBuilders cave_exit): standing
+## ring of dark rock and violet light, translucent inner
+## disc, rock base. Reads as "door" at a glance.
+static func _cave_exit_parts() -> Array[Dictionary]:
+	return [
+		_p("torus", _torus(1.05, 0.14), Vector3(0, 1.35, 0),
+			"44403c", Basis.IDENTITY, 1.0, "", "7c3aed", 0.55),
+		_p("plane", Vector3(1.96, 1.96, 0.02), Vector3(0, 1.35, 0),
+			"a855f7", Basis.IDENTITY, 0.32, "", "a855f7", 0.9),
+		_p("sphere", Vector3(2.08, 0.72, 1.6), Vector3(0, 0.15, 0),
+			"57534e"),
+	]
+
+
+## The shaft down (structureBuilders cave_descent): rock
+## collar around a black pit, violet breath glowing up.
+## Where the exit stands tall, the descent lies flat.
+static func _cave_descent_parts() -> Array[Dictionary]:
+	var flat := Basis(Vector3.RIGHT, PI * 0.5)
+	var parts: Array[Dictionary] = [
+		_p("torus", _torus(1.05, 0.17), Vector3(0, 0.1, 0),
+			"44403c", flat, 1.0, "", "5b21b6", 0.5),
+		_p("plane", Vector3(2.0, 2.0, 0.02), Vector3(0, 0.05, 0),
+			"010103", Basis(Vector3.RIGHT, -PI * 0.5)),
+		_p("plane", Vector3(1.24, 1.24, 0.02), Vector3(0, 0.08, 0),
+			"7c3aed", Basis(Vector3.RIGHT, -PI * 0.5), 0.3,
+			"", "7c3aed", 0.9),
+	]
+	for i in range(3):
+		var a := float(i) / 3.0 * TAU + 0.5
+		parts.append(_p("sphere", Vector3(0.84, 0.5, 0.84),
+			Vector3(cos(a) * 1.3, 0.12, sin(a) * 1.3), "57534e"))
+	return parts
+
+
+## The vine shaft (structureBuilders vine_shaft): alien vine
+## through a ceiling crack — exit stands, descent lies flat,
+## the vine hangs. Trunk + tendrils + glow-leaves + crack.
+static func _vine_shaft_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("sphere", Vector3(2.125, 0.765, 2.125),
+			Vector3(0, 0.18, 0), "365314"),
+		_p("cylinder", Vector3(0.43, 4.6, 0.43),
+			Vector3(0, 2.3, 0), "365314",
+			Basis(Vector3.BACK, 0.03)),
+		_p("plane", Vector3(1.6, 1.6, 0.02), Vector3(0, 4.58, 0),
+			"010103", Basis(Vector3.RIGHT, PI * 0.5)),
+	]
+	for i in range(3):
+		var a := float(i) / 3.0 * TAU + 0.6
+		parts.append(_p("cylinder", Vector3(0.13, 2.6, 0.13),
+			Vector3(cos(a) * 0.3, 2.5, sin(a) * 0.3), "365314",
+			Basis(Vector3.RIGHT, sin(a) * 0.35)
+				* Basis(Vector3.BACK, cos(a) * 0.35)))
+	for i in range(6):
+		var a := float(i) / 6.0 * TAU + 0.3
+		parts.append(_p("sphere", Vector3(0.32, 0.144, 0.512),
+			Vector3(cos(a) * 0.34, 3.1 + float(i % 3) * 0.55,
+				sin(a) * 0.34),
+			"166534", Basis(Vector3.UP, -a), 1.0, "",
+			"34d399", 0.85))
 	return parts
 
 
