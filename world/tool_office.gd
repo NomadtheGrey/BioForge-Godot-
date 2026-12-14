@@ -31,8 +31,9 @@ var _clock := 0.0
 ## ground itself; trowel fertilizes a plant or plants the
 ## ground; solvent takes the nearer of plant/creature/
 ## structure (structure dissolve landed batch 5, reclaim
-## in the base office); lure addresses a creature
-## (taming verb, batch 6); builder placement is the base
+## in the base office); lure addresses a creature (the
+## companion office owns its verdicts, batch 6); builder
+## placement is the base
 ## office's. The striker
 ## has its own target read below (reach differs by kind).
 func nearest_tool_target(
@@ -69,12 +70,21 @@ func nearest_tool_target(
 				if dist > best_dist:
 					continue
 				best_dist = dist
-				var name := String(creature["entity"].get(
-					"name", String(creature["species"])))
+				var name := BioForgeCompanionOffice.display_name(
+					creature)
+				var label := _tool_label(tool_id, name)
+				if tool_id == "taming_lure" and bool(
+						creature["entity"].get("is_tamed", false)):
+					var command := String(creature["entity"].get(
+						"command", "follow"))
+					if command.is_empty():
+						command = "follow"
+					label = "E — Command " + name \
+						+ " (" + command + ")"
 				best = {
 					"kind": "fauna", "record": record,
 					"creature": creature, "position": world,
-					"label": _tool_label(tool_id, name),
+					"label": label,
 				}
 		if tool_id in ["bio_scanner", "solvent_sprayer"]:
 			for structure: Dictionary in record["data"] \

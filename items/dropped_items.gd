@@ -124,6 +124,38 @@ func step(delta: float, player_pos: Vector3) -> Array:
 	return picked
 
 
+## Standing drops as plain rows for guard-collectors
+## (batch 6): id + world position, no live references.
+func snapshot() -> Array:
+	var out: Array = []
+	for drop: Dictionary in _drops:
+		out.append({
+			"id": String(drop["id"]),
+			"item_id": String(drop["item_id"]),
+			"count": int(drop["count"]),
+			"x": float(drop["x"]), "z": float(drop["z"]),
+			"y": float(drop["y"]),
+		})
+	return out
+
+
+## Remove one drop by id (a guard-collector fetched it):
+## returns the pickup row for main's pouch gain, {} if
+## another collector reached it first.
+func take(drop_id: String) -> Dictionary:
+	for drop: Dictionary in _drops:
+		if String(drop["id"]) == drop_id:
+			_drops.erase(drop)
+			_rebuild()
+			return {
+				"item_id": String(drop["item_id"]),
+				"count": int(drop["count"]),
+				"position": Vector3(float(drop["x"]),
+					float(drop["y"]), float(drop["z"])),
+			}
+	return {}
+
+
 ## Save-ready snapshot of standing drops.
 func to_dict() -> Dictionary:
 	var out: Array = []

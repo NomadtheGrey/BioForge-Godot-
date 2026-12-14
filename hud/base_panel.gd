@@ -122,11 +122,29 @@ func _section_column(section: Dictionary) -> VBoxContainer:
 		empty.add_theme_font_size_override("font_size", 14)
 		lines.add_child(empty)
 	for line: Dictionary in entries:
+		# Informational lines are wrapping labels, not
+		# dead buttons: long vat copy stays readable.
+		if bool(line.get("disabled", false)) \
+				and String(line.get("action", "")).is_empty():
+			var label := Label.new()
+			label.text = String(line.get("text", ""))
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			label.size_flags_horizontal = \
+				Control.SIZE_EXPAND_FILL
+			label.add_theme_font_size_override("font_size", 14)
+			lines.add_child(label)
+			continue
 		var button := Button.new()
 		button.text = String(line.get("text", ""))
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.disabled = bool(line.get("disabled", false))
 		button.custom_minimum_size = Vector2(0, 42)
+		# Long vat lines must not widen their column off
+		# the panel: fill the column, clip with ellipsis.
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.clip_text = true
+		button.text_overrun_behavior = \
+			TextServer.OVERRUN_TRIM_ELLIPSIS
 		var action := String(line.get("action", ""))
 		var item_id := String(line.get("item_id", ""))
 		button.pressed.connect(func() -> void:

@@ -18,10 +18,8 @@ extends RefCounted
 ## web's own words.
 ##
 ## Scope this batch: slot system + scanner + trowel +
-## solvent. The lure's verb is taming (batch 6), the
-## builder's is placement (batch 5), the striker's is
-## equipment (batch 4) — those slots stand, select, and
-## name their seam honestly until their batch lands.
+## solvent. Later batches woke the striker (4), builder
+## (5), and lure (6) behind these same slots.
 ##
 ## State is save-ready (optional fields): active tool,
 ## loaded seed/fertilizer, codex discovery counts.
