@@ -613,11 +613,43 @@ new features; terrain PARKED, grid-look stays for now):
       pen-b.png (panel arithmetic). Also fixed:
       nearest_interactable now carries its dispatch
       verb + distance (main read both; neither was set).
-      Next: THE PLAYER'S HAND (attract/repel dial,
-      ruled, unbuilt), then itch/Steam.
+      Next was THE PLAYER'S HAND — landed below.
+- [x] 8. THE PLAYER'S HAND (attract/repel dial,
+      Adam's amendment 2026-10-20) — LANDED
+      2026-12-14 on wip, after the pens as slotted.
+      Two single-purpose growables (creatures-chair
+      lean taken): calling_bloom + bitterthorn_ward
+      (items 605-606, recipes DRAFT costs), one dial
+      per zone — placement refuses the second while
+      the first stands, refusal teaches. NO new save
+      state: one_law.gd reads the dial from the
+      zone's own player structures in the parked
+      snapshot (world/hand_office.gd is the dial's
+      home). CALLING raises lines, never ceiling/
+      intersection: receiver 90%/70%, steps
+      10 min/8 h, birth health 65% + step halved
+      (24 h/12 h season — doc said "shortens",
+      number DRAFT), calling donor floor 75%.
+      WARDED bars all three roads (wandering,
+      births, far country) and emigrates residents
+      species-blind, up to 2 per absence step
+      (wandering clock, cap 4 steps DRAFT), to
+      adjacent country whose intersection/ceiling/
+      saga removals/dial allow; nowhere legal =
+      stays; kept animals never emigrated. Doc
+      open point resolved at build (DRAFT): warded
+      donor floor waived for neighbor pulls too,
+      never-last-of-a-species still holds. Taught:
+      item copy, forge entry, placement preview +
+      refusal, panel (does/never + wild-vs-census
+      count), zone-label line ("The country here
+      is called/warded"). Arrivals stay unannounced
+      weather. Driven test 35/35, import + boot 300
+      clean; hand-a.png (bloom + ward + pen),
+      hand-b.png (panel teaching). Next: itch/Steam.
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-14: slices 1-6 + parity P2-P6 + slice 8 batches 1-6 + slice 9 saves/settings/exports + slice 7 pens landed on wip — parity complete, pens built, Player's Hand next; earlier slices 1-6 landed (74ba0b6,
+Status as of 2026-12-14: slices 1-6 + parity P2-P6 + slice 8 batches 1-6 + slice 9 saves/settings/exports + slice 7 pens + Player's Hand landed on wip — parity complete, pens and dial built, itch/Steam next; earlier slices 1-6 landed (74ba0b6,
 b1518c6, 78b6861, 7e3b145, 11 family landings ending 61a0545,
 slice 6 a5314b4+b59154d); main holds only the initial commit.
 Glow pass landed 2026-12-13 (see known gaps). PARITY RULE

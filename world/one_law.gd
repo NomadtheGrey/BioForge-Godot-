@@ -24,6 +24,14 @@ extends RefCounted
 ## fields when present: age_days, is_tamed, custom_name,
 ## color_variant, pond_radius, wild_dmg, wild_aggro, home_variant.
 ## Absent age_days means grown (the web field's own convention).
+##
+## THE PLAYER'S HAND (2026-12-14, Adam's amendment): the
+## resolver reads each zone's dial from its own player
+## structures (world/hand_office.gd is the dial's home) —
+## no new save state. Calling raises receiver/birth lines
+## and shortens steps, never ceiling or intersection;
+## warded bars all three roads and emigrates residents
+## species-blind to country that will have them.
 
 const BORDER_BAND_MIN := 4
 const BORDER_BAND_MAX := 12
@@ -211,7 +219,7 @@ static func _stamp_native(entity: Dictionary, input: Dictionary) -> void:
 ## Donor shape: {coords:Vector2i, snapshot:Dictionary}.
 ## Result shape: {receiver:Dictionary, donor_updates:Dictionary,
 ##   settled_moves:Array, wanderers:int, births:int,
-##   far_country:bool, changed:bool}
+##   emigrants:int, far_country:bool, changed:bool}
 static func resolve(input: Dictionary) -> Dictionary:
 	var now_ms := int(input["now_ms"])
 	var receiver: Dictionary = input["receiver"]
@@ -223,6 +231,7 @@ static func resolve(input: Dictionary) -> Dictionary:
 	var donor_updates: Dictionary = {}
 	var wanderers := 0
 	var births := 0
+	var emigrants := 0
 	var far_country := false
 	var prey_arrived := false
 
@@ -232,7 +241,8 @@ static func resolve(input: Dictionary) -> Dictionary:
 		return {
 			"receiver": receiver, "donor_updates": donor_updates,
 			"settled_moves": settled_moves, "wanderers": 0,
-			"births": 0, "far_country": false, "changed": false,
+			"births": 0, "emigrants": 0,
+			"far_country": false, "changed": false,
 		}
 
 	var parked_at := int(receiver.get("parked_at_ms", 0))
@@ -265,17 +275,40 @@ static func resolve(input: Dictionary) -> Dictionary:
 		donor_lists[key] = _clone_fauna(donor["snapshot"].get("fauna", []))
 
 	var removed: Array = receiver.get("removed", [])
+	# The dial, read from the zone's own structures —
+	# structures ride every snapshot, so the hand
+	# needs no save state of its own.
+	var dial := BioForgeHandOffice.dial_of(
+		receiver.get("player_structures", []))
+	var donor_dials: Dictionary = {}
+	for donor: Dictionary in input.get("donors", []):
+		donor_dials[_zone_key(donor["coords"])] = \
+			BioForgeHandOffice.dial_of(
+				donor["snapshot"].get("player_structures", []))
 
 	# --- Layer 1: wandering -------------------------------------
+	# Calling raises the lines and shortens the steps;
+	# warded bars the road outright. Ceiling and
+	# intersection below never move.
+	var first_line := RECEIVER_FIRST_LINE
+	var second_line := RECEIVER_SECOND_LINE
+	var first_step_ms := FIRST_STEP_MS
+	var second_step_ms := SECOND_STEP_MS
+	if dial == "calling":
+		first_line = BioForgeHandOffice.CALLING_FIRST_LINE
+		second_line = BioForgeHandOffice.CALLING_SECOND_LINE
+		first_step_ms = BioForgeHandOffice.CALLING_FIRST_STEP_MS
+		second_step_ms = BioForgeHandOffice.CALLING_SECOND_STEP_MS
 	var wanted := 0
-	if _wild_count(fauna) < RECEIVER_FIRST_LINE * float(total):
+	if dial != "warded" \
+			and _wild_count(fauna) < first_line * float(total):
 		var first_step := absence_ms
 		if bool(input.get("shower_spanned", false)):
 			first_step = absence_ms * 2
-		if first_step >= FIRST_STEP_MS:
+		if first_step >= first_step_ms:
 			wanted = 1
-		if _wild_count(fauna) < RECEIVER_SECOND_LINE * float(total) \
-				and absence_ms >= SECOND_STEP_MS:
+		if _wild_count(fauna) < second_line * float(total) \
+				and absence_ms >= second_step_ms:
 			wanted = 2
 	var prey_rose_at := int(receiver.get("prey_rose_at_ms", 0))
 	var teeth_fresh := prey_rose_at > 0 and now_ms - prey_rose_at <= TEETH_WINDOW_MS
@@ -358,7 +391,19 @@ static func resolve(input: Dictionary) -> Dictionary:
 		if not still_there:
 			continue
 		var donor_census: Dictionary = donor["snapshot"].get("census", {})
-		if _wild_count(list) - 1 < DONOR_FLOOR * float(census_total(donor_census)):
+		# A calling donor holds its own (floor rises);
+		# a warded donor's floor is waived for pulls
+		# too — the ward wants them gone either way
+		# (doc open point, resolved at build, DRAFT).
+		# The never-last-of-a-species rule below
+		# still holds for every pull.
+		var donor_floor := DONOR_FLOOR
+		var donor_dial := String(donor_dials.get(donor_key, ""))
+		if donor_dial == "calling":
+			donor_floor = BioForgeHandOffice.CALLING_DONOR_FLOOR
+		if donor_dial == "warded":
+			donor_floor = 0.0
+		if _wild_count(list) - 1 < donor_floor * float(census_total(donor_census)):
 			continue
 		if _wild_count_of(list, species) - 1 < 1:
 			continue
@@ -390,6 +435,86 @@ static func resolve(input: Dictionary) -> Dictionary:
 			prey_arrived = true
 		wanderers += 1
 
+	# --- The ward's emigration -------------------------------
+	# Residents LEAVE a warded zone: up to 2 per
+	# absence step (wandering clock, capped), species-
+	# blind, to adjacent country that will have them —
+	# the destination's intersection, ceiling, saga
+	# removals, and own dial govern. Nowhere legal =
+	# stays. Kept animals (tamed) are never emigrated.
+	if dial == "warded" and absence_ms >= FIRST_STEP_MS:
+		var steps := mini(
+			BioForgeHandOffice.EMIGRATION_MAX_STEPS,
+			int(absence_ms / FIRST_STEP_MS))
+		var quota := steps * BioForgeHandOffice.EMIGRANTS_PER_STEP
+		var leavers: Array = []
+		for entity: Dictionary in fauna:
+			if bool(entity.get("is_tamed", false)):
+				continue
+			if entity.has("pond_radius"):
+				continue
+			if BioForgeSpeciesData.is_oversize(
+					String(entity["species"])):
+				continue
+			if is_young(entity):
+				continue
+			leavers.append(entity)
+		leavers = dice.shuffled(leavers)
+		for entity: Dictionary in leavers:
+			if emigrants >= quota:
+				break
+			var species := String(entity["species"])
+			var homes: Array = []
+			for donor: Dictionary in input.get("donors", []):
+				var dest_key := _zone_key(donor["coords"])
+				if String(donor_dials.get(dest_key, "")) == "warded":
+					continue
+				var dest_census: Dictionary = donor["snapshot"].get(
+					"census", {})
+				if not dest_census.has(species):
+					continue
+				if donor["snapshot"].get("removed", []).has(species):
+					continue
+				var dest_list: Array = donor_lists[dest_key]
+				if _wild_count(dest_list) >= census_total(dest_census):
+					continue
+				if _wild_count_of(dest_list, species) \
+						>= int(dest_census[species]):
+					continue
+				homes.append(donor)
+			if homes.is_empty():
+				continue
+			var home: Dictionary = homes[
+				dice.int_range(0, homes.size() - 1)]
+			var home_key := _zone_key(home["coords"])
+			var home_coords: Vector2i = home["coords"]
+			var remaining: Array = []
+			for resident: Dictionary in fauna:
+				if String(resident["id"]) != String(entity["id"]):
+					remaining.append(resident)
+			fauna = remaining
+			var entity_pos: Vector2 = entity["local_position"]
+			var along := entity_pos.y
+			if home_coords.x == receiver_coords.x:
+				along = entity_pos.x
+			var arrival := _border_arrival(
+				dice, receiver_coords - home_coords, true, along)
+			var walker := entity.duplicate(true)
+			walker["local_position"] = arrival["local_position"]
+			walker["target"] = arrival["target"]
+			walker["state"] = "wandering"
+			donor_lists[home_key].append(walker)
+			for settled_record: Dictionary in receiver.get(
+					"settled", []):
+				if String(settled_record.get("id", "")) \
+						== String(entity["id"]):
+					settled_moves.append({
+						"id": String(settled_record["id"]),
+						"from_key": receiver_key,
+						"to_key": home_key,
+					})
+			emigrants += 1
+
 	for donor_key: String in donor_lists.keys():
 		var donor: Dictionary = donor_meta[donor_key]
 		var original: Array = donor["snapshot"].get("fauna", [])
@@ -401,10 +526,16 @@ static func resolve(input: Dictionary) -> Dictionary:
 	# --- Layer 2: wild births ------------------------------------
 	var birth_step := BIRTH_STEP_MS
 	var birth_cap := BIRTH_CAP
+	var health_line := HEALTH_LINE
 	if bool(input.get("in_growing_season", false)):
 		birth_step = BIRTH_STEP_SEASON_MS
 		birth_cap = BIRTH_CAP_SEASON
-	if parked_wild >= HEALTH_LINE * float(total) and absence_ms >= birth_step:
+	if dial == "calling":
+		health_line = BioForgeHandOffice.CALLING_HEALTH_LINE
+		birth_step = BioForgeHandOffice.CALLING_BIRTH_STEP_MS
+		if bool(input.get("in_growing_season", false)):
+			birth_step = BioForgeHandOffice.CALLING_BIRTH_STEP_SEASON_MS
+	if dial != "warded" and parked_wild >= health_line * float(total) and absence_ms >= birth_step:
 		var parent_species: Dictionary = {}
 		for entity: Dictionary in parked_fauna:
 			if bool(entity.get("is_tamed", false)) or is_young(entity):
@@ -476,7 +607,7 @@ static func resolve(input: Dictionary) -> Dictionary:
 
 	# --- Layer 3: the far country --------------------------------
 	var dealt_cast: Array = input.get("dealt_cast", [])
-	if _wild_count(fauna) == 0 and wanderers == 0 and births == 0 \
+	if dial != "warded" and _wild_count(fauna) == 0 and wanderers == 0 and births == 0 \
 			and absence_ms >= FAR_COUNTRY_MS and not dealt_cast.is_empty():
 		var cast_species: Array[String] = []
 		for species: String in census.keys():
@@ -544,6 +675,7 @@ static func resolve(input: Dictionary) -> Dictionary:
 		"settled_moves": settled_moves,
 		"wanderers": wanderers,
 		"births": births,
+		"emigrants": emigrants,
 		"far_country": far_country,
 		"changed": fauna != receiver.get("fauna", []) \
 			or not donor_updates.is_empty() \
