@@ -49,6 +49,14 @@ extends Node3D
 ## (SOUND mix shelf + PANELS), and the cloud mirror
 ## client — three words, local master, mirror rides
 ## every save when opted in. Export presets ride along.
+## Parity P6 (2026-12-14) gives the world its voice:
+## the synth core + six voices, the music director
+## (family tunes, pad + motif, scar silence — NO drone,
+## Adam retired the hum), creature occasions under
+## chorus discipline, the bone chime and sentinel bell,
+## and the legacy verb one-shots on the Interface shelf.
+## Idle/distress cries stay deferred, as web left them.
+## Main builds the conductor's snapshot; audio/ listens.
 ## Parity P5 batch 2 (same day) opens the cavern instance:
 ## main polls the nearest doorway for the HUD prompt, works it
 ## on E / USE, writes the validated teleport, holds the sky's
@@ -114,6 +122,10 @@ var _options_panel := BioForgeOptionsPanel.new()
 var _meta: Dictionary = {}
 var _started := false
 var _autosave_accum := 0.0
+# P6: the audio conductor + its beat/door watch state.
+var _audio := BioForgeAudioEngine.new()
+var _audio_accum := 0.0
+var _door_seen: Dictionary = {}
 
 
 func _ready() -> void:
@@ -155,7 +167,9 @@ func _ready() -> void:
 	_refresh_pouch()
 	_refresh_tools()
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Slice 9: saves + settings. Pick a world, or start a new one.")
+	_hud.set_status("Parity P6: sound. Pick a world, or start a new one.")
+	add_child(_audio)
+	_audio.setup(_settings)
 	_refresh_blueprint()
 	_refresh_carry()
 	_update_zone_label(Vector2i.ZERO)
@@ -198,11 +212,21 @@ func _process(delta: float) -> void:
 	if _prompt_accum >= 0.1:
 		_prompt_accum = 0.0
 		_poll_prompt()
-	# Chime warnings the world queued (batch 5).
+	# Chime warnings the world queued (batch 5; P6
+	# gives them voice — bone chime on Plants, sentinel
+	# bell in the individual's glass voice).
 	for warning: Dictionary in _world.pending_chime_warnings:
 		_hud.set_status(String(warning.get("title", ""))
 			+ " — " + String(warning.get("body", "")))
+		_voice_warning(warning)
 	_world.pending_chime_warnings.clear()
+	# Audio conductor beat (P6): snapshot at 4 Hz, only
+	# while a world is open; the shelf applies either way.
+	_audio_accum += delta
+	if _audio_accum >= BioForgeAudioEngine.BEAT_SECONDS:
+		_audio_accum = 0.0
+		_audio.tick(BioForgeAudioEngine.BEAT_SECONDS,
+			_audio_snapshot())
 	_update_ghost()
 	# Dropped items: magnetism + pickup (web numbers in
 	# BioForgeDroppedItems). Picked-up excess overflows back
@@ -270,6 +294,83 @@ func _process(delta: float) -> void:
 	_refresh_equipment()
 
 
+## The conductor's snapshot (P6, web AudioSnapshot):
+## world facts only — audio/ decides what sings. Empty
+## while no world is open. Also watches iris doors:
+## web defined the door whoosh and never wired it;
+## Godot rings it as a door starts to open nearby.
+func _audio_snapshot() -> Dictionary:
+	if not _started or _meta.is_empty():
+		return {}
+	var facts := _world.audio_facts(_zone_coords)
+	_watch_doors(facts["structures"])
+	var info := BioForgeWorldGen.zone_info(
+		_world.world_seed, _zone_coords)
+	var hybrid: Dictionary = info.get("hybrid", {})
+	return {
+		"world_seed": _world.world_seed,
+		"zx": _zone_coords.x, "zz": _zone_coords.y,
+		"biome": String(info["family"]),
+		"secondary": String(hybrid.get("secondary", "")),
+		"phase": _sky.phase,
+		"day_index": int(floor(_world.world_day_float())),
+		"depth": _world.instance_depth(),
+		"in_ruin": _world.instance_kind() == "ruin",
+		"player_x": _player.global_position.x,
+		"player_z": _player.global_position.z,
+		"player_rotation": _player.rotation.y,
+		"fauna": facts["fauna"],
+		"flora_count": int(facts["flora_count"]),
+		"structures": facts["structures"],
+	}
+
+
+func _watch_doors(structures: Array) -> void:
+	for structure: Dictionary in structures:
+		if String(structure["type"]) != "iris_slit_door":
+			continue
+		var id := String(structure["id"])
+		var openness := float(structure["door_open"])
+		var was := float(_door_seen.get(id, 0.0))
+		_door_seen[id] = openness
+		var dist := Vector2(float(structure["x"]),
+			float(structure["z"])).distance_to(Vector2(
+				_player.global_position.x,
+				_player.global_position.z))
+		if was <= 0.1 and openness > 0.1 and dist < 6.0:
+			_audio.verbs.play("door_open")
+
+
+## Ring a queued warning (P6): distance/pan/brightness
+## from the player, web chime law for the bone chime,
+## creature-call law for the sentinel bell.
+func _voice_warning(warning: Dictionary) -> void:
+	var kind := String(warning.get("kind", ""))
+	if kind.is_empty():
+		return
+	var pos := Vector2(float(warning["x"]),
+		float(warning["z"]))
+	var player := Vector2(_player.global_position.x,
+		_player.global_position.z)
+	var dist := pos.distance_to(player)
+	var ang := atan2(pos.x - player.x, pos.y - player.y) \
+		- _player.rotation.y
+	var pan := clampf(sin(ang), -1.0, 1.0)
+	var now := BioForgeSynthCore.now_seconds()
+	if kind == "bone_chime":
+		BioForgeChime.play(_audio.synth,
+			String(warning["key"]), now,
+			BioForgeChime.gain_at(dist), pan,
+			BioForgeAudioEngine.bright_at(dist))
+	if kind == "sentinel_bell":
+		BioForgeChime.play_sentinel_bell(_audio.synth,
+			String(warning["species"]),
+			String(warning["key"]),
+			bool(warning["threat"]), now,
+			BioForgeAudioEngine.gain_at(dist) * 1.4, pan,
+			BioForgeAudioEngine.bright_at(dist))
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact"):
 		_work_interact()
@@ -291,6 +392,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key.pressed and not key.echo and not typing \
 				and key.keycode == KEY_M:
 			var master_on := _settings.toggle_master()
+			_audio.apply_settings_now()
 			_hud.set_status("Sound — Master " \
 				+ ("on." if master_on else "off. Silence, whole."))
 			get_viewport().set_input_as_handled()
@@ -664,6 +766,8 @@ func _place_blueprint() -> void:
 	var result := _world.base_office.place_selected(
 		_inventory, _aim_point(), _player.global_position,
 		_facing(), _builder_special)
+	if bool(result.get("ok", false)):
+		_audio.verbs.play("build_place")
 	_hud.set_status(String(result.get("title", "")) + " — "
 		+ String(result.get("body", "")))
 	_refresh_pouch()
@@ -673,6 +777,8 @@ func _place_blueprint() -> void:
 func _put_down_carry() -> void:
 	var result := _world.base_office.put_down_carry(
 		_aim_point(), _facing())
+	if bool(result.get("ok", false)):
+		_audio.verbs.play("build_place")
 	_hud.set_status(String(result.get("title", "")) + " — "
 		+ String(result.get("body", "")))
 	_refresh_carry()
@@ -858,6 +964,8 @@ func _on_base_footer(action_id: String) -> void:
 			_panel_target, _inventory)
 	if action_id == "vat_hatch":
 		result = _world.base_office.vat_hatch(_panel_target)
+		if bool(result.get("ok", false)):
+			_audio.verbs.play("tame")
 	for line: Array in result.get("lines", []):
 		_collect(String(line[0]), int(line[1]),
 			_player.global_position)
@@ -879,6 +987,7 @@ func _dissolve_target_structure() -> void:
 		_hud.set_status(String(result.get("title", ""))
 			+ " — " + String(result.get("body", "")))
 		return
+	_audio.verbs.play("solvent")
 	var names: Array[String] = []
 	for line: Array in result["lines"]:
 		_collect(String(line[0]), int(line[1]),
@@ -945,6 +1054,7 @@ func _work_interact() -> void:
 		var def := BioForgeItemData.def_of(String(line[0]))
 		names.append(String(def.get("name", line[0]))
 			+ " ×" + str(int(line[1])))
+	_audio.verbs.play("harvest")
 	_hud.set_status("Harvest Successful — Collected "
 		+ ", ".join(names)
 		+ " — gathered non-lethally; the plant stays rooted "
@@ -1109,6 +1219,10 @@ func _work_lure() -> void:
 		_player.set_look_captured(false)
 		_hud.set_prompt("")
 		return
+	if String(result["title"]) in [
+			"Companion Domesticated!",
+			"Apex Guardian Tamed!", "Tenancy Agreed"]:
+		_audio.verbs.play("tame")
 	_hud.set_status(String(result["title"]) + " — "
 		+ String(result["body"]))
 
@@ -1142,6 +1256,7 @@ func _scan_target(kind: String) -> void:
 		species_key = String(_tool_target["creature"]["species"])
 	if kind == "structure":
 		species_key = String(_tool_target["structure"]["type"])
+	_audio.verbs.play("scan")
 	var count := _tools.record_scan(species_key)
 	var display := species_key.replace("_", " ").to_upper()
 	var note := ""
@@ -1162,6 +1277,7 @@ func _apply_fertilizer() -> void:
 	if _inventory.has(loaded_id):
 		_inventory.deduct(loaded_id, 1)
 		_world.tool_office.fertilize_plant(plant, loaded_kind)
+		_audio.verbs.play("fertilize")
 		_refresh_pouch()
 		_refresh_tools()
 		if species == "heartbloom":
@@ -1210,6 +1326,7 @@ func _plant_loaded_seed() -> void:
 			+ " — " + String(result.get("body", "")))
 		return
 	_inventory.deduct(seed_id, 1)
+	_audio.verbs.play("fertilize")
 	_refresh_pouch()
 	_refresh_tools()
 	if _world.instance_kind_name() == "cavern":
@@ -1237,6 +1354,7 @@ func _dissolve_target_plant() -> void:
 		names.append(String(BioForgeItemData
 			.def_of(String(line[0])).get("name", line[0]))
 			+ " ×" + str(int(line[1])))
+	_audio.verbs.play("solvent")
 	var body := String(result["body"])
 	if not names.is_empty():
 		body += " (" + ", ".join(names) + ")"
@@ -1253,6 +1371,7 @@ func _dissolve_target_creature() -> void:
 			+ " trusts you — your solvent stays its hand. "
 			+ "Your tools never harm your own.")
 		return
+	_audio.verbs.play("solvent")
 	if _world.tool_office.apply_dissolve(creature):
 		_hud.set_status("Solvent Sprayer — The enzyme takes "
 			+ "hold of " + name + "; it flees while it works.")
@@ -1444,6 +1563,7 @@ func _commit_craft(recipe_id: String) -> void:
 		_drops.spawn(String(result["output_id"]),
 			int(result["overflow"]), _player.global_position,
 			BioForgeDroppedItems.OVERFLOW_HOLDOFF_SECONDS)
+	_audio.verbs.play("craft")
 	var def := BioForgeItemData.def_of(
 		String(result["output_id"]))
 	var status := "Synthesis Complete — Synthesized " \
@@ -1756,6 +1876,7 @@ func _work_striker() -> void:
 				+ String(pace["body"]))
 		return
 	if String(weapon["kind"]) == "close":
+		_audio.verbs.play("strike_swing")
 		if target.is_empty():
 			_hud.set_status(weapon_name
 				+ " — the swing cuts air.")
@@ -1765,10 +1886,12 @@ func _work_striker() -> void:
 		var name := String(target["creature"]["entity"].get(
 			"name", String(target["creature"]["species"])))
 		if bool(result["died"]):
+			_audio.verbs.play("strike_hit")
 			_hud.set_status(weapon_name + " — the " + name
 				+ " falls; its sample drops where it stood.")
 			return
 		if bool(result["harmed"]):
+			_audio.verbs.play("strike_hit")
 			_hud.set_status(weapon_name + " — the strike lands "
 				+ "on the " + name + ".")
 			return
@@ -1790,6 +1913,7 @@ func _work_striker() -> void:
 		_hud.set_status("Too Far — Even a grown lance has "
 			+ "its limits — close the distance.")
 		return
+	_audio.verbs.play("strike_shot")
 	_world.tool_office.loose_shot(
 		_player.global_position, aim, weapon)
 	if _world.combat_armed:

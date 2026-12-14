@@ -1690,12 +1690,20 @@ func step_chimes(record: Dictionary, now_seconds: float) -> void:
 				break
 		if tripped:
 			structure["chime"] = {"last_warn_at": now_seconds}
+			# P6: the warning carries the chime's key and
+			# world position so main can ring its own
+			# note (audio/chime.gd) at the right distance.
+			var origin := (record["node"] as Node3D).position
 			world.pending_chime_warnings.append({
 				"title": "The chime stirs — something " \
 					+ "hunts nearby.",
 				"body": "A Bone Chime Sentinel at your camp " \
 					+ "has caught the step of something " \
 					+ "with teeth. It warns — it never fights.",
+				"kind": "bone_chime",
+				"key": String(structure["id"]),
+				"x": origin.x + at.x,
+				"z": origin.z + at.y,
 			})
 
 
