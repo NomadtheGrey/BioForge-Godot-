@@ -41,6 +41,14 @@ extends Node3D
 ## Vat body/placement (gestation wakes in batch 6).
 ## BioTunnel mouths place (one pair); travel is the
 ## Departure seam. Pens are Clarissa's, behind parity.
+## Slice 9 (2026-12-14) gives the world a memory: local
+## saves (one JSON per world, version 1 forever, imports
+## land as new), the start screen library + new-game
+## door, difficulty as the world's law (Refuge excepted),
+## autosave 30 s + save-on-quit + F5, device settings
+## (SOUND mix shelf + PANELS), and the cloud mirror
+## client — three words, local master, mirror rides
+## every save when opted in. Export presets ride along.
 ## Parity P5 batch 2 (same day) opens the cavern instance:
 ## main polls the nearest doorway for the HUD prompt, works it
 ## on E / USE, writes the validated teleport, holds the sky's
@@ -95,6 +103,17 @@ var _brow_light: OmniLight3D
 var _glyph_markers: Node3D
 var _glyph_key := ""
 var _charge_rings: Array[MeshInstance3D] = []
+# Slice 9: the save session. _meta is the attached
+# world's metadata; empty means no save attached (start
+# screen up) and save_now simply never writes (web law).
+var _saves := BioForgeSaveSystem.new()
+var _settings := BioForgeSettings.new()
+var _cloud := BioForgeCloudSaves.new()
+var _start_screen := BioForgeStartScreen.new()
+var _options_panel := BioForgeOptionsPanel.new()
+var _meta: Dictionary = {}
+var _started := false
+var _autosave_accum := 0.0
 
 
 func _ready() -> void:
@@ -136,13 +155,39 @@ func _ready() -> void:
 	_refresh_pouch()
 	_refresh_tools()
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Slice 8 batch 6: taming + companions + Culture Vat. 1-7 tool, E works it, lure offers/commands, B forge, I pouch.")
+	_hud.set_status("Slice 9: saves + settings. Pick a world, or start a new one.")
 	_refresh_blueprint()
 	_refresh_carry()
 	_update_zone_label(Vector2i.ZERO)
+	# Slice 9 boot gate: the start screen stands over the
+	# backdrop world until a save is picked or created.
+	# The player is locked; no save attached, no writes.
+	add_child(_cloud)
+	_hud.add_child(_start_screen)
+	_hud.add_child(_options_panel)
+	_start_screen.select_save.connect(_select_save)
+	_start_screen.create_save.connect(_create_save)
+	_start_screen.delete_save.connect(_delete_save)
+	_start_screen.cloud_import.connect(_cloud_import)
+	_start_screen.options_requested.connect(_open_options)
+	_options_panel.closed.connect(_on_options_closed)
+	_options_panel.panels_changed.connect(_apply_panel_settings)
+	_hud.save_requested.connect(func() -> void:
+		_manual_save())
+	_hud.options_requested.connect(_open_options)
+	_apply_panel_settings()
+	_hud.set_session_visible(false)
+	_player.controls_locked = true
+	_start_screen.refresh(_saves.list_metadata(), _cloud)
 
 
 func _process(delta: float) -> void:
+	# Autosave while a world is open (web 30 s interval).
+	if _started and not _meta.is_empty():
+		_autosave_accum += delta
+		if _autosave_accum >= BioForgeSaveSystem.AUTOSAVE_SECONDS:
+			_autosave_accum = 0.0
+			_save_now()
 	# Hunter alert regard reads the player's position (P4).
 	_world.player_position = _player.global_position
 	_world.has_player = true
@@ -231,6 +276,24 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	if event is InputEventKey:
 		var key := event as InputEventKey
+		# Slice 9 session keys — never while typing in a
+		# field (the start screen owns its letters).
+		var typing := get_viewport().gui_get_focus_owner() \
+			is LineEdit
+		if key.pressed and not key.echo and not typing \
+				and key.keycode == KEY_F5:
+			_manual_save()
+			get_viewport().set_input_as_handled()
+		if key.pressed and not key.echo and not typing \
+				and key.keycode == KEY_O:
+			_open_options()
+			get_viewport().set_input_as_handled()
+		if key.pressed and not key.echo and not typing \
+				and key.keycode == KEY_M:
+			var master_on := _settings.toggle_master()
+			_hud.set_status("Sound — Master " \
+				+ ("on." if master_on else "off. Silence, whole."))
+			get_viewport().set_input_as_handled()
 		if key.pressed and not key.echo and key.keycode == KEY_I:
 			_hud.toggle_pouch()
 			get_viewport().set_input_as_handled()
@@ -1283,6 +1346,9 @@ func _work_doorway() -> void:
 func _on_player_zone_changed(coords: Vector2i) -> void:
 	_zone_coords = coords
 	_world.ensure_zones_around(coords)
+	# Arming re-reads at every border: the Refuge stands
+	# down, the country beyond it keeps the world's law.
+	_world.set_difficulty(_world.difficulty, coords)
 	_update_zone_label(coords)
 
 
@@ -1492,7 +1558,7 @@ func _refresh_equipment() -> void:
 	var effect := ""
 	if not _world.in_instance():
 		effect = BioForgeWorldGen.face_effect_at(
-			BioForgeWorldGen.DEFAULT_WORLD_SEED, _zone_coords)
+			_world.world_seed, _zone_coords)
 	_player.spore_tax = effect == "spore_stamina" \
 		and not _equipment.spore_filter_worn(_inventory)
 	_player.marsh_drag = effect == "marsh_sluggish" \
@@ -1805,3 +1871,275 @@ func _update_held_lights() -> void:
 	# them (storm zot / living grab, variant batch).
 	for ring: MeshInstance3D in _charge_rings:
 		ring.visible = false
+
+
+# --- Save session (slice 9) ---
+#
+# Web useSaveSession shape: boot gate, library verbs,
+# saveNow as the ONE funnel (autosave, quit, manual,
+# first save) with the cloud mirror riding it. A session
+# with no save attached simply never writes.
+
+func _now_ms() -> int:
+	return int(Time.get_unix_time_from_system() * 1000.0)
+
+
+## Each world parks into its own seam file beside its
+## record, so park_all on quit can never write one
+## world's country into another's.
+func _parked_path_for(save_id: String) -> String:
+	return BioForgeSaveSystem.DEFAULT_DIR + "/" \
+		+ save_id + ".parked.json"
+
+
+func _create_save(
+	name: String, difficulty: String, seed_value: String
+) -> void:
+	var meta := BioForgeSaveSystem.create_metadata(
+		name, difficulty, seed_value, _now_ms())
+	_meta = meta
+	_inventory = BioForgeInventory.new()
+	_tools = BioForgeTools.new()
+	_equipment = BioForgeEquipment.new()
+	_forge.equipment = _equipment
+	_drops.from_dict({})
+	_world.adopt_world(String(meta["world_seed"]), {},
+		_parked_path_for(String(meta["id"])), Vector2i.ZERO)
+	_zone_coords = Vector2i.ZERO
+	_world.set_difficulty(difficulty, Vector2i.ZERO)
+	_player.instance_mode = false
+	_player.teleport_to(Vector3(0.0, 0.0, 6.0), 0.0)
+	_player.health = BioForgePlayerController.MAX_HEALTH
+	_player.stamina = BioForgePlayerController.MAX_STAMINA
+	_sky.clear_cavern_dark()
+	_sky.clear_ruin_gloom()
+	_sky.set_phase(BioForgeSky.FRESH_PHASE)
+	_begin_session()
+	# First save right away: the world exists in the
+	# library from minute one (web handleCreateSave).
+	_save_now()
+	_hud.set_status("New World Created — " \
+		+ String(meta["name"]) + " · Seed " \
+		+ String(meta["world_seed"]) \
+		+ " — grown from your seed. Autosaving as you play.")
+
+
+func _select_save(save_id: String) -> void:
+	var record := _saves.load_record(save_id)
+	if record.is_empty():
+		_hud.set_status("Save Unreadable — That world " \
+			+ "could not be loaded (missing, or written " \
+			+ "by an older format).")
+		return
+	_apply_record(record)
+	_hud.set_status("World Loaded — Welcome back to " \
+		+ String(record.get("name", "your world")) \
+		+ " · Seed " + String(record.get("world_seed", "")))
+
+
+## Apply a loaded record to every state holder at once
+## (web applySavedGame): parked country, pouch, tools,
+## equipment, drops, player, clock, law. Optional
+## fields fall back — older records lack keys and land
+## whole anyway (save law, no version bump).
+func _apply_record(record: Dictionary) -> void:
+	_meta = {
+		"id": String(record.get("id", "")),
+		"name": String(record.get("name", "Unnamed World")),
+		"difficulty": String(
+			record.get("difficulty", "peaceful")),
+		"world_seed": String(record.get("world_seed", "")),
+		"created_at": int(record.get("created_at", _now_ms())),
+		"saved_at": int(record.get("saved_at", _now_ms())),
+	}
+	var zone_raw: Variant = record.get("current_zone", [0, 0])
+	var coords := Vector2i.ZERO
+	if zone_raw is Array and zone_raw.size() >= 2:
+		coords = Vector2i(int(zone_raw[0]), int(zone_raw[1]))
+	_zone_coords = coords
+	var parked: Dictionary = record.get("parked", {})
+	_world.adopt_world(String(_meta["world_seed"]), parked,
+		_parked_path_for(String(_meta["id"])), coords)
+	_world.set_difficulty(
+		String(_meta["difficulty"]), coords)
+	_inventory.from_dict(record.get("inventory", {}))
+	_tools.from_dict(record.get("tools", {}))
+	_equipment.from_dict(record.get("equipment", {}))
+	_forge.equipment = _equipment
+	_drops.from_dict(record.get("drops", {}))
+	var player_state: Dictionary = record.get("player", {})
+	var pos_raw: Variant = player_state.get(
+		"position", [0.0, 0.0, 6.0])
+	var pos := Vector3(0.0, 0.0, 6.0)
+	if pos_raw is Array and pos_raw.size() >= 3:
+		pos = Vector3(float(pos_raw[0]), float(pos_raw[1]),
+			float(pos_raw[2]))
+	_player.instance_mode = false
+	_player.teleport_to(pos, float(player_state.get("yaw", 0.0)))
+	_player.health = clampf(
+		float(player_state.get("health",
+			BioForgePlayerController.MAX_HEALTH)),
+		1.0, BioForgePlayerController.MAX_HEALTH)
+	_player.stamina = clampf(
+		float(player_state.get("stamina",
+			BioForgePlayerController.MAX_STAMINA)),
+		0.0, BioForgePlayerController.MAX_STAMINA)
+	_sky.clear_cavern_dark()
+	_sky.clear_ruin_gloom()
+	_sky.set_phase(float(record.get(
+		"day_night_phase", BioForgeSky.FRESH_PHASE)))
+	_sky.set_world_day_float(_world.world_day_float())
+	_begin_session()
+
+
+## The gate opens: start screen down, controls live,
+## session seats shown, every readout re-fed.
+func _begin_session() -> void:
+	_started = true
+	_autosave_accum = 0.0
+	_start_screen.visible = false
+	_hud.set_session_visible(true)
+	_player.controls_locked = false
+	_equipment.auto_fill(_inventory)
+	_refresh_pouch()
+	_refresh_tools()
+	_refresh_blueprint()
+	_refresh_carry()
+	_hud.set_vitals(_player.health, _player.stamina)
+	_update_zone_label(_zone_coords)
+
+
+func _delete_save(save_id: String) -> void:
+	_saves.delete_record(save_id)
+	# The world's parked seam file goes with it.
+	var parked_path := _parked_path_for(save_id)
+	if FileAccess.file_exists(parked_path):
+		DirAccess.remove_absolute(
+			ProjectSettings.globalize_path(parked_path))
+	_start_screen.refresh(_saves.list_metadata(), _cloud)
+
+
+## A world brought down from the cloud lands as a NEW
+## local save — never over an existing one (Adam's
+## no-silent-overwrite law). The words that found it
+## were adopted by the door; the mirror follows them.
+func _cloud_import(slot: String) -> void:
+	var secret := _cloud.stored_passphrase()
+	if secret.is_empty():
+		return
+	_hud.set_status("Cloud Saves — Bringing that world down…")
+	_cloud.cloud_get_record(secret, slot,
+		func(record: Variant) -> void:
+			if record == null:
+				_hud.set_status("Cloud Saves — That world "
+					+ "couldn't be brought down. Nothing "
+					+ "here was touched.")
+				return
+			var landed := _saves.import_record(record)
+			if landed.is_empty():
+				_hud.set_status("Cloud Saves — That world "
+					+ "arrived unreadable. Nothing here "
+					+ "was touched.")
+				return
+			_start_screen.refresh(
+				_saves.list_metadata(), _cloud)
+			_hud.set_status("Cloud Saves — " \
+				+ String(landed.get("name", "A world")) \
+				+ " landed as a new save in your library."))
+
+
+## Assemble the record from live state (web
+## buildSavedGame + zone mirror): parked country whole,
+## player at the surface anchor when mid-delve (you wake
+## OUTSIDE the cave you were exploring), carry projected
+## at the feet inside the parked copy by park_all.
+func _build_record() -> Dictionary:
+	var pos := _player.global_position
+	var yaw := _player.rotation.y
+	var coords := _zone_coords
+	var anchor := _world.instance_exit_anchor()
+	if not anchor.is_empty():
+		pos = anchor["position"]
+		yaw = float(anchor["yaw"])
+		coords = anchor["coords"]
+	var now := _now_ms()
+	return {
+		"version": BioForgeSaveSystem.SAVE_FORMAT_VERSION,
+		"id": String(_meta["id"]),
+		"name": String(_meta["name"]),
+		"difficulty": String(_meta["difficulty"]),
+		"world_seed": String(_meta["world_seed"]),
+		"created_at": int(_meta["created_at"]),
+		"saved_at": now,
+		"player": {
+			"position": [pos.x, pos.y, pos.z],
+			"yaw": yaw,
+			"health": _player.health,
+			"stamina": _player.stamina,
+		},
+		"inventory": _inventory.to_dict(),
+		"tools": _tools.to_dict(),
+		"equipment": _equipment.to_dict(),
+		"drops": _drops.to_dict(),
+		"day_night_phase": _sky.phase,
+		"current_zone": [coords.x, coords.y],
+		"parked": _world.export_parked(),
+	}
+
+
+## The ONE funnel every local save passes through. The
+## cloud mirror rides it: when the player has turned
+## cloud saves on, the same record also goes up.
+## Fire-and-forget by law — the local save is the master
+## and never waits on, or fails for, the mirror.
+func _save_now() -> void:
+	if _meta.is_empty():
+		return
+	var record := _build_record()
+	if not _saves.store_record(record):
+		return
+	_meta["saved_at"] = int(record["saved_at"])
+	var secret := _cloud.stored_passphrase()
+	if not secret.is_empty():
+		_cloud.cloud_put_save(secret, record,
+			func(ok: Variant) -> void:
+				if bool(ok):
+					_cloud.note_sync_success(_now_ms()))
+
+
+func _manual_save() -> void:
+	if _meta.is_empty():
+		_hud.set_status("Nothing to Save — Pick or start " \
+			+ "a world first; then it autosaves as you play.")
+		return
+	_save_now()
+	_hud.set_status("World Saved — " + String(_meta["name"]) \
+		+ " was saved just now.")
+
+
+## Save when the game goes away (web pagehide): the
+## reliable leave signal, same funnel as autosave.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_save_now()
+
+
+# --- Options (slice 9) ---
+
+func _open_options() -> void:
+	_options_panel.open(_settings)
+	_player.controls_locked = true
+	_player.set_look_captured(false)
+
+
+func _on_options_closed() -> void:
+	if _started and not _hud.forge_panel.is_open() \
+			and not _hud.base_panel.is_open():
+		_player.controls_locked = false
+
+
+func _apply_panel_settings() -> void:
+	for panel: Dictionary in BioForgeSettings.HUD_PANELS:
+		var panel_id := String(panel["id"])
+		_hud.set_panel_visible(
+			panel_id, not _settings.panel_hidden(panel_id))
