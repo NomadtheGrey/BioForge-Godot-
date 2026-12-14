@@ -654,6 +654,13 @@ func _poll_prompt() -> void:
 				_world.base_office.selected_blueprint)
 				.get("name", ""))
 			label = "E — Grow " + name
+			if BioForgeHandOffice.is_dial_type(
+					_world.base_office.selected_blueprint):
+				# Placement preview teaches the dial
+				# before commit, refusal included.
+				label += " · " + BioForgeHandOffice \
+					.preview_text(
+						_world.base_office.selected_blueprint)
 			if _world.base_office.selected_blueprint \
 					== BioForgePenOffice.PEN_TYPE:
 				# Placement preview teaches (Adam's UI
@@ -1530,6 +1537,12 @@ func _update_zone_label(coords: Vector2i) -> void:
 		+ " · Zone " + str(display.x) + ", " + str(display.y) \
 		+ " · Day " + str(int(floor(_world.world_day_float())) + 1) \
 		+ " · " + BioForgeSky.clock_text(_sky.phase)
+	# The dial teaches on arrival (Player's Hand): its
+	# state is readable, never a sneaky feature.
+	var dial_line := BioForgeHandOffice.banner_line(
+		_world.dial_at(coords))
+	if not dial_line.is_empty():
+		label += " · " + dial_line
 	_hud.set_zone_label(label)
 
 

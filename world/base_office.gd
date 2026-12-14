@@ -18,6 +18,12 @@ extends RefCounted
 ##   ride the blueprint cycle; pen law itself lives in
 ##   world/pen_office.gd, this office only places,
 ##   panels, and dissolves them.
+## - Player's Hand LANDED 2026-12-14 (Adam's amendment,
+##   after the pens): calling_bloom + bitterthorn_ward
+##   ride the blueprint cycle; dial law lives in
+##   world/hand_office.gd + world/one_law.gd, this
+##   office only places (one dial per zone — the
+##   refusal teaches), panels, and dissolves them.
 ## - Culture Vat: placement/carry/dissolve here; soup,
 ##   gestation, broth, hatching, and tier growth are
 ##   world/culture_vat.gd (batch 6), panelled below.
@@ -355,12 +361,34 @@ func ground_verdict(
 				>= TUNNEL_MAX_MOUTHS:
 		valid = false
 		spot["reason"] = "tunnel_full"
+	if BioForgeHandOffice.is_dial_type(type) \
+			and not dial_conflict(type, spot).is_empty():
+		# One dial per zone: the ghost goes red and
+		# the click's refusal teaches why.
+		valid = false
+		spot["reason"] = "dial_standing"
 	if inventory != null and not inventory.has(type):
 		valid = false
 		spot["reason"] = "empty_pouch"
 	spot["conflict"] = conflict
 	spot["ghost_valid"] = valid
 	return spot
+
+
+## The dial already standing in the spot's zone, as
+## {type} — or {} when the zone is neutral. Reads
+## the loaded record whole (player pieces merged in
+## at zone build), so the verdict and the click agree.
+func dial_conflict(type: String, spot: Dictionary) -> Dictionary:
+	var record: Dictionary = spot.get("record", {})
+	if record.is_empty():
+		return {}
+	for structure: Dictionary in record["data"].get(
+			"structures", []):
+		var standing := String(structure["type"])
+		if BioForgeHandOffice.is_dial_type(standing):
+			return {"type": standing}
+	return {}
 
 
 func _panel_stack_spot(
@@ -607,6 +635,11 @@ func place_selected(
 	var conflict := occupancy_conflict(type, spot)
 	if not conflict.is_empty():
 		return _conflict_refusal(type, verb)
+	if BioForgeHandOffice.is_dial_type(type):
+		var standing := dial_conflict(type, spot)
+		if not standing.is_empty():
+			return BioForgeHandOffice.conflict_refusal(
+				type, String(standing["type"]))
 	if type == "biotunnel_mouth" \
 			and world.count_structures_everywhere(type) \
 				>= TUNNEL_MAX_MOUTHS:
@@ -655,6 +688,8 @@ func place_selected(
 			+ str(int(spot["level"]) + 1) + ".",
 	}
 	var body := String(bodies.get(verb, "Grown " + name + "."))
+	if BioForgeHandOffice.is_dial_type(type):
+		body = BioForgeHandOffice.placed_body(type)
 	if type == "holding_pen":
 		body = world.pen_office.preview_text(Vector2(
 			spot["world_position"].x,
@@ -774,6 +809,7 @@ func nearest_interactable(
 		"storage_pod": "Open", "sample_rack": "Open",
 		"planter": "Open", "mycologist_wall": "Open",
 		"culture_vat": "Open", "holding_pen": "Open",
+		"calling_bloom": "Read", "bitterthorn_ward": "Read",
 		"biotunnel_mouth": "Address",
 		"slumber_husk": "Sleep in", "banner_post": "Dye",
 		"cultivation_mound": "Tend", "vine_ladder": "Climb",
@@ -789,6 +825,8 @@ func nearest_interactable(
 		"mycologist_wall": "open_panel",
 		"culture_vat": "open_panel",
 		"holding_pen": "open_panel",
+		"calling_bloom": "open_panel",
+		"bitterthorn_ward": "open_panel",
 		"biotunnel_mouth": "tunnel",
 		"slumber_husk": "sleep", "banner_post": "dye",
 		"cultivation_mound": "tend_mound",
@@ -1834,6 +1872,10 @@ func panel_view(
 		"holding_pen": func() -> Dictionary:
 			return world.pen_office.panel_view(
 				target, inventory, world.now_ms()),
+		"calling_bloom": func() -> Dictionary:
+			return BioForgeHandOffice.panel_view(target),
+		"bitterthorn_ward": func() -> Dictionary:
+			return BioForgeHandOffice.panel_view(target),
 		"biotunnel_mouth": func() -> Dictionary:
 			return _tunnel_view(target),
 	}
