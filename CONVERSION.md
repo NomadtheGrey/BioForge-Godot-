@@ -316,6 +316,31 @@ new features; terrain PARKED, grid-look stays for now):
       select + structure placement ride batch 5; search
       shows finale gift with gate (web shelves it only
       after visit; Godot states the gate instead).
+      Batch 3 LANDED 2026-12-13: tool slots. Slot law
+      (items/tools.gd): seven gauntlet slots keys 1-7 +
+      touch bar, glove module-free, modules unlock by
+      ownership, striker by any of six weapons, locked
+      refusals in web words. Scanner logs codex discovery
+      counts (field notes ride quests). Trowel: planting
+      per propagation table (habitat guards + 1 m spacing
+      verbatim, glow spore contextual surface/cavern,
+      cave plantings persist via parked capture), wheel
+      cycles held seed stock, arrows load fertilizer,
+      growth 2.5x/30 s + yield stamp verbatim. Solvent:
+      flora dissolve reclaims whole ripe / propagule-only
+      unripe (piece species' only reclaim road, no window
+      gate); fauna dissolve 8 hp/s x 4 s per Adam's pin,
+      companions keyed out, Peaceful stamps nothing —
+      combat_armed seam false until modes, death drops
+      sample (kill loot batch 6). Lure/builder/striker
+      slots stand as named seams (batches 6/5/4).
+      Driven test 38/38, boot 300 clean, toolslots-a/b.png
+      screenshots, sim ~36 ms/step home 3x3 headless.
+      Limits: census species health 0 in extracted table
+      (web census health lives in worldGen) — dissolve
+      seeds 60 DRAFT until that column is extracted;
+      structure dissolve rides batch 5; codex has no
+      panel yet (counts only).
 - [ ] 9. Saves, settings, export presets (web/.exe/.apk).
 - [ ] P6. Sound (last).
 - [ ] 7. Pens + managed breeding (Clarissa's request) — behind

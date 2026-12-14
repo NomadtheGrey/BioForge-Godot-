@@ -18,7 +18,11 @@ extends Node3D
 ## Bio-Forge: 85 recipes as data, kind spends, access
 ## tiers + forge tether, subgroups accordion, grow
 ## prerequisites, graft/lodestone stamps — B / FORGE /
-## E at a station opens it. Tool slots are batch 3.
+## E at a station opens it. Batch 3 (same day) wakes the
+## gauntlet slots: keys 1-7 / touch bar, module unlocks
+## by ownership, scanner codex, trowel planting +
+## fertilizer, solvent dissolve; lure/builder/striker
+## stand as named seams for batches 6/5/4.
 ## Parity P5 batch 2 (same day) opens the cavern instance:
 ## main polls the nearest doorway for the HUD prompt, works it
 ## on E / USE, writes the validated teleport, holds the sky's
@@ -52,6 +56,10 @@ var _inventory := BioForgeInventory.new()
 var _drops := BioForgeDroppedItems.new()
 var _forge := BioForgeForge.new()
 var _forge_target: Dictionary = {}
+# Slice 8 batch 3: gauntlet tool slots. Main owns slot
+# state + pouch spends; the world owns targets and verbs.
+var _tools := BioForgeTools.new()
+var _tool_target: Dictionary = {}
 
 
 func _ready() -> void:
@@ -71,10 +79,12 @@ func _ready() -> void:
 	_hud.forge_panel.craft_committed.connect(_commit_craft)
 	_hud.forge_panel.grow_requested.connect(_grow_prerequisites)
 	_hud.forge_panel.closed.connect(_on_forge_closed)
+	_hud.tool_selected.connect(_select_tool_index)
 	add_child(_drops)
 	_refresh_pouch()
+	_refresh_tools()
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Godot conversion — slice 8 batch 2: the Bio-Forge. Harvest with E, B opens the forge (tier 3 needs a station), I opens the pouch. Click to look, Esc releases, Shift sprints, Space jumps.")
+	_hud.set_status("Godot conversion — slice 8 batch 3: tool slots. Keys 1-7 select the gauntlet tool (modules unlock at the forge), E works it, B forge, I pouch. Click to look, Esc releases, Shift sprints, Space jumps.")
 	_update_zone_label(Vector2i.ZERO)
 
 
@@ -91,17 +101,24 @@ func _process(delta: float) -> void:
 		_doorway = _world.nearest_doorway(_player.global_position)
 		_forge_target = {}
 		_harvest_target = {}
+		_tool_target = {}
 		if _doorway.is_empty():
 			_forge_target = _world.nearest_forge(
 				_player.global_position)
 		if _doorway.is_empty() and _forge_target.is_empty():
-			_harvest_target = _world.nearest_harvestable(
-				_player.global_position)
+			if _tools.active_tool == "harvest_glove":
+				_harvest_target = _world.nearest_harvestable(
+					_player.global_position)
+			if _tools.active_tool != "harvest_glove":
+				_tool_target = _world.tool_office.nearest_tool_target(
+					_player.global_position, _tools.active_tool)
 		var label := String(_doorway.get("label", ""))
 		if label.is_empty():
 			label = String(_forge_target.get("label", ""))
 		if label.is_empty():
 			label = String(_harvest_target.get("label", ""))
+		if label.is_empty():
+			label = String(_tool_target.get("label", ""))
 		if _hud.forge_panel.is_open():
 			label = ""
 		_hud.set_prompt(label)
@@ -111,6 +128,11 @@ func _process(delta: float) -> void:
 	for picked: Dictionary in _drops.step(delta, _player.global_position):
 		_collect(String(picked["item_id"]), int(picked["count"]),
 			picked["position"])
+	# Death drops the world queued (solvent sweep samples).
+	for drop: Dictionary in _world.pending_drops:
+		_drops.spawn(String(drop["item_id"]),
+			int(drop["count"]), drop["position"], 0.0)
+	_world.pending_drops.clear()
 	# The Heart's sanctuary (web useGameLoop): standing in
 	# the glow replenishes health and stamina.
 	if _world.in_instance():
@@ -147,6 +169,37 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key.pressed and not key.echo and key.keycode == KEY_B:
 			_toggle_forge()
 			get_viewport().set_input_as_handled()
+		# Tools 1-7 (web toolKeyMap).
+		if key.pressed and not key.echo \
+				and key.keycode >= KEY_1 and key.keycode <= KEY_7:
+			_select_tool_index(key.keycode - KEY_1)
+			get_viewport().set_input_as_handled()
+		# Trowel arrows load fertilizer instead of walking
+		# (web); WASD still moves.
+		if key.pressed and not key.echo \
+				and _tools.active_tool == "planter_trowel" \
+				and key.keycode in [KEY_UP, KEY_DOWN]:
+			var direction := 1
+			if key.keycode == KEY_UP:
+				direction = -1
+			_tools.cycle_fertilizer(direction)
+			_refresh_tools()
+			get_viewport().set_input_as_handled()
+	# Wheel cycles the trowel's loaded seed (web); builder
+	# blueprints and striker draw ride their batches.
+	if event is InputEventMouseButton:
+		var button := event as InputEventMouseButton
+		if button.pressed \
+				and _tools.active_tool == "planter_trowel" \
+				and button.button_index in [
+					MOUSE_BUTTON_WHEEL_UP,
+					MOUSE_BUTTON_WHEEL_DOWN]:
+			var direction := 1
+			if button.button_index == MOUSE_BUTTON_WHEEL_UP:
+				direction = -1
+			_tools.cycle_seed(_inventory, direction)
+			_refresh_tools()
+			get_viewport().set_input_as_handled()
 
 
 ## E / USE dispatch: doorway first, forge second, glove
@@ -159,6 +212,9 @@ func _work_interact() -> void:
 		return
 	if not _forge_target.is_empty():
 		_open_forge()
+		return
+	if _tools.active_tool != "harvest_glove":
+		_work_tool()
 		return
 	if _harvest_target.is_empty():
 		return
@@ -183,6 +239,228 @@ func _work_interact() -> void:
 		+ "and regrows.")
 
 
+## Select a gauntlet slot by index (keys 1-7 / touch
+## tiles): locked slots refuse in the web's words.
+func _select_tool_index(index: int) -> void:
+	var tool_id := BioForgeTools.tool_at(index)
+	if tool_id.is_empty():
+		return
+	var refusal := _tools.select(tool_id, _inventory)
+	if not refusal.is_empty():
+		_hud.set_status(String(refusal["title"]) + " — "
+			+ String(refusal["body"]))
+		return
+	_tool_target = {}
+	_harvest_target = {}
+	_refresh_tools()
+
+
+## Tool bar render: active lit, locked dimmed, readout
+## names loaded stock or the seam batch.
+func _refresh_tools() -> void:
+	var unlocked_indices: Array = []
+	var unlocked := _tools.unlocked(_inventory)
+	for index in range(BioForgeTools.SLOTS.size()):
+		if unlocked.has(BioForgeTools.tool_at(index)):
+			unlocked_indices.append(index)
+	var active_index := 0
+	for index in range(BioForgeTools.SLOTS.size()):
+		if BioForgeTools.tool_at(index) == _tools.active_tool:
+			active_index = index
+	var readout := BioForgeTools.tool_name(_tools.active_tool)
+	if _tools.active_tool == "planter_trowel":
+		var seed_id := _tools.loaded_seed(_inventory)
+		var seed_name := "no planting stock"
+		if not seed_id.is_empty():
+			seed_name = String(BioForgeItemData.def_of(seed_id)
+				.get("name", seed_id)) + " ×" \
+				+ str(_inventory.count_of(seed_id))
+		readout += " — seed: " + seed_name + " (wheel) · " \
+			+ String(BioForgeItemData.def_of(
+				_tools.selected_fertilizer_id).get(
+					"name", _tools.selected_fertilizer_id)) \
+			+ " loaded (↑/↓)"
+	var seams := {
+		"taming_lure": " — taming verb lands batch 6",
+		"builder": " — placement lands batch 5",
+		"striker": " — striker verb lands batch 4",
+	}
+	readout += String(seams.get(_tools.active_tool, ""))
+	_hud.set_tools(active_index, unlocked_indices, readout)
+
+
+## Work the active non-glove tool on its target. Scanner
+## logs the codex; trowel fertilizes or plants; solvent
+## dissolves flora/fauna; lure/builder/striker name their
+## seam batch (their verbs are not this batch).
+func _work_tool() -> void:
+	var tool_id := _tools.active_tool
+	if tool_id in ["taming_lure", "builder", "striker"]:
+		var batches := {
+			"taming_lure": "batch 6 (taming/companions)",
+			"builder": "batch 5 (storage/base building)",
+			"striker": "batch 4 (equipment ladders)",
+		}
+		_hud.set_status(BioForgeTools.tool_name(tool_id)
+			+ " — the slot stands ready; its verb lands in "
+			+ String(batches[tool_id]) + ".")
+		return
+	if _tool_target.is_empty():
+		if tool_id == "planter_trowel":
+			_plant_loaded_seed()
+		return
+	var kind := String(_tool_target.get("kind", ""))
+	if tool_id == "bio_scanner":
+		_scan_target(kind)
+		return
+	if tool_id == "planter_trowel":
+		if kind == "flora":
+			_apply_fertilizer()
+			return
+		_plant_loaded_seed()
+		return
+	if tool_id == "solvent_sprayer":
+		if kind == "flora":
+			_dissolve_target_plant()
+			return
+		if kind == "fauna":
+			_dissolve_target_creature()
+			return
+
+
+func _scan_target(kind: String) -> void:
+	if kind == "ground":
+		_hud.set_status("Ground Scanned — Subterranean "
+			+ "mycelium detected. Suitable for cultivation.")
+		return
+	var species_key := ""
+	if kind == "flora":
+		species_key = String(_tool_target["plant"]["species"])
+	if kind == "fauna":
+		species_key = String(_tool_target["creature"]["species"])
+	if kind == "structure":
+		species_key = String(_tool_target["structure"]["type"])
+	var count := _tools.record_scan(species_key)
+	var display := species_key.replace("_", " ").to_upper()
+	var note := ""
+	if count == 1:
+		note = " First discovery."
+	_hud.set_status("Bio-Scanner Logged — Discovered "
+		+ "genetic traits for " + display
+		+ ". Added to Codex [C]." + note)
+
+
+func _apply_fertilizer() -> void:
+	var loaded_id := _tools.selected_fertilizer_id
+	var loaded_kind := "growth"
+	if loaded_id == "yield_fertilizer":
+		loaded_kind = "yield"
+	var plant: Dictionary = _tool_target["plant"]
+	var species := String(plant["species"])
+	if _inventory.has(loaded_id):
+		_inventory.deduct(loaded_id, 1)
+		_world.tool_office.fertilize_plant(plant, loaded_kind)
+		_refresh_pouch()
+		_refresh_tools()
+		if species == "heartbloom":
+			_hud.set_status("The Valley Eats — The heartbloom "
+				+ "folds around the offering and the whole "
+				+ "valley seems to exhale.")
+			return
+		if loaded_kind == "growth":
+			_hud.set_status("Growth Fertilizer Applied — "
+				+ "Growth boosted for 30 seconds. Reapply "
+				+ "to keep it surging.")
+			return
+		_hud.set_status("Yield Fertilizer Applied — Enhanced "
+			+ "material yield and triggered rare bio-traits.")
+		return
+	var other_id := "yield_fertilizer"
+	if loaded_id == "yield_fertilizer":
+		other_id = "growth_fertilizer"
+	if _inventory.has(other_id):
+		_hud.set_status("Loaded Fertilizer Missing — "
+			+ String(BioForgeItemData.def_of(loaded_id)
+				.get("name", loaded_id))
+			+ " is in the trowel but your pouch has none — "
+			+ "press ↑ / ↓ to load "
+			+ String(BioForgeItemData.def_of(other_id)
+				.get("name", other_id)) + " instead.")
+		return
+	_hud.set_status("No Fertilizer in Pouch — Craft Growth "
+		+ "Fertilizer (Compost + Bio-Pellets) in the "
+		+ "Bio-Forge [B].")
+
+
+func _plant_loaded_seed() -> void:
+	var seed_id := _tools.loaded_seed(_inventory)
+	if seed_id.is_empty():
+		_hud.set_status("Nothing to Plant — That isn't "
+			+ "planting stock — cycle the trowel to a seed "
+			+ "or a plantable piece.")
+		return
+	var species := BioForgeTools.species_for_seed(
+		seed_id, _world.instance_kind_name())
+	var result := _world.tool_office.plant_seed_at(
+		_player.global_position, seed_id, species)
+	if not bool(result.get("ok", false)):
+		_hud.set_status(String(result.get("title", ""))
+			+ " — " + String(result.get("body", "")))
+		return
+	_inventory.deduct(seed_id, 1)
+	_refresh_pouch()
+	_refresh_tools()
+	if _world.instance_kind_name() == "cavern":
+		_hud.set_status("Cave Spore Planted — Glow fungus "
+			+ "takes hold in the cavern dark. This cave "
+			+ "will remember it — your plantings stay "
+			+ "planted here.")
+		return
+	_hud.set_status("Spore Planted — Successfully "
+		+ "cultivated " + String(BioForgeItemData
+			.def_of(seed_id).get("name", seed_id))
+		+ ". Water with fertilizer to accelerate!")
+
+
+func _dissolve_target_plant() -> void:
+	var result := _world.tool_office.dissolve_plant(_tool_target)
+	_tool_target = {}
+	_hud.set_prompt("")
+	if result.is_empty():
+		return
+	var names: Array[String] = []
+	for line: Array in result["collected"]:
+		_collect(String(line[0]), int(line[1]),
+			result["position"])
+		names.append(String(BioForgeItemData
+			.def_of(String(line[0])).get("name", line[0]))
+			+ " ×" + str(int(line[1])))
+	var body := String(result["body"])
+	if not names.is_empty():
+		body += " (" + ", ".join(names) + ")"
+	_hud.set_status(String(result["title"]) + " — " + body)
+	_refresh_tools()
+
+
+func _dissolve_target_creature() -> void:
+	var creature: Dictionary = _tool_target["creature"]
+	var name := String(creature["entity"].get(
+		"name", String(creature["species"])))
+	if bool(creature["entity"].get("is_tamed", false)):
+		_hud.set_status("Companion — " + name
+			+ " trusts you — your solvent stays its hand. "
+			+ "Your tools never harm your own.")
+		return
+	if _world.tool_office.apply_dissolve(creature):
+		_hud.set_status("Solvent Sprayer — The enzyme takes "
+			+ "hold of " + name + "; it flees while it works.")
+		return
+	# Peaceful default (modes unbuilt): web stamps nothing.
+	_hud.set_status("Solvent Sprayer — The spray washes over "
+		+ name + " and does no harm. Peaceful country keeps "
+		+ "its creatures.")
+
+
 ## Pouch a gain; overflow falls on the ground at the given
 ## position with the pickup holdoff (Adam's overflow law).
 func _collect(item_id: String, count: int, at: Vector3) -> void:
@@ -199,6 +477,8 @@ func _refresh_pouch() -> void:
 		"Pouch — " + _inventory.tier_name()
 			+ " · cap " + str(_inventory.stack_cap("resin_sap")),
 		_inventory.lines())
+	# A crafted module unlocks its slot the moment it lands.
+	_refresh_tools()
 
 
 ## Work the nearest doorway: the world validates and

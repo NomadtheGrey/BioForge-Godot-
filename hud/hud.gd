@@ -14,6 +14,7 @@ signal touch_look(relative: Vector2)
 signal jump_requested
 signal interact_requested
 signal forge_toggled
+signal tool_selected(index: int)
 
 @onready var _status: Label = $Status
 @onready var _zone_label: Label = $ZoneLabel
@@ -28,6 +29,8 @@ var _pouch_panel: PanelContainer
 var _pouch_lines: VBoxContainer
 var _pouch_title: Label
 var forge_panel: BioForgeForgePanel
+var _tool_buttons: Array[Button] = []
+var _tool_readout: Label
 
 
 func _ready() -> void:
@@ -52,8 +55,8 @@ func _ready() -> void:
 	_prompt.anchor_bottom = 1.0
 	_prompt.offset_left = -300.0
 	_prompt.offset_right = 300.0
-	_prompt.offset_top = -150.0
-	_prompt.offset_bottom = -118.0
+	_prompt.offset_top = -186.0
+	_prompt.offset_bottom = -154.0
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_prompt.add_theme_font_size_override("font_size", 20)
 	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -134,6 +137,49 @@ func _ready() -> void:
 	add_child(forge_button)
 	forge_panel = BioForgeForgePanel.new()
 	add_child(forge_panel)
+	# Tool bar (slice 8 batch 3): seven gauntlet slots,
+	# web keys 1-7 and touch tiles the same verb. Locked
+	# slots stand dimmed; selecting one refuses in main
+	# with the web's words. The readout names the active
+	# tool's loaded stock (seed / fertilizer on the trowel).
+	var bar := HBoxContainer.new()
+	bar.anchor_left = 0.5
+	bar.anchor_right = 0.5
+	bar.anchor_top = 1.0
+	bar.anchor_bottom = 1.0
+	bar.offset_left = -350.0
+	bar.offset_right = 350.0
+	bar.offset_top = -104.0
+	bar.offset_bottom = -56.0
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	bar.add_theme_constant_override("separation", 6)
+	add_child(bar)
+	var short_names := ["GLOVE", "SCAN", "TROWEL", "SOLVENT",
+		"LURE", "BUILD", "STRIKE"]
+	for index in range(short_names.size()):
+		var button := Button.new()
+		button.text = str(index + 1) + " " + short_names[index]
+		button.custom_minimum_size = Vector2(94, 44)
+		button.add_theme_font_size_override("font_size", 15)
+		var slot_index := index
+		button.pressed.connect(func() -> void:
+			tool_selected.emit(slot_index))
+		bar.add_child(button)
+		_tool_buttons.append(button)
+	_tool_readout = Label.new()
+	_tool_readout.anchor_left = 0.5
+	_tool_readout.anchor_right = 0.5
+	_tool_readout.anchor_top = 1.0
+	_tool_readout.anchor_bottom = 1.0
+	_tool_readout.offset_left = -350.0
+	_tool_readout.offset_right = 350.0
+	_tool_readout.offset_top = -140.0
+	_tool_readout.offset_bottom = -108.0
+	_tool_readout.horizontal_alignment = \
+		HORIZONTAL_ALIGNMENT_CENTER
+	_tool_readout.add_theme_font_size_override("font_size", 16)
+	_tool_readout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_tool_readout)
 
 
 func set_status(text: String) -> void:
@@ -154,6 +200,21 @@ func set_prompt(text: String) -> void:
 	_prompt.text = text
 	_prompt.visible = not text.is_empty()
 	_use_button.visible = not text.is_empty()
+
+
+## Render the tool bar: active slot lit, locked dimmed,
+## readout text from main (loaded stock, seam notes).
+func set_tools(
+	active_index: int, unlocked: Array, readout: String
+) -> void:
+	for index in range(_tool_buttons.size()):
+		var button := _tool_buttons[index]
+		button.modulate = Color(0.45, 0.45, 0.45)
+		if unlocked.has(index):
+			button.modulate = Color.WHITE
+		if index == active_index:
+			button.modulate = Color(0.55, 1.0, 0.75)
+	_tool_readout.text = readout
 
 
 func toggle_pouch() -> void:
