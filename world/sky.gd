@@ -30,6 +30,17 @@ extends Node3D
 ## forgotten): constellations, nebulae, galaxies, the comet
 ## roster, meteors, aurora. The calendar math for those lives in
 ## web skyCalendar.ts; they land as their own batch.
+##
+## Parity P5 batch 2, cavern dark: underground there is no day
+## (web setCavernMode/applyCavernLighting). While a cavern
+## instance stands open, this module — the one writer of
+## environment and sky lights — holds the permanent dark:
+## background/fog wear the cave's tinted dark, fog thickens
+## with depth, sun/companion sink to a whisper, bodies and
+## stars hide. The phase clock keeps advancing (web cycle
+## runs on underground); dayness() still reports the surface
+## phase for the future visor gate, whose lift is equipment
+## and rides tools/crafting, not this batch.
 
 const DAY_SECONDS := 600.0
 const FRESH_PHASE := 0.35
@@ -77,6 +88,9 @@ var _planet_group: Node3D
 var _moons: Array[Dictionary] = []
 var _star_dome: Node3D
 var _star_materials: Array[Dictionary] = []
+# Cavern dark state (P5 batch 2): depth 0 = surface sky.
+var _cavern_depth := 0
+var _cavern_dark := Color(0.0078, 0.0078, 0.0314) # 0x020208
 
 
 # ---------------------------------------------------------------------------
@@ -188,6 +202,33 @@ func set_phase(p: float) -> void:
 	_apply(0.0)
 
 
+## Enter the cavern dark (web setCavernMode): permanent dark
+## wearing the surface family's tint, pre-faded by depth in
+## the cavern meta. One writer — _apply holds the values
+## until clear_cavern_dark, exactly as web's
+## applyCavernLighting owns them underground.
+func set_cavern_dark(depth_level: int, tint: Dictionary) -> void:
+	_cavern_depth = maxi(1, depth_level)
+	_cavern_dark = Color(0.0078, 0.0078, 0.0314) # 0x020208
+	if not tint.is_empty():
+		_cavern_dark = _cavern_dark.lerp(
+			tint["color"], float(tint["strength"]))
+	_apply(0.0)
+
+
+## Surface restore (web setCavernMode off): the day/night
+## setter re-applies sun/ambient/background/fog.
+func clear_cavern_dark() -> void:
+	_cavern_depth = 0
+	if _environment != null:
+		_environment.fog_density = FOG_DENSITY
+	_apply(0.0)
+
+
+func in_cavern_dark() -> bool:
+	return _cavern_depth > 0
+
+
 func _process(delta: float) -> void:
 	phase += delta / DAY_SECONDS
 	if phase >= 1.0:
@@ -201,6 +242,9 @@ func _apply(_delta: float) -> void:
 		return
 	# The dome follows the camera so it is never approached.
 	global_position = _camera.global_position
+	if _cavern_depth > 0:
+		_apply_cavern_dark()
+		return
 	var dayness := dayness_at(phase)
 	var sky := sky_color_at(phase)
 	if _environment != null:
@@ -212,6 +256,7 @@ func _apply(_delta: float) -> void:
 		_environment.fog_light_color = sky * 0.82
 	# Stars fade on the one signal, each layer by its max (web:
 	# starMaterial.opacity = (1 - dayness) * 0.95).
+	_star_dome.visible = true
 	var night_f := clampf((1.0 - dayness) * 0.95 / 0.95, 0.0, 1.0)
 	for entry: Dictionary in _star_materials:
 		var mat: ShaderMaterial = entry["material"]
@@ -260,6 +305,33 @@ func _apply(_delta: float) -> void:
 		return
 	_aim_light(_sun_light, cam + dir_p * 70.0, cam)
 	_companion_light.light_energy = 0.0
+
+
+## The cavern's darkness values, written in ONE place (web
+## applyCavernLighting): a whisper of global light so
+## silhouettes read; real visibility comes from fungus glow
+## and portal lights. Each depth level down is darker still
+## — fog thickens, the whisper thins. Strengths are DRAFT
+## re-bases of web's (dir 0.03-sink, hemi 0.08, ambient
+## 0.05-sink, fog 0.055+sink FogExp2).
+func _apply_cavern_dark() -> void:
+	var sink := float(maxi(0, _cavern_depth - 1))
+	if _environment != null:
+		_environment.background_color = _cavern_dark
+		_environment.ambient_light_color = _cavern_dark.lerp(
+			Color(0.35, 0.35, 0.5), 0.35)
+		_environment.ambient_light_energy = maxf(
+			0.03, 0.06 - sink * 0.01)
+		_environment.fog_light_color = _cavern_dark
+		_environment.fog_density = 0.014 + sink * 0.0035
+	_sun_light.light_energy = maxf(0.01, 0.025 - sink * 0.006)
+	_companion_light.light_energy = 0.0
+	_sun_mesh_a.visible = false
+	_sun_glow_a.visible = false
+	_sun_mesh_b.visible = false
+	_sun_glow_b.visible = false
+	_planet_group.visible = false
+	_star_dome.visible = false
 
 
 func _aim_light(light: DirectionalLight3D, from: Vector3, at: Vector3) -> void:

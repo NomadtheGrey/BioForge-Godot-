@@ -116,3 +116,16 @@ the checklist plus the known-gaps list below.
   fauna panel barrier wired (unwired in web). Batches 2/3 =
   cavern / ruin interiors. Driven test 33/33; home 3x3 sim
   step ~33 ms headless, 301 buckets.
+- STRUCTURES P5 BATCH 2 DONE 2026-12-13: the cavern
+  instance (world/cavern.gd). Web CA verbatim, seed =
+  instanceId alone; citizens + cave flora deal inside;
+  Heart sanctuary 4.5 m; descent stack, vine climb,
+  exit through clear-ground; instance space (0,-200,0),
+  surface sim pauses underground; sky owns cavern dark
+  (numbers DRAFT); doorways on E/USE until tools;
+  plantings seam in the parked store (instances renew
+  identical, as web). Verified vs an independent Python
+  port: grid/features/citizens identical, 5 cases L1-L3.
+  Driven test 79/79, boot clean, cavern screenshots.
+  Home 3x3 sim ~27 ms, 270 buckets; inside cave ~1.2 ms,
+  12 buckets. Batch 3 = ruin interior.

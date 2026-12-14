@@ -21,6 +21,13 @@ extends CharacterBody3D
 ## does), eye ride sinks toward the surface in deep water
 ## the way the web eye rides the carved bowl floor. The
 ## liquid query is wired by main (world owns the field).
+##
+## Parity P5 batch 2, cavern instance: while instance_mode
+## stands, zone streaming and the liquid field are surface
+## offices and do not run (web instances hold no liquids;
+## the surface world parks). Teleports write position only
+## through teleport_to, and callers validate the destination
+## against real collision first (the placement law).
 
 signal vitals_changed(health: float, stamina: float)
 signal zone_changed(coords: Vector2i)
@@ -48,6 +55,9 @@ var look_captured := false
 ## Wired by main: (world_position) -> {liquid, depth, surface_y}
 ## or {} on dry land (BioForgeWorldView.liquid_at_world).
 var water_query: Callable
+## True inside an instance (cavern): no zone streaming, no
+## liquid field. Main owns the flag with the instance state.
+var instance_mode := false
 var _head_y := EYE_HEIGHT
 
 var _pitch := 0.0
@@ -79,6 +89,31 @@ func queue_jump() -> void:
 
 func apply_touch_look(relative: Vector2) -> void:
 	_apply_look(relative * TOUCH_SENSITIVITY)
+
+
+## Instance travel write (portal seam): position + yaw,
+## velocity stilled, eye level reset. The caller has already
+## validated the destination (placement law) — this only
+## writes what it is handed.
+func teleport_to(world_position: Vector3, yaw: float) -> void:
+	global_position = world_position
+	rotation.y = yaw
+	velocity = Vector3.ZERO
+	_head_y = EYE_HEIGHT
+	_head.position.y = EYE_HEIGHT
+
+
+## The Heart's sanctuary rates (web useGameLoop): health and
+## stamina creep back while standing in the glow. Vitals
+## stay owned here; main measures the distance.
+func replenish(health_rate: float, stamina_rate: float, delta: float) -> void:
+	var before_health := health
+	var before_stamina := stamina
+	health = clampf(health + health_rate * delta, 0.0, MAX_HEALTH)
+	stamina = clampf(stamina + stamina_rate * delta, 0.0, MAX_STAMINA)
+	if not is_equal_approx(before_health, health) \
+			or not is_equal_approx(before_stamina, stamina):
+		vitals_changed.emit(health, stamina)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -121,7 +156,7 @@ func _physics_process(delta: float) -> void:
 	# Water (P3): depth drag on the stride, lava on the skin,
 	# eye sinking toward the surface as the bowl deepens.
 	var liquid: Dictionary = {}
-	if water_query.is_valid():
+	if water_query.is_valid() and not instance_mode:
 		liquid = water_query.call(global_position)
 	var depth := float(liquid.get("depth", 0.0))
 	speed *= BioForgeWaterField.speed_factor(depth)
@@ -184,6 +219,8 @@ func _update_stamina(delta: float, sprinting: bool, moving: bool) -> void:
 
 
 func _update_zone() -> void:
+	if instance_mode:
+		return
 	var coords := BioForgeWorldGen.zone_coords_at(global_position)
 	if coords == current_zone:
 		return
@@ -198,6 +235,9 @@ func _register_input_actions() -> void:
 	_ensure_action("move_right", [KEY_D, KEY_RIGHT])
 	_ensure_action("sprint", [KEY_SHIFT])
 	_ensure_action("jump", [KEY_SPACE])
+	# Portal seam until tools land (web steps through with any
+	# ordinary tool click): E works the nearest doorway.
+	_ensure_action("interact", [KEY_E])
 
 
 func _ensure_action(action: StringName, keys: Array) -> void:

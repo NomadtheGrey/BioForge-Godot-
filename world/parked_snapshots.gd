@@ -14,6 +14,13 @@ extends RefCounted
 ## Loads never crash: a missing, corrupt, wrong-version, or
 ## wrong-seed file reads as a fresh world. Saves are best-effort;
 ## a failed write keeps the in-memory truth for the session.
+##
+## P5 batch 2 adds cave_plantings: the ONE thing web persists
+## about a cavern (saveSystem cavePlantings — player-planted
+## flora per instance + depth; the instance itself regenerates
+## from its instanceId and is never saved). Planting rides
+## tools/crafting, so the record is shape-only until then.
+## Additive field: older store files read as no plantings.
 
 const STORE_VERSION := 1
 const DEFAULT_PATH := "user://parked_snapshots.json"
@@ -21,6 +28,7 @@ const DEFAULT_PATH := "user://parked_snapshots.json"
 var world_seed: String = ""
 var created_at_ms: int = 0
 var zones: Dictionary = {}
+var cave_plantings: Dictionary = {}
 
 var _path: String = DEFAULT_PATH
 
@@ -31,6 +39,7 @@ func load_for_seed(seed_value: String, now_ms: int, path: String = DEFAULT_PATH)
 	world_seed = seed_value
 	created_at_ms = now_ms
 	zones = {}
+	cave_plantings = {}
 	_path = path
 	if not FileAccess.file_exists(_path):
 		return
@@ -56,6 +65,9 @@ func load_for_seed(seed_value: String, now_ms: int, path: String = DEFAULT_PATH)
 	if created_at_ms <= 0:
 		created_at_ms = now_ms
 	zones = data["zones"]
+	var raw_plantings: Variant = data.get("cave_plantings", {})
+	if raw_plantings is Dictionary:
+		cave_plantings = raw_plantings
 
 
 func save() -> bool:
@@ -64,6 +76,7 @@ func save() -> bool:
 		"world_seed": world_seed,
 		"created_at_ms": created_at_ms,
 		"zones": zones,
+		"cave_plantings": cave_plantings,
 	}
 	var file := FileAccess.open(_path, FileAccess.WRITE)
 	if file == null:
@@ -213,3 +226,49 @@ static func _deserialize(raw: Dictionary, info: Dictionary) -> Dictionary:
 		"settled": settled,
 		"variant": String(raw.get("variant", "")),
 	}
+
+
+## Plantings key (web plantingsKey): depth 1 keeps the bare
+## instanceId, deeper levels suffix their depth.
+static func plantings_key(instance_id: String, depth: int) -> String:
+	if depth <= 1:
+		return instance_id
+	return instance_id + "#" + str(depth)
+
+
+## Player plantings remembered for one cave level, hydrated
+## to live flora record shape (def re-attached). Empty until
+## planting lands with tools/crafting.
+func plantings_for(instance_id: String, depth: int) -> Array:
+	var raw: Variant = cave_plantings.get(
+		plantings_key(instance_id, depth), [])
+	var out: Array = []
+	if not raw is Array:
+		return out
+	for entry: Variant in raw:
+		if not entry is Dictionary:
+			continue
+		var species := String(entry.get("species", ""))
+		if species.is_empty():
+			continue
+		var record: Dictionary = entry.duplicate(true)
+		var raw_pos: Variant = record.get("local_position", [0.0, 0.0])
+		if raw_pos is Array and raw_pos.size() >= 2:
+			record["local_position"] = Vector2(
+				float(raw_pos[0]), float(raw_pos[1]))
+		record["def"] = BioForgeSpeciesData.flora_def(species)
+		out.append(record)
+	return out
+
+
+## Capture a level's player-planted flora (web
+## captureCavePlantings): called when leaving a level and at
+## save time. Wild flora regenerates; only the garden is kept.
+func capture_plantings(
+	instance_id: String, depth: int, flora: Array
+) -> void:
+	var kept: Array = []
+	for entity: Dictionary in flora:
+		if bool(entity.get("is_player_planted", false)):
+			kept.append(_serialize_entity(entity))
+	cave_plantings[plantings_key(instance_id, depth)] = kept
