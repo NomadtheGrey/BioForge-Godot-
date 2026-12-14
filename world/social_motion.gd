@@ -17,8 +17,9 @@ extends RefCounted
 ##   mirrors nothing and keeps 17 m.
 ## - THE ROAD (slice 48): heartbearer walks heart <-> its
 ##   remembered edge post, resting 6 s at each end. Cargo
-##   delivery clears the load at the heart; the sap drop +
-##   witness are item/field-note seams, named, not faked.
+##   delivery clears the load at the heart and drops the
+##   heart's answering sap (batch 6); witness is a
+##   field-note seam, named, not faked.
 ## - THE SENTINEL ROTATION (slice 49): a wild meadowback
 ##   herd (2+) keeps one head up, 240 s a watch, id order;
 ##   facing (nearest hunter in 40 m, else slow sweep) is
@@ -146,7 +147,7 @@ static func step(
 		"alert": false,
 	}
 	if bool(entity.get("is_tamed", false)):
-		return directive # tamed offices are batch 3 (taming)
+		return directive # companion office owns tamed orders
 	var dist := 1.0e9
 	if has_player:
 		dist = position.distance_to(player_local)
@@ -468,11 +469,15 @@ static func _bearer_step(
 	directive["target"] = dest
 	if position.distance_to(dest) <= BEARER_ARRIVAL:
 		if state == "to-heart":
-			# Delivery: the load is consumed by the country.
-			# Sap drop + witness wait on items/notes.
+			# Delivery: the load is consumed by the
+			# country, and a fed heart answers with its
+			# sap beside the heart (batch 6 wires the
+			# drop; the witness note is a field-note seam).
 			var cargo: Array = entity.get("cargo_items", [])
 			if not cargo.is_empty():
 				entity["cargo_items"] = []
+				directive["drop_item"] = "heart_sap"
+				directive["drop_local"] = heart + Vector2(1.2, 0.8)
 			entity["social_travel"] = 1.0
 		if state == "to-edge":
 			entity["social_travel"] = 0.0

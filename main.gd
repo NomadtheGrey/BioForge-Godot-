@@ -29,13 +29,16 @@ extends Node3D
 ## never stows, CTRL cycles, lantern light only from
 ## the hand), visor treatments, water stance, and the
 ## striker verb (harm modes-gated, Peaceful default).
-## Batch 5 (same day) grows the base: builder placement
+## Batch 6 (2026-12-14) wakes taming/companions,
+## byproduct + sample sheds, kill loot, and the Culture
+## Vat's soup/gestation/broth/hatching. Batch 5 (same
+## day) grows the base: builder placement
 ## with ghost/validity, blueprint select + forge
 ## auto-select, storage clusters + sample rack, the
 ## buildables wave (walls/floors/doors, hearthpod,
 ## planter, sentinel, Mycologist's Wall, slumber husk),
-## movable vaults, structure dissolve reclaim. Culture
-## Vat body/placement lands; gestation is batch 6.
+## movable vaults, structure dissolve reclaim, Culture
+## Vat body/placement (gestation wakes in batch 6).
 ## BioTunnel mouths place (one pair); travel is the
 ## Departure seam. Pens are Clarissa's, behind parity.
 ## Parity P5 batch 2 (same day) opens the cavern instance:
@@ -81,6 +84,8 @@ var _tool_target: Dictionary = {}
 var _base_target: Dictionary = {}
 var _builder_special: Dictionary = {}
 var _panel_target: Dictionary = {}
+# Batch 6: companion whose RELEASE is being confirmed.
+var _release_target: Dictionary = {}
 # Slice 8 batch 4: equipment state + held lights. Main
 # wires derivations onto player/sky/drops; the piece
 # owns its state (items/equipment.gd).
@@ -125,12 +130,13 @@ func _ready() -> void:
 	_forge.equipment = _equipment
 	_build_held_lights()
 	add_child(_drops)
+	_world.drop_source = _drops
 	_equipment.auto_fill(_inventory)
 	_refresh_equipment()
 	_refresh_pouch()
 	_refresh_tools()
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Slice 8 batch 5: grown base + storage. 1-7 tool, E works it, wheel/↑↓ blueprint on BUILD, B forge, I pouch (tap a structure row to load its blueprint).")
+	_hud.set_status("Slice 8 batch 6: taming + companions + Culture Vat. 1-7 tool, E works it, lure offers/commands, B forge, I pouch.")
 	_refresh_blueprint()
 	_refresh_carry()
 	_update_zone_label(Vector2i.ZERO)
@@ -164,6 +170,11 @@ func _process(delta: float) -> void:
 		_drops.spawn(String(drop["item_id"]),
 			int(drop["count"]), drop["position"], 0.0)
 	_world.pending_drops.clear()
+	# Guard-collectors' fetches credit through the pouch.
+	for taken: Dictionary in _world.pending_collected:
+		_collect(String(taken["item_id"]),
+			int(taken["count"]), taken["position"])
+	_world.pending_collected.clear()
 	# The Heart's sanctuary (web useGameLoop): standing in
 	# the glow replenishes health and stamina.
 	if _world.in_instance():
@@ -202,6 +213,12 @@ func _process(delta: float) -> void:
 	if _clock_accum < 1.0:
 		return
 	_clock_accum = 0.0
+	# Vat panel heartbeat (web VatModal 1 s): gestation and
+	# broth reads are pure-effective; re-read while open.
+	if _hud.base_panel.is_open() and not _panel_target.is_empty() \
+			and String(_panel_target["structure"]["type"]) \
+				== "culture_vat":
+		_refresh_base_panel()
 	_sky.set_world_day_float(_world.world_day_float())
 	_update_zone_label(_zone_coords)
 	# Visor dark-gate + radar follow the sky/country.
@@ -693,11 +710,15 @@ func _refresh_base_panel() -> void:
 
 func _on_base_panel_closed() -> void:
 	_panel_target = {}
+	_release_target = {}
 	if not _hud.forge_panel.is_open():
 		_player.controls_locked = false
 
 
 func _on_base_line(action: String, item_id: String) -> void:
+	if action in ["release_confirm", "release_cancel"]:
+		_answer_release(action == "release_confirm")
+		return
 	if _panel_target.is_empty():
 		return
 	var result: Dictionary = {}
@@ -712,14 +733,23 @@ func _on_base_line(action: String, item_id: String) -> void:
 			return _world.base_office.plant_in_planter(
 				_panel_target, item_id, _inventory),
 		"take_tenant": func() -> Dictionary:
-			return _world.base_office.take_tenant(
-				_panel_target, _inventory),
+			return _world.base_office.take_from_planter(
+				_panel_target),
 		"mount": func() -> Dictionary:
 			return _world.base_office.mount_cap(
 				_panel_target, item_id, _inventory),
 		"unmount": func() -> Dictionary:
 			return _world.base_office.unmount_cap(
 				_panel_target, item_id),
+		"vat_start": func() -> Dictionary:
+			return _world.base_office.vat_start(
+				_panel_target, item_id, _inventory),
+		"vat_broth_load": func() -> Dictionary:
+			return _world.base_office.vat_broth_load(
+				_panel_target, item_id, _inventory),
+		"vat_broth_remove": func() -> Dictionary:
+			return _world.base_office.vat_broth_remove(
+				_panel_target, _inventory),
 	}
 	var worker: Callable = workers.get(action, Callable())
 	if not worker.is_valid():
@@ -730,7 +760,10 @@ func _on_base_line(action: String, item_id: String) -> void:
 			_player.global_position)
 	if not String(result.get("title", "")).is_empty():
 		_hud.set_status(String(result["title"]) + " — "
-			+ String(result.get("body", "")))
+			+ String(result["body"]))
+	if not String(result.get("extra_title", "")).is_empty():
+		_hud.set_status(String(result["extra_title"]) + " — "
+			+ String(result["extra_body"]))
 	_refresh_pouch()
 	_refresh_base_panel()
 
@@ -757,6 +790,11 @@ func _on_base_footer(action_id: String) -> void:
 	if action_id == "harvest_bin":
 		result = _world.base_office.harvest_wall_bin(
 			_panel_target)
+	if action_id == "vat_upgrade":
+		result = _world.base_office.vat_upgrade(
+			_panel_target, _inventory)
+	if action_id == "vat_hatch":
+		result = _world.base_office.vat_hatch(_panel_target)
 	for line: Array in result.get("lines", []):
 		_collect(String(line[0]), int(line[1]),
 			_player.global_position)
@@ -913,7 +951,9 @@ func _refresh_tools() -> void:
 				+ " (" + String(weapon["kind"]) + " drawn; " \
 				+ "7/wheel swaps)"
 	if _tools.active_tool == "taming_lure":
-		readout += " — taming verb lands batch 6"
+		readout += " — nectar ×" \
+			+ str(_inventory.count_of("sweet_nectar")) \
+			+ " (E offers / commands)"
 	if _tools.active_tool == "builder":
 		var type := _world.base_office.selected_blueprint
 		readout += " — " + String(BioForgeItemData.def_of(type)
@@ -931,7 +971,7 @@ func _refresh_tools() -> void:
 ## Work the active non-glove tool on its target. Scanner
 ## logs the codex; trowel fertilizes or plants; solvent
 ## dissolves flora/fauna; striker strikes (batch 4);
-## lure/builder name their seam batch.
+## lure offers/commands (batch 6); builder places.
 func _work_tool() -> void:
 	var tool_id := _tools.active_tool
 	if tool_id == "striker":
@@ -941,9 +981,7 @@ func _work_tool() -> void:
 		_place_blueprint()
 		return
 	if tool_id == "taming_lure":
-		_hud.set_status(BioForgeTools.tool_name(tool_id)
-			+ " — the slot stands ready; its verb lands in "
-			+ "batch 6 (taming/companions).")
+		_work_lure()
 		return
 	if _tool_target.is_empty():
 		if tool_id == "planter_trowel":
@@ -969,6 +1007,64 @@ func _work_tool() -> void:
 		if kind == "structure":
 			_dissolve_target_structure()
 			return
+
+
+## The lure (batch 6): offer to the wild, command the
+## bonded, ask before release. Touch parity is structural:
+## E / USE and the tap target are the same verb, and the
+## release confirm is real Buttons in the base panel.
+func _work_lure() -> void:
+	if _tool_target.is_empty() \
+			or String(_tool_target.get("kind", "")) != "fauna":
+		_hud.set_status("Taming Lure — No creature in reach. "
+			+ "Bring the offering to the animal, not the air.")
+		return
+	var result := _world.companion_office.offer(
+		_tool_target, _inventory)
+	_refresh_pouch()
+	_refresh_tools()
+	if bool(result.get("release_confirm", false)):
+		_release_target = _tool_target
+		_hud.base_panel.show_view({
+			"title": "RELEASE",
+			"subtitle": String(result["body"]),
+			"sections": [{"heading": "The bond", "lines": [
+				{"text": "KEEP — "
+					+ String(result.get("pet_name", ""))
+					+ " stays yours",
+					"action": "release_cancel", "item_id": "",
+					"disabled": false},
+				{"text": "RELEASE — back to the wild, "
+					+ "keeping its name",
+					"action": "release_confirm", "item_id": "",
+					"disabled": false},
+			]}],
+			"actions": [],
+			"footer": "Release always asks first. Winning it again means a lure and luck, like any stranger.",
+		})
+		_player.controls_locked = true
+		_player.set_look_captured(false)
+		_hud.set_prompt("")
+		return
+	_hud.set_status(String(result["title"]) + " — "
+		+ String(result["body"]))
+
+
+func _answer_release(confirmed: bool) -> void:
+	if _release_target.is_empty():
+		_hud.base_panel.close()
+		return
+	var result: Dictionary
+	if confirmed:
+		result = _world.companion_office.confirm_release(
+			_release_target)
+	if not confirmed:
+		result = _world.companion_office.cancel_release(
+			_release_target)
+	_release_target = {}
+	_hud.base_panel.close()
+	_hud.set_status(String(result["title"]) + " — "
+		+ String(result["body"]))
 
 
 func _scan_target(kind: String) -> void:

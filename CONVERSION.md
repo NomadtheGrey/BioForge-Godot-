@@ -241,7 +241,7 @@ new features; terrain PARKED, grid-look stays for now):
       Limits: loot/lore/quest interaction seams (tools),
       dodeca/icosa scenery reads as spheres, glyph tablet
       representative, interact seam until tools.
-- [ ] 8. Tools/crafting/recipes, base building.
+- [x] 8. Tools/crafting/recipes, base building.
       Census 2026-12-13 (web main c84811a): 603 items (390
       raw / 120 seed / 48 structure / 43 equipment / 2
       fertilizer; 194 samples + 119 propagule seeds are
@@ -431,13 +431,66 @@ new features; terrain PARKED, grid-look stays for now):
       structure silhouettes DRAFT until pin pass, chime
       sound rides P6, vat gestation + BioTunnel travel
       seams as above, pens NOT built.
+      Batch 6 LANDED 2026-12-14: taming/companions +
+      byproducts + Culture Vat — slice 8 complete.
+      Interaction table extracted evaluated from web
+      species modules (world/species_interaction_data.gd:
+      194 species, bait 114 nectar/1 predator/1 heart_sap/
+      78 null, 58 byproduct sheds, 19 kill-loot tables,
+      38 hunt specs, bonus homes/stats). Lure whole
+      (world/companion_office.gd): generic nectar eaten
+      either way at table odds, chitin carapace-or-2-nectar,
+      rootfall rent, answer-deer calm gate before spend,
+      heartbearer cargo cap 4 + heart sap answer on
+      delivery, hearth dog arrival at heart tile (settled/
+      quiet clocks), three spaced offerings, 30-day decide
+      clock, undecided departure, pup growth; bait-null
+      polite refusal; web copy verbatim. Command ring
+      stay->guard->follow->RELEASE? with fresh-tame stay
+      entry and confirm panel (touch Buttons); orders:
+      follow offset + tamed speed x1.2, hunter patrol ring,
+      meadowback sentinel bell (text; sound P6), guard-
+      collect sanitation to pouch, defend-in-follow bite
+      ledger modes-gated; followers cross zone seams once
+      into the center record, stay/guard park in place.
+      Sheds: sample tamed 900 s / wild 2400 s + 58
+      byproducts, shed-cadence stamp scaling both — web
+      loaded-zone timers, parked with the creature (the
+      timestamp law is grown things, below). Death sweep
+      centralized: sample + kill-loot fan for dissolve/
+      striker/projectile/defender kills. Culture Vat
+      (world/culture_vat.gd): bands by home tier + hunter
+      rise + variant-strange, soup + signature shard,
+      gestation 250/375/500 s, tier kits, arrival-law and
+      gloom refusals, gentle soft no-op stated; broth gels
+      ferment on wall clock (ripe 300 s), warmth-scaled
+      vigor/quickness/shed/gentle/swift biases, gel-material
+      kinship full strength, bog pace midpoint integral,
+      touch re-anchoring on load/remove (web comments'
+      law; useVat never called touchVat — named), hatch
+      imprinted follow with granted name, broth drunk.
+      Panel: broth + gestation faces, sample shelf with
+      soup bills, 1 s heartbeat re-read; dissolve returns
+      gestating sample + broth gel + tier kits. Companions
+      and vat state persist through parked fauna/structures
+      whole, reload-verified. Driven test 65/65, import +
+      boot 300 clean exit 0, tame-a.png companions+vat /
+      tame-b.png Deep Culture Vat panel under Xvfb, sim
+      ~41.5 ms/step home 3x3 headless (503 creatures;
+      batch 5 ~39 — shed sweep cost, sim-scope fix queued
+      as proposal, not pinned). Limits: hunt harm/defend
+      bite site modes-gated (Peaceful default), sentinel
+      bell sound P6, Asks Back settled-individual release
+      consequence + field-note witnesses are those systems'
+      seams, hearth decide ring tag not drawn (notices name
+      the days), pens NOT built.
 - [ ] 9. Saves, settings, export presets (web/.exe/.apk).
 - [ ] P6. Sound (last).
 - [ ] 7. Pens + managed breeding (Clarissa's request) — behind
       parity per Adam's rule.
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-13: slices 1-6 landed on wip (74ba0b6,
+Status as of 2026-12-14: slices 1-6 + parity P2-P5 + slice 8 batches 1-6 landed on wip; earlier slices 1-6 landed (74ba0b6,
 b1518c6, 78b6861, 7e3b145, 11 family landings ending 61a0545,
 slice 6 a5314b4+b59154d); main holds only the initial commit.
 Glow pass landed 2026-12-13 (see known gaps). PARITY RULE
