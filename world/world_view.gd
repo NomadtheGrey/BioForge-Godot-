@@ -176,11 +176,15 @@ var has_player := false
 var parked_path: String = BioForgeParkedSnapshots.DEFAULT_PATH
 var now_override_ms: int = -1
 ## Combat arming (web combatArmedRef): difficulty !=
-## peaceful AND zone != refuge. Modes are not built yet,
-## so Peaceful is the standing default and this stays
-## false — solvent harm is gated whole until modes land.
-## The driven test flips it to prove the dissolve math.
+## peaceful AND zone != refuge. Slice 9 wires the save's
+## difficulty through set_difficulty(); Peaceful is the
+## new-world default. Hunt chase/bite remain the modes
+## seam — arming today gates player-side harm whole.
 var combat_armed := false
+## The world's law (slice 9): the attached save's
+## difficulty. The host's save decides (web HOST'S LAW);
+## single-player here, so this world's save is the host.
+var difficulty := "peaceful"
 ## Death drops waiting for main to spawn (sample items):
 ## [{item_id, count, position}] in world space.
 var pending_drops: Array = []
@@ -400,6 +404,98 @@ func park_all() -> void:
 				projection["entity"])
 		_parked.store(snapshot)
 	_parked.save()
+
+
+## Set the world's law and re-read arming for the zone
+## the player stands in (slice 9; web isArmedAt). Main
+## calls this on create/load and on every zone change.
+func set_difficulty(value: String, player_zone: Vector2i) -> void:
+	difficulty = value
+	combat_armed = BioForgeSaveSystem.is_armed_at(
+		difficulty, player_zone)
+
+
+## The parked store whole, for a save record (slice 9):
+## park every loaded zone first (absence clocks stamp
+## now, carry projects at the feet — web saveNow), then
+## hand main the dict to embed. Live zones keep living;
+## their parked copies are the save's snapshot, and
+## unload re-parks fresher truth over them.
+func export_parked() -> Dictionary:
+	park_all()
+	return _parked.to_dict()
+
+
+## Adopt a saved world (slice 9 create/load): drop every
+## live zone and instance, take the seed + parked store
+## the record carries, and deal the 3x3 around the
+## player's zone — parked snapshots resolve their absence
+## through the ordinary zone-load path, so a week away
+## is an absence too (web applySavedGame).
+func adopt_world(
+	seed_value: String, parked_data: Dictionary,
+	save_parked_path: String, center: Vector2i
+) -> void:
+	if in_instance():
+		var record: Dictionary = _instance["record"]
+		_free_record(record)
+		for frame: Dictionary in _instance["stack"]:
+			_free_record(frame["record"])
+		_instance = {}
+	for zone_record: Dictionary in _zones.values():
+		_free_record(zone_record)
+	_zones = {}
+	_loaded_center = Vector2i(99999, 99999)
+	world_seed = seed_value
+	parked_path = save_parked_path
+	_parked.from_dict(
+		parked_data, seed_value, _now_ms(), save_parked_path)
+	ensure_zones_around(center)
+
+
+## Where a save taken mid-delve wakes the player (web
+## buildCurrentPlayerState): outside the instance, at
+## the mouth's exit anchor, on solid ground. Read-only —
+## the delve itself is never saved. {} on the surface.
+func instance_exit_anchor() -> Dictionary:
+	if not in_instance():
+		return {}
+	var coords: Vector2i = _instance["mouth_coords"]
+	var mouth_id := String(_instance["mouth_id"])
+	var link_key := "cave"
+	if instance_kind() == "ruin":
+		link_key = "ruin"
+	var center := BioForgeWorldGen.zone_center(coords)
+	var mouth: Dictionary = {}
+	var zone_record: Dictionary = _zones.get(
+		_zone_key(coords), {})
+	if not zone_record.is_empty():
+		for structure: Dictionary in zone_record["data"].get(
+				"structures", []):
+			if String(structure["id"]) == mouth_id:
+				mouth = structure
+	var exit_local := Vector2.ZERO
+	var mouth_local := Vector2.ZERO
+	if not mouth.is_empty():
+		mouth_local = mouth["local_position"]
+		exit_local = mouth[link_key]["exit"]
+	var structures: Array = []
+	if not zone_record.is_empty():
+		structures = zone_record["data"].get("structures", [])
+	var clear := BioForgeStructures.find_clear_ground(
+		exit_local, structures, 0, 1.0, 20.0)
+	if clear.x > 9000.0:
+		clear = exit_local
+	var facing := clear - mouth_local
+	var yaw := 0.0
+	if facing.length() > 0.001:
+		yaw = _player_yaw(facing.normalized())
+	return {
+		"position": Vector3(
+			center.x + clear.x, 0.0, center.z + clear.y),
+		"yaw": yaw,
+		"coords": coords,
+	}
 
 
 func _notification(what: int) -> void:
