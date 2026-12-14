@@ -266,6 +266,57 @@ static func weather_at(world_seed: String, coords: Vector2i) -> String:
 	return "none"
 
 
+## Face effects (biomes.ts variant/hybrid `effect` rows,
+## batch 4): the country's standing tax on the body. A
+## hybrid face suppresses the variant, so the hybrid's
+## effect reads; otherwise the variant's. Only the
+## equipment-answered pair (spore tax, marsh drag) is
+## spent this batch; the rest are named seams for the
+## variant-effects parity work (scar heat, thaw cold,
+## stillcold, storm zot, living moods).
+const FACE_EFFECTS := {
+	"fungal_hollow": "spore_stamina",
+	"mycelium_web": "spore_stamina",
+	"fungal|meadow": "spore_stamina",
+	"mirror_marsh": "marsh_sluggish",
+	"ember_scar": "scar_heat",
+	"ember|wetland": "scar_heat",
+	"saltglass_thaw": "thaw_cold",
+	"frost_stillwhite": "frost_stillcold",
+	"charged_flats": "storm_zot",
+	"magnetic_dunes": "storm_zot",
+	"skyfall_basin": "storm_zot",
+	"ember|storm": "storm_zot",
+	"welcoming_valley": "living_welcome",
+	"hungry_valley": "living_hunger",
+	"twominded_valley": "living_hunger",
+}
+
+
+static func face_effect_at(world_seed: String, coords: Vector2i) -> String:
+	var hybrid := hybrid_at(world_seed, coords)
+	if not hybrid.is_empty():
+		return String(FACE_EFFECTS.get(
+			String(hybrid["def"]["id"]), ""))
+	var variant := variant_at(world_seed, coords)
+	if variant.is_empty():
+		return ""
+	return String(FACE_EFFECTS.get(String(variant["id"]), ""))
+
+
+## Glare country (App shade read): the salt Flats, the
+## Singing Ice, the Mirror Marsh — Shade Visor country.
+static func glare_country_at(world_seed: String, coords: Vector2i) -> bool:
+	var family := family_at(world_seed, coords)
+	if family == "saltglass" or family == "frost":
+		return true
+	if not hybrid_at(world_seed, coords).is_empty():
+		return false
+	var variant := variant_at(world_seed, coords)
+	return not variant.is_empty() \
+		and String(variant["id"]) == "mirror_marsh"
+
+
 ## Everything identity-shaped about a zone, without dealing life.
 static func zone_info(world_seed: String, coords: Vector2i) -> Dictionary:
 	var family := family_at(world_seed, coords)

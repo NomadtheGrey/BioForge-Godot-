@@ -100,6 +100,11 @@ var _star_materials: Array[Dictionary] = []
 var _cavern_depth := 0
 # Ruin gloom state (P5 batch 3).
 var _ruin_gloom := false
+## Visor treatments (batch 4): sky stays the one
+## environment writer; main drives these from the worn
+## derivations + country read.
+var _biolume_visor := false
+var _shade_visor := false
 var _cavern_dark := Color(0.0078, 0.0078, 0.0314) # 0x020208
 
 
@@ -258,6 +263,31 @@ func in_ruin_gloom() -> bool:
 	return _ruin_gloom
 
 
+## Biolume Visor (web setBiolumeVisor): cavern whisper
+## lifts and fog thins so living light reads at distance;
+## ruin gloom lifts a step (web ambient 0.30 -> 0.42,
+## ratio kept on the Godot re-base). The brow-glow light
+## itself is main's; dead country gets only that.
+func set_biolume_visor(active: bool) -> void:
+	if _biolume_visor == active:
+		return
+	_biolume_visor = active
+	_apply(0.0)
+
+
+## Shade Visor (web setShadeVisor): glare country dims
+## to bearable — web trims exposure 1.15 -> 0.9; Godot
+## carries the ratio as adjustment brightness DRAFT.
+func set_shade_visor(active: bool) -> void:
+	if _shade_visor == active:
+		return
+	_shade_visor = active
+	if _environment == null:
+		return
+	_environment.adjustment_enabled = active
+	_environment.adjustment_brightness = 0.9 / 1.15
+
+
 func _process(delta: float) -> void:
 	phase += delta / DAY_SECONDS
 	if phase >= 1.0:
@@ -353,10 +383,16 @@ func _apply_cavern_dark() -> void:
 		_environment.background_color = _cavern_dark
 		_environment.ambient_light_color = _cavern_dark.lerp(
 			Color(0.35, 0.35, 0.5), 0.35)
-		_environment.ambient_light_energy = maxf(
-			0.03, 0.06 - sink * 0.01)
+		# Visor lift (web applyCavernLighting): ambient
+		# whisper x4, fog x0.6 — ratios kept, base DRAFT.
+		var ambient := maxf(0.03, 0.06 - sink * 0.01)
+		var fog := 0.014 + sink * 0.0035
+		if _biolume_visor:
+			ambient = maxf(0.12, ambient * 4.0)
+			fog *= 0.6
+		_environment.ambient_light_energy = ambient
 		_environment.fog_light_color = _cavern_dark
-		_environment.fog_density = 0.014 + sink * 0.0035
+		_environment.fog_density = fog
 	# No shadows underground: the surface world sits between
 	# the sun and the instance space and would shadow it all.
 	_sun_light.shadow_enabled = false
@@ -379,7 +415,8 @@ func _apply_ruin_gloom() -> void:
 	if _environment != null:
 		_environment.background_color = gloom
 		_environment.ambient_light_color = Color(0.35, 0.4, 0.5)
-		_environment.ambient_light_energy = 0.45
+		_environment.ambient_light_energy = 0.63 \
+			if _biolume_visor else 0.45
 		_environment.fog_light_color = gloom
 		_environment.fog_density = 0.008
 	var cam := _camera.global_position

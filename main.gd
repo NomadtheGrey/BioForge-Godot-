@@ -22,7 +22,13 @@ extends Node3D
 ## gauntlet slots: keys 1-7 / touch bar, module unlocks
 ## by ownership, scanner codex, trowel planting +
 ## fertilizer, solvent dissolve; lure/builder/striker
-## stand as named seams for batches 6/5/4.
+## stand as named seams for batches 6/5/4. Batch 4
+## (same day) grows the equipment: gauntlet/helmet/
+## Quicksteps/shield ladders with per-piece state in
+## items/equipment.gd, the Left Hand law (auto-fill,
+## never stows, CTRL cycles, lantern light only from
+## the hand), visor treatments, water stance, and the
+## striker verb (harm modes-gated, Peaceful default).
 ## Parity P5 batch 2 (same day) opens the cavern instance:
 ## main polls the nearest doorway for the HUD prompt, works it
 ## on E / USE, writes the validated teleport, holds the sky's
@@ -60,6 +66,15 @@ var _forge_target: Dictionary = {}
 # state + pouch spends; the world owns targets and verbs.
 var _tools := BioForgeTools.new()
 var _tool_target: Dictionary = {}
+# Slice 8 batch 4: equipment state + held lights. Main
+# wires derivations onto player/sky/drops; the piece
+# owns its state (items/equipment.gd).
+var _equipment := BioForgeEquipment.new()
+var _lantern_light: OmniLight3D
+var _brow_light: OmniLight3D
+var _glyph_markers: Node3D
+var _glyph_key := ""
+var _charge_rings: Array[MeshInstance3D] = []
 
 
 func _ready() -> void:
@@ -80,11 +95,19 @@ func _ready() -> void:
 	_hud.forge_panel.grow_requested.connect(_grow_prerequisites)
 	_hud.forge_panel.closed.connect(_on_forge_closed)
 	_hud.tool_selected.connect(_select_tool_index)
+	_hud.left_hand_tapped.connect(func() -> void:
+		_cycle_left_hand(1))
+	_hud.brace_changed.connect(_on_brace_changed)
+	_hud.stance_tapped.connect(_toggle_stance)
+	_forge.equipment = _equipment
+	_build_held_lights()
 	add_child(_drops)
+	_equipment.auto_fill(_inventory)
+	_refresh_equipment()
 	_refresh_pouch()
 	_refresh_tools()
 	_hud.set_vitals(_player.health, _player.stamina)
-	_hud.set_status("Godot conversion — slice 8 batch 3: tool slots. Keys 1-7 select the gauntlet tool (modules unlock at the forge), E works it, B forge, I pouch. Click to look, Esc releases, Shift sprints, Space jumps.")
+	_hud.set_status("Slice 8 batch 4: equipment ladders. 1-7 tool, E works it, CTRL+wheel Left Hand, right-hold brace, F stance, B forge, I pouch.")
 	_update_zone_label(Vector2i.ZERO)
 
 
@@ -109,7 +132,13 @@ func _process(delta: float) -> void:
 			if _tools.active_tool == "harvest_glove":
 				_harvest_target = _world.nearest_harvestable(
 					_player.global_position)
-			if _tools.active_tool != "harvest_glove":
+			if _tools.active_tool == "striker":
+				var weapon := _equipment.drawn_weapon(_inventory)
+				if not weapon.is_empty():
+					_tool_target = _world.tool_office.striker_target(
+						_player.global_position, weapon)
+			if _tools.active_tool != "harvest_glove" \
+					and _tools.active_tool != "striker":
 				_tool_target = _world.tool_office.nearest_tool_target(
 					_player.global_position, _tools.active_tool)
 		var label := String(_doorway.get("label", ""))
@@ -122,6 +151,7 @@ func _process(delta: float) -> void:
 		if _hud.forge_panel.is_open():
 			label = ""
 		_hud.set_prompt(label)
+		_update_stance_hint()
 	# Dropped items: magnetism + pickup (web numbers in
 	# BioForgeDroppedItems). Picked-up excess overflows back
 	# onto the ground with a holdoff — nothing vanishes.
@@ -146,6 +176,24 @@ func _process(delta: float) -> void:
 				_player.replenish(
 					BioForgeCavern.HEART_HEALTH_RATE,
 					BioForgeCavern.HEART_STAMINA_RATE, delta)
+	# Equipment clocks + held lights (batch 4): raise
+	# drain can break the guard; projectiles land.
+	_equipment.tick(delta)
+	if _equipment.raised and _player.stamina <= 0.0:
+		var note := _equipment.break_guard()
+		_hud.set_status(String(note["title"]) + " — "
+			+ String(note["body"]))
+		_refresh_equipment()
+	_player.shield_raised = _equipment.raised
+	for hit: Dictionary in _world.tool_office.step_projectiles(delta):
+		var species_name := String(hit["species"]).replace("_", " ")
+		if bool(hit["died"]):
+			_hud.set_status("Striker — the " + species_name
+				+ " falls; its sample drops where it stood.")
+		if not bool(hit["died"]):
+			_hud.set_status("Striker — the shot lands on the "
+				+ species_name + ".")
+	_update_held_lights()
 	# The world's clock (web HUD day/night row): Day is the
 	# wall-clock age, the dial is the sun's phase. Refreshed on
 	# the same once-a-second tick the web panel recomputes on.
@@ -155,6 +203,8 @@ func _process(delta: float) -> void:
 	_clock_accum = 0.0
 	_sky.set_world_day_float(_world.world_day_float())
 	_update_zone_label(_zone_coords)
+	# Visor dark-gate + radar follow the sky/country.
+	_refresh_equipment()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -174,9 +224,24 @@ func _unhandled_input(event: InputEvent) -> void:
 				and key.keycode >= KEY_1 and key.keycode <= KEY_7:
 			_select_tool_index(key.keycode - KEY_1)
 			get_viewport().set_input_as_handled()
+		# CTRL+Up/Down cycles the Left Hand (web; Down
+		# forward, Up back) and never walks or loads.
+		if key.pressed and not key.echo and key.ctrl_pressed \
+				and key.keycode in [KEY_UP, KEY_DOWN]:
+			var cycle_dir := 1
+			if key.keycode == KEY_UP:
+				cycle_dir = -1
+			_cycle_left_hand(cycle_dir)
+			get_viewport().set_input_as_handled()
+		# F flips the water stance (tier 2 only; CTRL+F
+		# never flips — the browser's find stays find).
+		if key.pressed and not key.echo \
+				and key.keycode == KEY_F and not key.ctrl_pressed:
+			_toggle_stance()
+			get_viewport().set_input_as_handled()
 		# Trowel arrows load fertilizer instead of walking
 		# (web); WASD still moves.
-		if key.pressed and not key.echo \
+		if key.pressed and not key.echo and not key.ctrl_pressed \
 				and _tools.active_tool == "planter_trowel" \
 				and key.keycode in [KEY_UP, KEY_DOWN]:
 			var direction := 1
@@ -185,11 +250,40 @@ func _unhandled_input(event: InputEvent) -> void:
 			_tools.cycle_fertilizer(direction)
 			_refresh_tools()
 			get_viewport().set_input_as_handled()
-	# Wheel cycles the trowel's loaded seed (web); builder
-	# blueprints and striker draw ride their batches.
+	# Wheel: CTRL cycles the Left Hand, plain wheel cycles
+	# the trowel seed or swaps the striker draw (web).
+	# Right-hold braces the held shield; left click with
+	# the look captured strikes (E / USE is the same verb).
 	if event is InputEventMouseButton:
 		var button := event as InputEventMouseButton
-		if button.pressed \
+		if button.button_index == MOUSE_BUTTON_RIGHT \
+				and not _hud.forge_panel.is_open():
+			_on_brace_changed(button.pressed)
+			get_viewport().set_input_as_handled()
+		if button.button_index == MOUSE_BUTTON_LEFT \
+				and button.pressed and _player.look_captured \
+				and _tools.active_tool == "striker" \
+				and not _hud.forge_panel.is_open():
+			_work_striker()
+			get_viewport().set_input_as_handled()
+		if button.pressed and button.ctrl_pressed \
+				and button.button_index in [
+					MOUSE_BUTTON_WHEEL_UP,
+					MOUSE_BUTTON_WHEEL_DOWN]:
+			var cycle_dir := 1
+			if button.button_index == MOUSE_BUTTON_WHEEL_UP:
+				cycle_dir = -1
+			_cycle_left_hand(cycle_dir)
+			get_viewport().set_input_as_handled()
+		if button.pressed and not button.ctrl_pressed \
+				and _tools.active_tool == "striker" \
+				and button.button_index in [
+					MOUSE_BUTTON_WHEEL_UP,
+					MOUSE_BUTTON_WHEEL_DOWN]:
+			_equipment.toggle_draw()
+			_refresh_tools()
+			get_viewport().set_input_as_handled()
+		if button.pressed and not button.ctrl_pressed \
 				and _tools.active_tool == "planter_trowel" \
 				and button.button_index in [
 					MOUSE_BUTTON_WHEEL_UP,
@@ -245,6 +339,12 @@ func _select_tool_index(index: int) -> void:
 	var tool_id := BioForgeTools.tool_at(index)
 	if tool_id.is_empty():
 		return
+	# Re-tapping 7 swaps the striker draw (web); the touch
+	# tile re-tap is the same verb.
+	if tool_id == "striker" and _tools.active_tool == "striker":
+		_equipment.toggle_draw()
+		_refresh_tools()
+		return
 	var refusal := _tools.select(tool_id, _inventory)
 	if not refusal.is_empty():
 		_hud.set_status(String(refusal["title"]) + " — "
@@ -280,10 +380,17 @@ func _refresh_tools() -> void:
 				_tools.selected_fertilizer_id).get(
 					"name", _tools.selected_fertilizer_id)) \
 			+ " loaded (↑/↓)"
+	if _tools.active_tool == "striker":
+		var weapon := _equipment.drawn_weapon(_inventory)
+		if not weapon.is_empty():
+			readout += " — " + String(BioForgeItemData.def_of(
+				String(weapon["item_id"])).get(
+					"name", weapon["item_id"])) \
+				+ " (" + String(weapon["kind"]) + " drawn; " \
+				+ "7/wheel swaps)"
 	var seams := {
 		"taming_lure": " — taming verb lands batch 6",
 		"builder": " — placement lands batch 5",
-		"striker": " — striker verb lands batch 4",
 	}
 	readout += String(seams.get(_tools.active_tool, ""))
 	_hud.set_tools(active_index, unlocked_indices, readout)
@@ -291,15 +398,17 @@ func _refresh_tools() -> void:
 
 ## Work the active non-glove tool on its target. Scanner
 ## logs the codex; trowel fertilizes or plants; solvent
-## dissolves flora/fauna; lure/builder/striker name their
-## seam batch (their verbs are not this batch).
+## dissolves flora/fauna; striker strikes (batch 4);
+## lure/builder name their seam batch.
 func _work_tool() -> void:
 	var tool_id := _tools.active_tool
-	if tool_id in ["taming_lure", "builder", "striker"]:
+	if tool_id == "striker":
+		_work_striker()
+		return
+	if tool_id in ["taming_lure", "builder"]:
 		var batches := {
 			"taming_lure": "batch 6 (taming/companions)",
 			"builder": "batch 5 (storage/base building)",
-			"striker": "batch 4 (equipment ladders)",
 		}
 		_hud.set_status(BioForgeTools.tool_name(tool_id)
 			+ " — the slot stands ready; its verb lands in "
@@ -473,12 +582,20 @@ func _collect(item_id: String, count: int, at: Vector3) -> void:
 
 
 func _refresh_pouch() -> void:
+	# The hand fills itself the moment a piece is owned
+	# (batch 4) — pickup, craft, any pouch change.
+	_equipment.auto_fill(_inventory)
+	var lines: Array = []
+	for line: Array in _inventory.lines():
+		lines.append([line[0], line[1],
+			_equipment.state_word(String(line[0]), _inventory)])
 	_hud.set_pouch(
 		"Pouch — " + _inventory.tier_name()
 			+ " · cap " + str(_inventory.stack_cap("resin_sap")),
-		_inventory.lines())
+		lines)
 	# A crafted module unlocks its slot the moment it lands.
 	_refresh_tools()
+	_refresh_equipment()
 
 
 ## Work the nearest doorway: the world validates and
@@ -551,7 +668,21 @@ func _update_zone_label(coords: Vector2i) -> void:
 		return
 	var data := _world.zone_data(coords)
 	var display := BioForgeWorldGen.display_coords(coords)
-	var label := String(data["name"]) + " · " + String(data["kind_label"]) \
+	# Helmet KNOW read tiers (web zoneHudLabels): no lens,
+	# no name — the land keeps its secret until read.
+	var tier := _equipment.read_tier(_inventory)
+	var name_text := "Unidentified Country"
+	var kind_text := "Zone Identifier not installed — " \
+		+ "a helmet upgrade reads the land"
+	if tier == 1:
+		name_text = String(data["family_name"]) + " Country"
+		kind_text = "Trail Lens read — the " \
+			+ String(data["family_name"]) \
+			+ " family; the variant stays the land's secret"
+	if tier >= 2:
+		name_text = String(data["name"])
+		kind_text = String(data["kind_label"])
+	var label := name_text + " · " + kind_text \
 		+ " · Zone " + str(display.x) + ", " + str(display.y) \
 		+ " · Day " + str(int(floor(_world.world_day_float())) + 1) \
 		+ " · " + BioForgeSky.clock_text(_sky.phase)
@@ -596,6 +727,9 @@ func _commit_craft(recipe_id: String) -> void:
 	var recipe := BioForgeRecipeData.recipe_of(recipe_id)
 	if recipe.is_empty():
 		return
+	# A held ingredient stows first (web craft law); the
+	# hand refills itself after the craft lands.
+	_equipment.stow_for_craft(recipe, _inventory)
 	var near_forge := _world.near_forge(_player.global_position)
 	var reason := _forge.block_reason(
 		recipe, _inventory, near_forge)
@@ -613,10 +747,25 @@ func _commit_craft(recipe_id: String) -> void:
 			BioForgeDroppedItems.OVERFLOW_HOLDOFF_SECONDS)
 	var def := BioForgeItemData.def_of(
 		String(result["output_id"]))
-	_hud.set_status("Synthesis Complete — Synthesized "
-		+ str(int(result["output_count"])) + "x "
-		+ String(def.get("name", result["output_id"]))
-		+ " in Bio-Forge.")
+	var status := "Synthesis Complete — Synthesized " \
+		+ str(int(result["output_count"])) + "x " \
+		+ String(def.get("name", result["output_id"])) \
+		+ " in Bio-Forge."
+	# Slot stamps speak in the web's notification words.
+	if not String(recipe.get("graft_shield", "")).is_empty():
+		status = BioForgeEquipment.GRAFT_NAME + " Grafted — " \
+			+ BioForgeEquipment.GRAFT_NAME \
+			+ " take hold across the shield's face — " \
+			+ "strikes that land on it will answer."
+	if not String(recipe.get("lodestone_shield", "")).is_empty():
+		var shield_name := String(BioForgeItemData.def_of(
+			String(recipe["lodestone_shield"])).get(
+				"name", "shield"))
+		status = "Lodestone Set — The lodestone takes hold " \
+			+ "in the " + shield_name \
+			+ " — dropped things will drift to you while " \
+			+ "it is worn."
+	_hud.set_status(status)
 	_refresh_forge()
 
 
@@ -680,3 +829,338 @@ func _grow_prerequisites(
 		+ "/" + str(need) + " for "
 		+ String(parent["name"]) + ".")
 	_refresh_forge()
+
+
+# --- Equipment office (slice 8 batch 4) ---
+#
+# Main wires derivations; items/equipment.gd owns the
+# state and rules. Refresh is cheap and called on pouch
+# changes + zone changes + the 1 s clock tick.
+
+## Push every equipment derivation onto its consumer:
+## player factors, sky visors, drop pull, HUD tiles.
+func _refresh_equipment() -> void:
+	var factors := _equipment.stamina_factors(_inventory)
+	_player.stamina_drain_factor = float(factors[0])
+	_player.stamina_regen_factor = float(factors[1])
+	_player.water_tier = _equipment.water_module_tier(_inventory)
+	_player.water_walk = _equipment.water_walk
+	_player.ember_soles = _equipment.ember_soles_grown(_inventory)
+	_player.shield_raised = _equipment.raised
+	# Country taxes the growths answer (surface only).
+	var effect := ""
+	if not _world.in_instance():
+		effect = BioForgeWorldGen.face_effect_at(
+			BioForgeWorldGen.DEFAULT_WORLD_SEED, _zone_coords)
+	_player.spore_tax = effect == "spore_stamina" \
+		and not _equipment.spore_filter_worn(_inventory)
+	_player.marsh_drag = effect == "marsh_sluggish" \
+		and not _equipment.waders_grown(_inventory)
+	# Visors: biolume treatment is dark-gated (instance or
+	# dayness < 0.25); shade trims glare country only.
+	var dark := _world.in_instance() \
+		or _sky.dayness() < BioForgeEquipment.VISOR_DARK_DAYNESS
+	_sky.set_biolume_visor(
+		_equipment.biolume_visor_worn(_inventory) and dark)
+	_sky.set_shade_visor(
+		_equipment.shade_visor_worn(_inventory)
+		and not _world.in_instance()
+		and BioForgeWorldGen.glare_country_at(
+			BioForgeWorldGen.DEFAULT_WORLD_SEED, _zone_coords))
+	# Lodestone pull.
+	var magnet := _equipment.drop_magnet()
+	_drops.magnet_radius = float(magnet["radius"])
+	_drops.magnet_speed = float(magnet["speed"])
+	# Left Hand tile: held piece + state word.
+	var held := _equipment.held_item_id
+	var tile := "LEFT HAND — empty"
+	if not held.is_empty():
+		tile = "LEFT HAND — " + String(BioForgeItemData
+			.def_of(held).get("name", held))
+		if _equipment.raised:
+			tile += " · BRACED"
+		if _equipment.guard_broken():
+			tile += " · GUARD BROKEN"
+	_hud.set_left_hand(tile,
+		not _equipment.held_shield().is_empty())
+	_hud.set_radar(_radar_text())
+	_refresh_glyph_markers()
+	_update_stance_hint()
+
+
+## Nearest-ping radar readout (tier-gated): wayfinding
+## structures at tier 1, hunter/trap creatures at tier 2.
+## The minimap panel is HUD parity still to come (seam);
+## ping names/colors are the web's.
+func _radar_text() -> String:
+	var tier := _equipment.radar_tier(_inventory)
+	if tier <= 0:
+		return ""
+	var labels := {
+		"cave_mouth": "Cave Mouth",
+		"ruin_landmark": "Precursor Ruin",
+		"cave_descent": "Cave Descent",
+		"vine_shaft": "Vine Shaft — the way up",
+	}
+	var best_label := ""
+	var best_dist := 1.0e9
+	var player_xz := Vector2(
+		_player.global_position.x, _player.global_position.z)
+	for record: Dictionary in _world.active_records():
+		var center: Vector3 = (record["node"] as Node3D).position
+		for structure: Dictionary in record["data"] \
+				.get("structures", []):
+			var type := String(structure["type"])
+			if not labels.has(type):
+				continue
+			var pos: Vector2 = structure["local_position"]
+			var dist := player_xz.distance_to(
+				Vector2(center.x + pos.x, center.z + pos.y))
+			if dist < best_dist:
+				best_dist = dist
+				best_label = String(labels[type])
+		if tier >= 2:
+			for creature: Dictionary in record["creatures"]:
+				var species := String(creature["species"])
+				if species not in ["chitin_stalker", "snap_trap"]:
+					continue
+				var local: Vector2 = creature["local_position"]
+				var dist := player_xz.distance_to(Vector2(
+					center.x + local.x, center.z + local.y))
+				if dist < best_dist:
+					best_dist = dist
+					best_label = String(creature["entity"].get(
+						"name", species.replace("_", " ")))
+	if best_label.is_empty():
+		return "Radar — no ping in reach"
+	return "Radar — " + best_label + " · " \
+		+ str(int(round(best_dist))) + " m"
+
+
+## Glyph Lens cache glow (web): precursor caches shine
+## faint gold through ruin walls while the lens is worn.
+## Deep-line glyph reads ride the glyph interaction seam.
+func _refresh_glyph_markers() -> void:
+	var worn := _equipment.glyph_lens_worn(_inventory) \
+		and _world.in_instance()
+	var key := str(worn) + "|" + str(_world.instance_kind()) \
+		+ "|" + str(_zone_coords)
+	if key == _glyph_key:
+		return
+	_glyph_key = key
+	for child: Node in _glyph_markers.get_children():
+		child.queue_free()
+	if not worn:
+		return
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.961, 0.843, 0.435, 0.38)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.no_depth_test = true
+	for record: Dictionary in _world.active_records():
+		var center: Vector3 = (record["node"] as Node3D).position
+		for structure: Dictionary in record["data"] \
+				.get("structures", []):
+			if String(structure["type"]) != "precursor_cache":
+				continue
+			var pos: Vector2 = structure["local_position"]
+			var quad := MeshInstance3D.new()
+			var mesh := QuadMesh.new()
+			mesh.size = Vector2(2.4, 2.4)
+			mesh.material = mat
+			quad.mesh = mesh
+			quad.position = center + Vector3(pos.x, 1.3, pos.y)
+			quad.cast_shadow = \
+				GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_glyph_markers.add_child(quad)
+
+
+## CTRL cycle / tile tap: owned pieces only, never stows.
+func _cycle_left_hand(direction: int) -> void:
+	var note := _equipment.cycle_left_hand(_inventory, direction)
+	if not note.is_empty():
+		_hud.set_status(String(note["title"]) + " — "
+			+ String(note["body"]))
+	_refresh_pouch()
+
+
+## Raise/lower the held shield (right-hold / BRACE hold).
+func _on_brace_changed(active: bool) -> void:
+	_equipment.set_raised(active)
+	_player.shield_raised = _equipment.raised
+	_refresh_equipment()
+
+
+## F / stance button: tier 2 flips walk/swim.
+func _toggle_stance() -> void:
+	var hint := _equipment.toggle_water_stance(_inventory)
+	if hint.is_empty():
+		return
+	_player.water_walk = _equipment.water_walk
+	_hud.set_status("Water Stance — " + hint)
+	_update_stance_hint()
+
+
+## Stance hint stands while tier 2 is in/on water,
+## naming the OTHER mode (web hint law).
+func _update_stance_hint() -> void:
+	var depth := float(_player.liquid_now.get("depth", 0.0))
+	var show := _equipment.water_module_tier(_inventory) >= 2 \
+		and (depth > 0.05 or _player.on_held_water) \
+		and not _world.in_instance()
+	if not show:
+		_hud.set_stance_hint("")
+		return
+	if _equipment.water_walk:
+		_hud.set_stance_hint("[F] Swim instead")
+		return
+	_hud.set_stance_hint("[F] Walk the water")
+
+
+## Striker verb (E / USE / captured click): companion
+## immunity before cost, raised shield refuses, pace
+## paid on whiffs, harm modes-gated (Peaceful default).
+func _work_striker() -> void:
+	var weapon := _equipment.drawn_weapon(_inventory)
+	if weapon.is_empty():
+		return
+	var weapon_name := String(BioForgeItemData.def_of(
+		String(weapon["item_id"])).get("name", weapon["item_id"]))
+	if _equipment.raised:
+		_hud.set_status("Shield Raised — Your left hand holds "
+			+ "a wall — lower the shield before you strike.")
+		return
+	var target := _world.tool_office.striker_target(
+		_player.global_position, weapon)
+	if not target.is_empty():
+		var creature: Dictionary = target["creature"]
+		var name := String(creature["entity"].get(
+			"name", String(creature["species"])))
+		if bool(creature["entity"].get("is_tamed", false)):
+			_hud.set_status("Companion — " + name
+				+ " trusts you — your striker stays its hand. "
+				+ "Your weapons never harm your own.")
+			return
+	var pace := _equipment.try_strike_pace(
+		weapon, _player.spend_stamina)
+	if not bool(pace.get("ok", false)):
+		if String(pace.get("reason", "")) == "winded":
+			_hud.set_status(String(pace["title"]) + " — "
+				+ String(pace["body"]))
+		return
+	if String(weapon["kind"]) == "close":
+		if target.is_empty():
+			_hud.set_status(weapon_name
+				+ " — the swing cuts air.")
+			return
+		var result := _world.tool_office.strike_close(
+			target, weapon)
+		var name := String(target["creature"]["entity"].get(
+			"name", String(target["creature"]["species"])))
+		if bool(result["died"]):
+			_hud.set_status(weapon_name + " — the " + name
+				+ " falls; its sample drops where it stood.")
+			return
+		if bool(result["harmed"]):
+			_hud.set_status(weapon_name + " — the strike lands "
+				+ "on the " + name + ".")
+			return
+		_hud.set_status(weapon_name + " — the strike washes "
+			+ "over the " + name
+			+ " and does no harm. Peaceful country keeps "
+			+ "its creatures.")
+		return
+	# Ranged: aim at the target's standing place, or loose
+	# at the ground ahead; beyond 42 m refuses (web).
+	var aim := _player.global_position \
+		- _player.global_transform.basis.z * 8.0
+	if not target.is_empty():
+		aim = target["position"]
+	var dist := Vector2(_player.global_position.x,
+		_player.global_position.z).distance_to(
+			Vector2(aim.x, aim.z))
+	if dist > BioForgeEquipment.STRIKER_RANGED_MAX:
+		_hud.set_status("Too Far — Even a grown lance has "
+			+ "its limits — close the distance.")
+		return
+	_world.tool_office.loose_shot(
+		_player.global_position, aim, weapon)
+	if _world.combat_armed:
+		_hud.set_status(weapon_name + " — loosed.")
+		return
+	_hud.set_status(weapon_name + " — loosed, and Peaceful "
+		+ "country lets it fall harmless.")
+
+
+## Held lights: lantern omni (hand only, ground-lit —
+## flat grid stands in for terrain height, seam named)
+## + biolume brow-glow + charge-sight rings (warning
+## sources ride the variant-effects batch; rings stand
+## built and dark until a warning arms them).
+func _build_held_lights() -> void:
+	_lantern_light = OmniLight3D.new()
+	_lantern_light.light_color = BioForgeEquipment.LANTERN_COLOR
+	_lantern_light.omni_range = BioForgeEquipment.LANTERN_RANGE
+	_lantern_light.light_energy = 3.2 # DRAFT re-base of web 90
+	_lantern_light.visible = false
+	add_child(_lantern_light)
+	_brow_light = OmniLight3D.new()
+	_brow_light.light_color = BioForgeEquipment.VISOR_GLOW_COLOR
+	_brow_light.omni_range = BioForgeEquipment.VISOR_GLOW_RANGE
+	_brow_light.light_energy = 0.7 # DRAFT re-base of web 10
+	_brow_light.visible = false
+	add_child(_brow_light)
+	_glyph_markers = Node3D.new()
+	add_child(_glyph_markers)
+	# Charge Sight rings (web geometry/colors): amber zot
+	# ring + violet grab ring, ground + 0.15.
+	for ring_color: Color in [Color(0.984, 0.749, 0.141),
+			Color(0.753, 0.518, 0.988)]:
+		var ring := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 1.05
+		torus.outer_radius = 1.32
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Color(
+			ring_color.r, ring_color.g, ring_color.b, 0.85)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		torus.material = mat
+		ring.mesh = torus
+		ring.visible = false
+		ring.cast_shadow = \
+			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(ring)
+		_charge_rings.append(ring)
+
+
+func _update_held_lights() -> void:
+	var lit := _equipment.lamp_lit()
+	_lantern_light.visible = lit
+	if lit:
+		var pos := _player.global_position \
+			+ Vector3(0.0, BioForgeEquipment.LANTERN_HEIGHT, 0.0)
+		_lantern_light.omni_range = \
+			BioForgeEquipment.LANTERN_RANGE
+		_lantern_light.light_energy = 3.2
+		if _equipment.raised:
+			# Braced lamp-shield throws the light forward.
+			var forward := -_player.global_transform.basis.z
+			forward.y = 0.0
+			pos += forward.normalized() \
+				* BioForgeEquipment.LANTERN_BRACED_THROW
+			_lantern_light.omni_range = \
+				BioForgeEquipment.LANTERN_BRACED_RANGE
+			_lantern_light.light_energy = 4.4
+		_lantern_light.global_position = pos
+	var dark := _world.in_instance() \
+		or _sky.dayness() < BioForgeEquipment.VISOR_DARK_DAYNESS
+	_brow_light.visible = dark \
+		and _equipment.biolume_visor_worn(_inventory)
+	if _brow_light.visible:
+		_brow_light.global_position = _player.global_position \
+			+ Vector3(0.0, 1.7, 0.0)
+	# Charge rings stay dark until a warning source arms
+	# them (storm zot / living grab, variant batch).
+	for ring: MeshInstance3D in _charge_rings:
+		ring.visible = false
