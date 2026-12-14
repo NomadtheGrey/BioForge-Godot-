@@ -87,6 +87,20 @@ extends Node3D
 ## pens-ready, fliers exempt). Cave/ruin interiors are
 ## batches 2/3 — mouths and gates are portal seams for now.
 ##
+## Parity P5 batch 2, the cavern instance (2026-12-13):
+## BioForgeCavern generates the level from the mouth's
+## instanceId alone (web seed law); this view builds it as
+## one more record — same creature/plant/structure shapes,
+## same buckets, same sim step — on a node offset far below
+## the surface world, so surface zones stay loaded and
+## untouched while the player is below (web parks its lists;
+## the offset is the Godot shape of that separation, and
+## surface stepping pauses while an instance stands open,
+## as web's parked lists do). Descent pushes the level's
+## record onto a stack exactly as left (web caveStack);
+## exit/vine restore the surface at the mouth's clear-ground
+## anchor. Only plantings persist (parked store seam).
+##
 ## Zone record shape: {data:Dictionary, node:Node3D,
 ##   creatures:Array[Dictionary], buckets:Dictionary,
 ##   fauna_nodes:Array[Node], plants:Array[Dictionary],
@@ -117,6 +131,9 @@ const WANDER_LIMIT := 46.0 # DRAFT zone-bound margin
 # entity scale * (0.45 + 3 * 0.14) (floraMeshes.ts
 # updateFloraMeshImpl). Growth itself arrives with later slices.
 const FLORA_GROWTH_SCALE := 0.87
+# Doorway reach (P5 batch 2): web steps through on a tool
+# click; until tools land, proximity + E is the seam. DRAFT.
+const INTERACT_RANGE := 3.5
 
 var world_seed: String = BioForgeWorldGen.DEFAULT_WORLD_SEED
 var orbit_enabled := true
@@ -135,6 +152,10 @@ var now_override_ms: int = -1
 
 var _camera: Camera3D
 var _zones: Dictionary = {}
+# Cavern instance state (P5 batch 2): {} on the surface, or
+# {record, stack:Array[{record, shaft:Vector2}], mouth_id,
+# mouth_coords, instance_id, family, hops, depth}.
+var _instance: Dictionary = {}
 var _parked := BioForgeParkedSnapshots.new()
 var _materials: Dictionary = {}
 var _meshes: Dictionary = {}
@@ -176,6 +197,8 @@ func parked_snapshot(coords: Vector2i) -> Dictionary:
 
 
 func ensure_zones_around(center: Vector2i) -> void:
+	if in_instance():
+		return # streaming is a surface office (P5 batch 2)
 	var wanted: Dictionary = {}
 	for dx in range(-LOAD_RADIUS, LOAD_RADIUS + 1):
 		for dz in range(-LOAD_RADIUS, LOAD_RADIUS + 1):
@@ -212,8 +235,11 @@ func ensure_zones_around(center: Vector2i) -> void:
 
 
 ## Park every loaded zone and write the store — the quit seam, so
-## time away from the game is absence too.
+## time away from the game is absence too. Mid-delve, the
+## level's plantings capture first (web save-time capture).
 func park_all() -> void:
+	if in_instance():
+		_capture_instance_plantings()
 	for record: Dictionary in _zones.values():
 		_park_record(record, _now_ms())
 	_parked.save()
@@ -309,6 +335,16 @@ func step_simulation(delta: float) -> void:
 		_prev_player_xz = Vector2(player_position.x,
 			player_position.z)
 		_has_prev_player = true
+	if in_instance():
+		# Web parks the surface lists underground; only the
+		# instance steps. The surface resumes as left.
+		var record: Dictionary = _instance["record"]
+		_step_structures(record, delta)
+		for creature: Dictionary in record["creatures"]:
+			_step_creature(record, creature, delta)
+		for plant: Dictionary in record["plants"]:
+			_place_plant(record, plant)
+		return
 	for record: Dictionary in _zones.values():
 		_step_structures(record, delta)
 		for creature: Dictionary in record["creatures"]:
@@ -761,6 +797,8 @@ func _clamp_anchor(entity: Dictionary, target: Vector2) -> Vector2:
 func _water_lift(
 	record: Dictionary, creature: Dictionary, altitude: float
 ) -> float:
+	if bool(record["data"].get("instance", false)):
+		return -999.0 # instances hold no liquids (web)
 	var species := String(creature["species"])
 	if altitude > 0.0 and species != "plunge_duck":
 		return -999.0 # flyers fly; the dive cycle owns its duck
@@ -974,12 +1012,34 @@ func _rebuild_fauna(record: Dictionary) -> void:
 ## box for level-1 floors. Walk-over kinds get no body.
 func _build_structures(parent: Node3D, data: Dictionary) -> Dictionary:
 	var structures: Array = data.get("structures", [])
-	var part_totals: Dictionary = {}
-	var parts_by_structure: Array = []
+	var entries: Array = []
 	for structure: Dictionary in structures:
-		var parts := BioForgeStructures.parts_for(structure)
-		parts_by_structure.append(parts)
-		for part: Dictionary in parts:
+		var pos: Vector2 = structure["local_position"]
+		entries.append({
+			"parts": BioForgeStructures.parts_for(structure),
+			"origin": Vector3(pos.x,
+				float(structure.get("level", 0))
+					* BioForgeStructures.STORY_HEIGHT, pos.y),
+			"life": Basis(Vector3.UP, float(structure["rotation"])),
+			"structure": structure,
+		})
+	var built := _build_part_entries(parent, entries)
+	var door_solids := _build_structure_solids(parent, structures)
+	return {
+		"buckets": built["buckets"], "dynamic": built["dynamic"],
+		"door_solids": door_solids,
+	}
+
+
+## Part entries through shape buckets: {parts, origin, life,
+## structure} — structures and cavern scenery share the one
+## bucket office (P5 batch 2). Dressing parts are yaw-free
+## (pos already anchor-relative); heart/iris parts keep
+## dynamic slots for the life passes.
+func _build_part_entries(parent: Node3D, entries: Array) -> Dictionary:
+	var part_totals: Dictionary = {}
+	for entry: Dictionary in entries:
+		for part: Dictionary in entry["parts"]:
 			var key := BioForgeBodyBuilder.bucket_key(part)
 			part_totals[key] = int(part_totals.get(key, 0)) + 1
 	var buckets: Dictionary = {}
@@ -997,14 +1057,10 @@ func _build_structures(parent: Node3D, data: Dictionary) -> Dictionary:
 		parent.add_child(instance)
 	var dynamic: Array[Dictionary] = []
 	var part_cursors: Dictionary = {}
-	for index in range(structures.size()):
-		var structure: Dictionary = structures[index]
-		var pos: Vector2 = structure["local_position"]
-		var origin := Vector3(pos.x,
-			float(structure.get("level", 0))
-				* BioForgeStructures.STORY_HEIGHT, pos.y)
-		var life := Basis(Vector3.UP, float(structure["rotation"]))
-		for part: Dictionary in parts_by_structure[index]:
+	for entry: Dictionary in entries:
+		var origin: Vector3 = entry["origin"]
+		var life: Basis = entry["life"]
+		for part: Dictionary in entry["parts"]:
 			var key := BioForgeBodyBuilder.bucket_key(part)
 			var slot_index := int(part_cursors.get(key, 0))
 			part_cursors[key] = slot_index + 1
@@ -1022,15 +1078,12 @@ func _build_structures(parent: Node3D, data: Dictionary) -> Dictionary:
 					part, origin, part_life, 0.0))
 			if String(part["flag"]) in ["heart", "iris_l", "iris_r"]:
 				dynamic.append({
-					"structure": structure, "part": part,
+					"structure": entry.get("structure", {}),
+					"part": part,
 					"key": key, "index": slot_index,
 					"origin": origin, "life": part_life,
 				})
-	var door_solids := _build_structure_solids(parent, structures)
-	return {
-		"buckets": buckets, "dynamic": dynamic,
-		"door_solids": door_solids,
-	}
+	return {"buckets": buckets, "dynamic": dynamic}
 
 
 ## Static collision for one zone's structures. Heights are
@@ -1371,8 +1424,10 @@ func _build_flora(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 		# the origin in the liquid (flat-phase adaptation).
 		var origin_y := 0.0
 		var center := BioForgeWorldGen.zone_center(coords)
-		var liquid := BioForgeWaterField.liquid_at(world_seed, Vector2(
-			center.x + pos.x, center.z + pos.y))
+		var liquid: Dictionary = {}
+		if not bool(data.get("instance", false)):
+			liquid = BioForgeWaterField.liquid_at(world_seed, Vector2(
+				center.x + pos.x, center.z + pos.y))
 		if not liquid.is_empty() and bool(entity["def"].get("pond", false)):
 			origin_y = clampf(float(liquid["surface_y"]) - 0.2, 0.0, 0.75)
 		plants.append({
@@ -1792,3 +1847,511 @@ func _glow_material(alpha: bool) -> ShaderMaterial:
 
 func _zone_key(coords: Vector2i) -> String:
 	return str(coords.x) + "," + str(coords.y)
+
+
+
+# ---------------------------------------------------------------------
+# Cavern instance (P5 batch 2) — the portal office.
+# Web flow (useInstances): mouth -> level 1; descent pushes
+# the level exactly as left and generates depth+1; exit
+# portal pops the stack (depth > 1) or restores the surface
+# at the mouth's clear-ground anchor; vine climbs straight
+# out from any depth. Every teleport destination is asked
+# against real collision before it is written (placement
+# law). Main owns the player write, sky dark, and HUD; this
+# view owns the instance state and records.
+# ---------------------------------------------------------------------
+
+func in_instance() -> bool:
+	return not _instance.is_empty()
+
+
+func instance_depth() -> int:
+	return int(_instance.get("depth", 0))
+
+
+func instance_stratum() -> String:
+	if not in_instance():
+		return ""
+	return BioForgeCavern.stratum_name(instance_depth())
+
+
+## The standing Heart's world position (sanctuary), or {}.
+func heart_world_position() -> Dictionary:
+	if not in_instance():
+		return {}
+	var record: Dictionary = _instance["record"]
+	if not bool(record.get("has_heart", false)):
+		return {}
+	var local: Vector2 = record["heart_local"]
+	return {"position": BioForgeCavern.INSTANCE_OFFSET
+		+ Vector3(local.x, 0.0, local.y)}
+
+
+## Draw calls + citizens of the standing instance (report
+## seam): bucket nodes under the instance node, lights apart.
+func instance_stats() -> Dictionary:
+	if not in_instance():
+		return {}
+	var record: Dictionary = _instance["record"]
+	var node: Node3D = record["node"]
+	var buckets := 0
+	var lights := 0
+	var parts := 0
+	for child: Node in node.get_children():
+		if child is MultiMeshInstance3D:
+			buckets += 1
+			parts += (child as MultiMeshInstance3D).multimesh.instance_count
+		if child is OmniLight3D:
+			lights += 1
+	return {
+		"buckets": buckets, "lights": lights, "parts": parts,
+		"citizens": record["creatures"].size(),
+		"plants": record["plants"].size(),
+	}
+
+
+## The nearest doorway within reach, or {}: a cave mouth on
+## the surface, a portal inside the instance. Kinds: enter /
+## exit / descent / vine. The label is the HUD prompt.
+func nearest_doorway(player_pos: Vector3) -> Dictionary:
+	if in_instance():
+		var record: Dictionary = _instance["record"]
+		var local := Vector2(player_pos.x, player_pos.z)
+		var best: Dictionary = {}
+		var best_dist := INTERACT_RANGE
+		for structure: Dictionary in record["data"]["structures"]:
+			var dist := local.distance_to(structure["local_position"])
+			if dist > best_dist:
+				continue
+			best_dist = dist
+			match String(structure["type"]):
+				"cave_exit":
+					var label := "E — Climb to the surface"
+					if instance_depth() > 1:
+						label = "E — Climb up"
+					best = {"kind": "exit", "label": label}
+				"cave_descent":
+					best = {"kind": "descent",
+						"label": "E — Descend deeper"}
+				"vine_shaft":
+					best = {"kind": "vine",
+						"label": "E — Climb the vine to daylight"}
+		return best
+	var best_surface: Dictionary = {}
+	var best_surface_dist := INTERACT_RANGE
+	for record: Dictionary in _zones.values():
+		var coords: Vector2i = record["data"]["coords"]
+		var center := BioForgeWorldGen.zone_center(coords)
+		for structure: Dictionary in record["data"].get("structures", []):
+			if String(structure["type"]) != "cave_mouth":
+				continue
+			var pos: Vector2 = structure["local_position"]
+			var world := Vector3(center.x + pos.x, 0.0, center.z + pos.y)
+			var dist := Vector2(player_pos.x, player_pos.z).distance_to(
+				Vector2(world.x, world.z))
+			if dist > best_surface_dist:
+				continue
+			best_surface_dist = dist
+			best_surface = {
+				"kind": "enter",
+				"label": "E — Enter the cavern",
+				"mouth": structure,
+				"coords": coords,
+			}
+	return best_surface
+
+
+## Step through a cave mouth (web handleEnterCave): generate
+## level 1 from the instanceId alone, build the record, land
+## at the entrance facing into the cave.
+func enter_cave(doorway: Dictionary) -> Dictionary:
+	if in_instance():
+		return {"ok": false}
+	var mouth: Dictionary = doorway["mouth"]
+	var coords: Vector2i = doorway["coords"]
+	var link: Dictionary = mouth.get("cave", {})
+	if link.is_empty():
+		return {
+			"ok": false, "title": "Sealed Shut",
+			"body": "This mouth leads nowhere — its cavern was never linked.",
+		}
+	var instance_id := String(link["instance_id"])
+	var hops := BioForgeWorldGen.zone_hops(coords)
+	var family := BioForgeWorldGen.family_at(world_seed, coords)
+	var cavern := BioForgeCavern.generate_level(instance_id, 1, hops, family)
+	if not bool(cavern["validation"]["pass"]):
+		return {
+			"ok": false, "title": "Unstable Cavern",
+			"body": "The way down collapses before it forms. (This cave failed its validation — a bug, not a feature.)",
+		}
+	var record := _build_cavern_record(cavern, 1)
+	_instance = {
+		"record": record,
+		"stack": [],
+		"mouth_id": String(mouth["id"]),
+		"mouth_coords": coords,
+		"instance_id": instance_id,
+		"family": family,
+		"hops": hops,
+		"depth": 1,
+	}
+	var body := "You descend into the dark. The fungus and crystals down here are alive — harvest them like any plant and they will regrow. The glowing ring is the way home."
+	if (cavern["descent"] as Vector2i).x >= 0:
+		body = "You descend into the dark. The fungus and crystals down here are alive — harvest them like any plant and they will regrow. The glowing ring is the way home — and this cave goes deeper: a violet shaft waits in the deep dark."
+	return _entry_result(cavern, 1, "Biolume Caverns", body)
+
+
+## Down a shaft (web handleDescendCave): the level as left
+## pushes onto the stack; depth+1 generates from the same
+## instanceId; land at its entrance.
+func descend_cave() -> Dictionary:
+	if not in_instance():
+		return {"ok": false}
+	var depth := instance_depth() + 1
+	var cavern := BioForgeCavern.generate_level(
+		String(_instance["instance_id"]), depth,
+		int(_instance["hops"]), String(_instance["family"]))
+	if not bool(cavern["validation"]["pass"]):
+		return {
+			"ok": false, "title": "Unstable Cavern",
+			"body": "The shaft crumbles before it deepens. (This level failed its validation — a bug, not a feature.)",
+		}
+	_capture_instance_plantings()
+	var record: Dictionary = _instance["record"]
+	var shaft := Vector2.ZERO
+	for structure: Dictionary in record["data"]["structures"]:
+		if String(structure["type"]) == "cave_descent":
+			shaft = structure["local_position"]
+	_set_record_active(record, false)
+	var stack: Array = _instance["stack"]
+	stack.append({"record": record, "shaft": shaft})
+	_instance["stack"] = stack
+	_instance["record"] = _build_cavern_record(cavern, depth)
+	_instance["depth"] = depth
+	var body := "Depth " + str(depth) + " of the Biolume Caverns — the deepest dark. Darker, richer, and from here the only way is back up."
+	if (cavern["descent"] as Vector2i).x >= 0:
+		body = "Depth " + str(depth) + " of the Biolume Caverns. Darker, richer — and the cave goes deeper still."
+	return _entry_result(
+		cavern, depth, BioForgeCavern.stratum_name(depth), body)
+
+
+## The exit portal (web handleExitCave): below level 1 it
+## climbs one level (stack pop, exact restore, land at the
+## shaft); at level 1 it restores the surface.
+func exit_cave() -> Dictionary:
+	if not in_instance():
+		return {"ok": false}
+	_capture_instance_plantings()
+	_parked.save()
+	if instance_depth() > 1:
+		var stack: Array = _instance["stack"]
+		if not stack.is_empty():
+			var frame: Dictionary = stack[stack.size() - 1]
+			stack.remove_at(stack.size() - 1)
+			_instance["stack"] = stack
+			var leaving: Dictionary = _instance["record"]
+			_free_record(leaving)
+			var record: Dictionary = frame["record"]
+			_instance["record"] = record
+			_instance["depth"] = instance_depth() - 1
+			_set_record_active(record, true)
+			var cavern: Dictionary = record["cavern"]
+			var shaft: Vector2 = frame["shaft"]
+			var clear := BioForgeCavern.find_clear_local(cavern, shaft)
+			if clear.x > 9000.0:
+				clear = shaft
+			return {
+				"ok": true, "surface": false,
+				"depth": instance_depth(),
+				"tint": cavern["biome_tint"],
+				"spawn": BioForgeCavern.INSTANCE_OFFSET
+					+ Vector3(clear.x, 0.0, clear.y),
+				"yaw": _player_yaw(cavern["entry_facing"]),
+				"title": BioForgeCavern.stratum_name(instance_depth()),
+				"body": "You climb back up the shaft.",
+			}
+	return _exit_to_surface(
+		"Surface", "You climb back into the open air.")
+
+
+## The vine climb (web handleVineClimb): any depth, straight
+## to the surface in one motion.
+func vine_climb() -> Dictionary:
+	if not in_instance():
+		return {"ok": false}
+	_capture_instance_plantings()
+	_parked.save()
+	return _exit_to_surface("Daylight",
+		"Hand over hand up the living vine — the whole cave falls away below you, and then there is sky.")
+
+
+## Player yaw for a facing vector: camera forward is -Z, so
+## yaw = atan2(-dx, -dz) (creature heading is the +Z form).
+func _player_yaw(facing: Vector2) -> float:
+	return atan2(-facing.x, -facing.y)
+
+
+func _entry_result(
+	cavern: Dictionary, depth: int, title: String, body: String
+) -> Dictionary:
+	var entrance: Vector2i = cavern["entrance"]
+	var local := BioForgeCavern.cell_to_local(
+		entrance.x, entrance.y,
+		int(cavern["width"]), int(cavern["height"]))
+	var clear := BioForgeCavern.find_clear_local(cavern, local)
+	if clear.x > 9000.0:
+		clear = local
+	return {
+		"ok": true, "surface": false, "depth": depth,
+		"tint": cavern["biome_tint"],
+		"spawn": BioForgeCavern.INSTANCE_OFFSET
+			+ Vector3(clear.x, 0.0, clear.y),
+		"yaw": _player_yaw(cavern["entry_facing"]),
+		"title": title, "body": body,
+	}
+
+
+## The final leg home (web exitToSurface): land at the
+## mouth's stored exit anchor, asked against the restored
+## surface's real collision before it is written.
+func _exit_to_surface(title: String, body: String) -> Dictionary:
+	var coords: Vector2i = _instance["mouth_coords"]
+	var mouth_id := String(_instance["mouth_id"])
+	var record: Dictionary = _instance["record"]
+	_free_record(record)
+	for frame: Dictionary in _instance["stack"]:
+		_free_record(frame["record"])
+	_instance = {}
+	var center := BioForgeWorldGen.zone_center(coords)
+	var mouth: Dictionary = {}
+	var structures: Array = []
+	var zone_record: Dictionary = _zones.get(_zone_key(coords), {})
+	if not zone_record.is_empty():
+		structures = zone_record["data"].get("structures", [])
+		for structure: Dictionary in structures:
+			if String(structure["id"]) == mouth_id:
+				mouth = structure
+	var exit_local := Vector2.ZERO
+	var mouth_local := Vector2.ZERO
+	if not mouth.is_empty():
+		mouth_local = mouth["local_position"]
+		exit_local = mouth["cave"]["exit"]
+	var clear := BioForgeStructures.find_clear_ground(
+		exit_local, structures, 0, 1.0, 20.0)
+	if clear.x > 9000.0:
+		clear = exit_local
+	var facing := clear - mouth_local
+	var yaw := 0.0
+	if facing.length() > 0.001:
+		yaw = _player_yaw(facing.normalized())
+	return {
+		"ok": true, "surface": true, "depth": 0,
+		"spawn": Vector3(center.x + clear.x, 0.0, center.z + clear.y),
+		"yaw": yaw, "title": title, "body": body,
+	}
+
+
+func _capture_instance_plantings() -> void:
+	var record: Dictionary = _instance["record"]
+	_parked.capture_plantings(
+		String(_instance["instance_id"]), instance_depth(),
+		record["data"]["flora"])
+
+
+func _set_record_active(record: Dictionary, active: bool) -> void:
+	var node: Node3D = record["node"]
+	node.visible = active
+	for body: StaticBody3D in record.get("bodies", []):
+		body.collision_layer = 1 if active else 0
+		body.collision_mask = 1 if active else 0
+
+
+func _free_record(record: Dictionary) -> void:
+	var node: Node3D = record["node"]
+	node.queue_free()
+
+
+## Build one cavern level as a record in the zone shape:
+## shell scenery + doorways through the part buckets, flora
+## and citizens through the life buckets, wall/floor/ceiling
+## solids, portal + heart lights (web lightSpecs numbers,
+## Godot energies DRAFT re-based).
+func _build_cavern_record(cavern: Dictionary, depth: int) -> Dictionary:
+	var flora := BioForgeCavern.deal_flora(cavern, depth)
+	# The player's garden comes back (web plantedBack): merged
+	# behind the dealt flora, dealt ids win duplicates.
+	var dealt_ids := {}
+	for entity: Dictionary in flora:
+		dealt_ids[String(entity["id"])] = true
+	for planted: Dictionary in _parked.plantings_for(
+			String(cavern["instance_id"]), depth):
+		if not dealt_ids.has(String(planted["id"])):
+			flora.append(planted)
+	var data := {
+		"coords": Vector2i.ZERO,
+		"instance": true,
+		"structures": BioForgeCavern.deal_doorways(cavern, depth),
+		"flora": flora,
+		"fauna": BioForgeCavern.deal_citizens(cavern, depth),
+	}
+	var node := Node3D.new()
+	node.name = "Cavern_" + String(cavern["zone_id"]).replace(":", "_") \
+		.replace(",", "_").replace("@", "_").replace("#", "_")
+	node.position = BioForgeCavern.INSTANCE_OFFSET
+	add_child(node)
+	var bodies := _build_cavern_shell(node, cavern)
+	var entries: Array = [{
+		"parts": BioForgeCavern.scenery_parts(cavern),
+		"origin": Vector3.ZERO, "life": Basis.IDENTITY,
+		# The heart pulse pass reads structure id for phase.
+		"structure": {"id": "cavern_heart_" + String(cavern["zone_id"])},
+	}]
+	for structure: Dictionary in data["structures"]:
+		var pos: Vector2 = structure["local_position"]
+		entries.append({
+			"parts": BioForgeStructures.parts_for(structure),
+			"origin": Vector3(pos.x, 0.0, pos.y),
+			"life": Basis(Vector3.UP, float(structure["rotation"])),
+			"structure": structure,
+		})
+	var structures_built := _build_part_entries(node, entries)
+	_build_cavern_lights(node, cavern, data["structures"])
+	var flora_built := _build_flora(node, data, Vector2i.ZERO)
+	var built := _build_fauna(node, data, Vector2i.ZERO)
+	var heart: Vector2i = cavern["heart"]
+	var record := {
+		"social_ctx": BioForgeSocialMotion.zone_context(data),
+		"data": data,
+		"node": node,
+		"bodies": bodies,
+		"cavern": cavern,
+		"has_heart": heart.x >= 0,
+		"heart_local": BioForgeCavern.cell_to_local(
+			maxi(heart.x, 0), maxi(heart.y, 0),
+			int(cavern["width"]), int(cavern["height"])),
+		"creatures": built["creatures"],
+		"buckets": built["buckets"],
+		"fauna_nodes": built["nodes"],
+		"plants": flora_built["plants"],
+		"flora_buckets": flora_built["buckets"],
+		"structure_buckets": structures_built["buckets"],
+		"structure_dynamic": structures_built["dynamic"],
+		"door_solids": [],
+		"census": {},
+		"prey_rose_at_ms": 0,
+		"removed": [],
+		"settled": [],
+	}
+	for creature: Dictionary in record["creatures"]:
+		_place_creature(record, creature, false)
+	for plant: Dictionary in record["plants"]:
+		_place_plant(record, plant)
+	return record
+
+
+## Floor/ceiling planes + solids (web buildCavern): floor
+## 0x232030, ceiling 0x14111d at 4.6 m, wall boxes only
+## where rock touches floor — deep solid is never seen and
+## never collided with. Player capsule meets real boxes;
+## sliding is the physics engine's, as web's resolver slid.
+func _build_cavern_shell(node: Node3D, cavern: Dictionary) -> Array:
+	var size := float(cavern["width"]) * BioForgeCavern.CELL_METERS
+	var floor_mesh := MeshInstance3D.new()
+	var floor_quad := PlaneMesh.new()
+	floor_quad.size = Vector2(size + 8.0, size + 8.0)
+	floor_mesh.mesh = floor_quad
+	var floor_mat := StandardMaterial3D.new()
+	floor_mat.albedo_color = Color.html("232030")
+	floor_mat.roughness = 1.0
+	floor_mesh.material_override = floor_mat
+	node.add_child(floor_mesh)
+	var ceiling_mesh := MeshInstance3D.new()
+	var ceiling_quad := PlaneMesh.new()
+	ceiling_quad.size = Vector2(size + 8.0, size + 8.0)
+	ceiling_mesh.mesh = ceiling_quad
+	var ceiling_mat := StandardMaterial3D.new()
+	ceiling_mat.albedo_color = Color.html("14111d")
+	ceiling_mat.roughness = 1.0
+	ceiling_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ceiling_mesh.material_override = ceiling_mat
+	ceiling_mesh.position.y = BioForgeCavern.CEILING_HEIGHT
+	node.add_child(ceiling_mesh)
+
+	var body := StaticBody3D.new()
+	body.name = "CavernBody"
+	node.add_child(body)
+	var floor_shape := CollisionShape3D.new()
+	var floor_box := BoxShape3D.new()
+	floor_box.size = Vector3(size + 8.0, 1.0, size + 8.0)
+	floor_shape.shape = floor_box
+	floor_shape.position.y = -0.5
+	body.add_child(floor_shape)
+	var ceiling_shape := CollisionShape3D.new()
+	var ceiling_box := BoxShape3D.new()
+	ceiling_box.size = Vector3(size + 8.0, 1.0, size + 8.0)
+	ceiling_shape.shape = ceiling_box
+	ceiling_shape.position.y = BioForgeCavern.CEILING_HEIGHT + 0.5
+	body.add_child(ceiling_shape)
+	var grid: Array = cavern["grid"]
+	var w := int(cavern["width"])
+	var h := int(cavern["height"])
+	var wall_shape := BoxShape3D.new()
+	wall_shape.size = Vector3(2.04, BioForgeCavern.CEILING_HEIGHT, 2.04)
+	for cy in range(h):
+		for cx in range(w):
+			if grid[cy][cx] != 1:
+				continue
+			var touches := false
+			if cx > 0 and grid[cy][cx - 1] == 0:
+				touches = true
+			if cx < w - 1 and grid[cy][cx + 1] == 0:
+				touches = true
+			if cy > 0 and grid[cy - 1][cx] == 0:
+				touches = true
+			if cy < h - 1 and grid[cy + 1][cx] == 0:
+				touches = true
+			if not touches:
+				continue
+			var local := BioForgeCavern.cell_to_local(cx, cy, w, h)
+			var collision := CollisionShape3D.new()
+			collision.shape = wall_shape
+			collision.position = Vector3(
+				local.x, BioForgeCavern.CEILING_HEIGHT / 2.0, local.y)
+			body.add_child(collision)
+	return [body]
+
+
+## Portal + heart lights (web lightSpecs + buildCavern heart
+## light): color/range/height web, energy DRAFT re-based to
+## Godot omni units. Real visibility underground comes from
+## these and the fungus glow.
+func _build_cavern_lights(
+	node: Node3D, cavern: Dictionary, structures: Array
+) -> void:
+	var specs := {
+		"cave_exit": ["a855f7", 4.5, 1.4],
+		"cave_descent": ["7c3aed", 4.5, 0.8],
+		"vine_shaft": ["34d399", 4.5, 2.0],
+	}
+	for structure: Dictionary in structures:
+		var spec: Array = specs.get(String(structure["type"]), [])
+		if spec.is_empty():
+			continue
+		var pos: Vector2 = structure["local_position"]
+		var light := OmniLight3D.new()
+		light.light_color = Color.html(String(spec[0]))
+		light.omni_range = float(spec[1])
+		light.light_energy = 1.6
+		light.position = Vector3(pos.x, float(spec[2]), pos.y)
+		node.add_child(light)
+	var heart: Vector2i = cavern["heart"]
+	if heart.x >= 0:
+		var local := BioForgeCavern.cell_to_local(
+			heart.x, heart.y, int(cavern["width"]), int(cavern["height"]))
+		var heart_light := OmniLight3D.new()
+		heart_light.light_color = Color.html("ec4899")
+		heart_light.omni_range = 11.0
+		heart_light.light_energy = 2.2
+		heart_light.position = Vector3(local.x, 1.4, local.y)
+		node.add_child(heart_light)
