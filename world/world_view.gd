@@ -147,6 +147,17 @@ const FLORA_DEALT_STAGE := 3
 # Doorway reach (P5 batch 2): web steps through on a tool
 # click; until tools land, proximity + E is the seam. DRAFT.
 const INTERACT_RANGE := 3.5
+# Tool slots (slice 8 batch 3), web numbers verbatim:
+# solvent dissolve 8 hp/s for 4 s, provocation held 30 s
+# (useWorldEntities), plant spacing 1 m
+# (useToolInteractions), fertilizer boost 2.5x for 30 s
+# (useWorldEntities FERTILIZED_GROWTH_MULT / duration).
+const DISSOLVE_SECONDS := 4.0
+const DISSOLVE_DAMAGE_PER_SECOND := 8.0
+const PROVOKED_SECONDS := 30.0
+const MIN_PLANT_SPACING := 1.0
+const FERTILIZER_DURATION_SECONDS := 30.0
+const FERTILIZED_GROWTH_MULT := 2.5
 
 var world_seed: String = BioForgeWorldGen.DEFAULT_WORLD_SEED
 var orbit_enabled := true
@@ -162,6 +173,18 @@ var has_player := false
 ## production leaves both at their defaults.
 var parked_path: String = BioForgeParkedSnapshots.DEFAULT_PATH
 var now_override_ms: int = -1
+## Combat arming (web combatArmedRef): difficulty !=
+## peaceful AND zone != refuge. Modes are not built yet,
+## so Peaceful is the standing default and this stays
+## false — solvent harm is gated whole until modes land.
+## The driven test flips it to prove the dissolve math.
+var combat_armed := false
+## Death drops waiting for main to spawn (sample items):
+## [{item_id, count, position}] in world space.
+var pending_drops: Array = []
+## Tool verbs office (slice 8 batch 3): targets and
+## verbs against the live records; wired in setup().
+var tool_office := BioForgeToolOffice.new()
 
 var _camera: Camera3D
 var _zones: Dictionary = {}
@@ -184,6 +207,7 @@ var _player_speed := 0.0
 func setup(seed_value: String, camera: Camera3D) -> void:
 	world_seed = seed_value
 	_camera = camera
+	tool_office.world = self
 	_parked.load_for_seed(world_seed, _now_ms(), parked_path)
 	ensure_zones_around(Vector2i.ZERO)
 	if orbit_enabled:
@@ -353,19 +377,100 @@ func step_simulation(delta: float) -> void:
 		# instance steps. The surface resumes as left.
 		var record: Dictionary = _instance["record"]
 		_step_structures(record, delta)
-		for creature: Dictionary in record["creatures"]:
-			_step_creature(record, creature, delta)
+		_step_record_creatures(record, delta)
 		for plant: Dictionary in record["plants"]:
 			_step_plant_growth(plant, delta)
 			_place_plant(record, plant)
 		return
 	for record: Dictionary in _zones.values():
 		_step_structures(record, delta)
-		for creature: Dictionary in record["creatures"]:
-			_step_creature(record, creature, delta)
+		_step_record_creatures(record, delta)
 		for plant: Dictionary in record["plants"]:
 			_step_plant_growth(plant, delta)
 			_place_plant(record, plant)
+
+
+## One record's creatures, with the dissolve sweep: a
+## creature the solvent finishes leaves the record and
+## drops its sample for main to spawn (web death sweep;
+## kill-loot tables ride batch 6 with taming).
+func _step_record_creatures(
+	record: Dictionary, delta: float
+) -> void:
+	var dead: Array = []
+	for creature: Dictionary in record["creatures"]:
+		_step_creature(record, creature, delta)
+		if _step_dissolve(record, creature, delta):
+			dead.append(creature)
+	for creature: Dictionary in dead:
+		_remove_creature(record, creature)
+
+
+## Solvent dissolve tick (Adam's pin, web verbatim):
+## fractional damage accrues with the timer at 8 hp/s;
+## a tamed creature is washed clean by the bond; being
+## dissolved holds provocation at full. Returns true when
+## the creature dies this step. Health lives on the
+## entity, seeded from the species table on first harm.
+func _step_dissolve(
+	record: Dictionary, creature: Dictionary, delta: float
+) -> bool:
+	var entity: Dictionary = creature["entity"]
+	if bool(entity.get("is_tamed", false)):
+		entity["dissolve_timer"] = 0.0
+		return false
+	var timer := float(entity.get("dissolve_timer", 0.0))
+	if timer <= 0.0:
+		return false
+	var elapsed := minf(delta, timer)
+	entity["dissolve_timer"] = timer - elapsed
+	entity["provoked_timer"] = PROVOKED_SECONDS
+	if float(entity.get("health", 0.0)) <= 0.0:
+		# Census species carry health 0 in the extracted
+		# table (slice 4 gap: web census health lives in
+		# worldGen, not the species rows). Seed from
+		# max_health, else the dealing default 60 — DRAFT
+		# until the census health column is extracted.
+		var seed_health := float(entity.get("max_health", 0.0))
+		if seed_health <= 0.0:
+			seed_health = 60.0
+		entity["health"] = seed_health
+	entity["health"] = float(entity["health"]) \
+		- DISSOLVE_DAMAGE_PER_SECOND * elapsed
+	if float(entity["health"]) > 0.0:
+		return false
+	var center: Vector3 = (record["node"] as Node3D).position
+	var local: Vector2 = creature["local_position"]
+	pending_drops.append({
+		"item_id": "sample_" + String(creature["species"]),
+		"count": 1,
+		"position": center + Vector3(local.x, 0.0, local.y),
+	})
+	return true
+
+
+## Remove one creature: record + data list out, instances
+## scaled to nothing (buckets are fixed-count; the slot
+## stands empty until the zone rebuilds).
+func _remove_creature(
+	record: Dictionary, creature: Dictionary
+) -> void:
+	record["creatures"].erase(creature)
+	record["data"]["fauna"].erase(creature["entity"])
+	var buckets: Dictionary = record["buckets"]
+	var gone := Transform3D(Basis.IDENTITY.scaled(
+		Vector3.ZERO), Vector3(0.0, -100.0, 0.0))
+	for slot: Array in creature["part_slots"]:
+		buckets[slot[0]].set_instance_transform(
+			int(slot[1]), gone)
+	var body_index := int(creature["body_index"])
+	if body_index >= 0:
+		buckets["body"].set_instance_transform(body_index, gone)
+		buckets["head"].set_instance_transform(body_index, gone)
+		var def: Dictionary = creature["entity"]["def"]
+		for offset in range(int(def["leg_count"])):
+			buckets["leg"].set_instance_transform(
+				int(creature["leg_start"]) + offset, gone)
 
 
 ## Regrowth after a glove harvest (slice 8 batch 1): the
@@ -374,10 +479,19 @@ func step_simulation(delta: float) -> void:
 ## stage 5, else min(4, floor((1 - timer / mature) * 5)).
 ## Render scale rides the stage in _place_plant.
 func _step_plant_growth(plant: Dictionary, delta: float) -> void:
+	# The fertilizer clock runs in real time; the 2.5x boost
+	# lives exactly as long as the timer (web verbatim).
+	var fert_timer := maxf(0.0,
+		float(plant.get("fertilizer_timer", 0.0)) - delta)
+	plant["fertilizer_timer"] = fert_timer
+	plant["fertilized_growth"] = fert_timer > 0.0
 	var timer := float(plant.get("harvest_timer", 0.0))
 	if timer <= 0.0:
 		return
-	timer = maxf(0.0, timer - delta)
+	var growth_mult := 1.0
+	if fert_timer > 0.0:
+		growth_mult = FERTILIZED_GROWTH_MULT
+	timer = maxf(0.0, timer - delta * growth_mult)
 	plant["harvest_timer"] = timer
 	var stage := 5
 	if timer > 0.0:
@@ -968,6 +1082,7 @@ func _build_zone(coords: Vector2i) -> void:
 		"fauna_nodes": built["nodes"],
 		"plants": flora_built["plants"],
 		"flora_buckets": flora_built["buckets"],
+		"flora_nodes": flora_built["nodes"],
 		"structure_buckets": structures_built["buckets"],
 		"structure_dynamic": structures_built["dynamic"],
 		"door_solids": structures_built["door_solids"],
@@ -1429,6 +1544,7 @@ func _build_flora(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 			var key := BioForgeBodyBuilder.bucket_key(part)
 			part_totals[key] = int(part_totals.get(key, 0)) + 1
 	var buckets: Dictionary = {}
+	var nodes: Array[Node] = []
 	for key: String in part_totals.keys():
 		var glow := key.ends_with("_glow")
 		var multi := _empty_multi(
@@ -1441,6 +1557,7 @@ func _build_flora(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 		instance.material_override = _bucket_material(
 			key.contains("_alpha"), glow)
 		parent.add_child(instance)
+		nodes.append(instance)
 	var plants: Array[Dictionary] = []
 	var part_cursors: Dictionary = {}
 	for entity: Dictionary in data["flora"]:
@@ -1475,11 +1592,22 @@ func _build_flora(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 			"species": species,
 			"origin": Vector3(pos.x, origin_y, pos.y),
 			"yaw": Basis(Vector3.UP, float(entity["rotation"])),
-			"scale_factor": float(entity["scale"]) * FLORA_GROWTH_SCALE,
+			"scale_factor": float(entity["scale"]) * (0.45
+				+ float(int(entity.get(
+					"growth_stage", FLORA_DEALT_STAGE))) * 0.14),
 			"base_scale": float(entity["scale"]),
-			"growth_stage": FLORA_DEALT_STAGE,
-			"harvest_timer": 0.0,
-			"fertilized_yield": false,
+			"growth_stage": int(entity.get(
+				"growth_stage", FLORA_DEALT_STAGE)),
+			"harvest_timer": float(entity.get(
+				"harvest_timer", 0.0)),
+			"fertilized_yield": bool(entity.get(
+				"fertilized_yield", false)),
+			"fertilized_growth": bool(entity.get(
+				"fertilized_growth", false)),
+			"fertilizer_timer": float(entity.get(
+				"fertilizer_timer", 0.0)),
+			"is_player_planted": bool(entity.get(
+				"is_player_planted", false)),
 			"phase": BioForgeFloraLife.phase_for(
 				world_seed, coords, String(entity["id"])),
 			"height": float(heights[species]),
@@ -1487,7 +1615,7 @@ func _build_flora(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 				world_seed, coords, String(entity["id"])),
 			"part_slots": part_slots,
 		})
-	return {"plants": plants, "buckets": buckets}
+	return {"plants": plants, "buckets": buckets, "nodes": nodes}
 
 
 ## Fauna through buckets. Bodied species (slice 5) allocate
@@ -2160,6 +2288,50 @@ func harvest_plant(target: Dictionary, phase: float) -> Dictionary:
 	}
 
 
+func active_records() -> Array:
+	if in_instance():
+		return [_instance["record"]]
+	return _zones.values()
+
+
+func instance_kind_name() -> String:
+	if in_instance():
+		return String(_instance["kind"])
+	return "surface"
+
+
+func _fold_plant_state(record: Dictionary) -> void:
+	for plant: Dictionary in record["plants"]:
+		var entity: Dictionary = plant["entity"]
+		entity["growth_stage"] = int(plant["growth_stage"])
+		entity["harvest_timer"] = float(plant["harvest_timer"])
+		entity["fertilized_yield"] = bool(plant["fertilized_yield"])
+		entity["fertilized_growth"] = bool(
+			plant.get("fertilized_growth", false))
+		entity["fertilizer_timer"] = float(
+			plant.get("fertilizer_timer", 0.0))
+		entity["is_player_planted"] = bool(
+			plant.get("is_player_planted", false))
+
+
+func rebuild_flora(record: Dictionary) -> void:
+	_fold_plant_state(record)
+	for node: Node in record.get("flora_nodes", []):
+		(record["node"] as Node3D).remove_child(node)
+		node.queue_free()
+	var coords := Vector2i.ZERO
+	if not in_instance():
+		coords = record["data"]["coords"]
+	var built := _build_flora(
+		record["node"], record["data"], coords)
+	record["plants"] = built["plants"]
+	record["flora_buckets"] = built["buckets"]
+	record["flora_nodes"] = built["nodes"]
+	for plant: Dictionary in record["plants"]:
+		_place_plant(record, plant)
+
+
+
 ## Step through a cave mouth (web handleEnterCave): generate
 ## level 1 from the instanceId alone, build the record, land
 ## at the entrance facing into the cave.
@@ -2356,6 +2528,7 @@ func _exit_to_surface(title: String, body: String) -> Dictionary:
 
 func _capture_instance_plantings() -> void:
 	var record: Dictionary = _instance["record"]
+	_fold_plant_state(record)
 	_parked.capture_plantings(
 		String(_instance["instance_id"]), instance_depth(),
 		record["data"]["flora"])
@@ -2437,6 +2610,7 @@ func _build_cavern_record(cavern: Dictionary, depth: int) -> Dictionary:
 		"fauna_nodes": built["nodes"],
 		"plants": flora_built["plants"],
 		"flora_buckets": flora_built["buckets"],
+		"flora_nodes": flora_built["nodes"],
 		"structure_buckets": structures_built["buckets"],
 		"structure_dynamic": structures_built["dynamic"],
 		"door_solids": [],
@@ -2681,6 +2855,7 @@ func _build_ruin_record(ruin: Dictionary) -> Dictionary:
 		"fauna_nodes": [],
 		"plants": [],
 		"flora_buckets": {},
+		"flora_nodes": [],
 		"structure_buckets": structures_built["buckets"],
 		"structure_dynamic": structures_built["dynamic"],
 		"door_solids": [],
