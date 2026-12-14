@@ -5,6 +5,9 @@ extends RefCounted
 ## Provenance: extracted 2026-12-13 from the web reference
 ## src/game/items/constants.ts ITEMS (603 defs: 390 raw, 120
 ## seed, 48 structure, 43 equipment, 2 fertilizer; the 194
+## Pen slice (2026-12-14): holding_pen is the 604th row —
+## Clarissa's pen never existed in web; it is Godot-born
+## under the One Law's managed expression.
 ## creature samples and 119 propagule seeds are GENERATED in
 ## web from the species/flora tables and are extracted here as
 ## the rows they resolve to, so the roster is one manifest).
@@ -362,6 +365,7 @@ const ITEM_ROWS: Array[String] = [
 	"biotunnel_mouth|BioTunnel Mouth|structure|#2dd4bf|rare|2|CircleDot|kit|One end of a BioTunnel: a ribbed throat of root and resin with a living membrane for a door. A recipe grows both mouths of the pair — set one down here, the other there, and step through. Grown, not built: set it down by hand.",
 	"pen_fence|Briar Fence|structure|#65a30d|common|99|Grid|kit|Briar stakes of uneven heights, thorned and lashed with withies — a pen wall grown, not built. Ground creatures respect it; anything with wings does not, and never pretended to.",
 	"pen_gate|Briar Gate|structure|#84cc16|common|99|Square|kit|A framed briar panel on a resin hinge. It swings open as you approach and shuts behind you — and it only answers to people, never to the penned. Hang a ladder on it like any panel.",
+	"holding_pen|Holding Pen|structure|#65a30d|uncommon|10|Circle|kit|A grown briar ring with a trough at its heart. Kept animals, kept fed, will in time make more of themselves: pen two tamed adults of a kind, order them to stay, and keep the trough stocked with Bio-Pellets. Pens grown near each other join into a yard that holds more than both alone — overlap them and the yard share grows. Click a placed pen to read its residents, its room, and its pairs.",
 	"rootweave_wall|Rootweave Wall|structure|#a16207|common|99|Layers|kit|Root slats laced with fiber withies and bound in resin — opaque, sturdy, and cheap: no chitin, no dew, no glass. The budget wall, and a vine ladder's best friend: hang ladders on its edges and climb.",
 	"saltglass_pane|Saltglass Pane|structure|#a7f3d0|common|99|Square|kit|A root-framed window panel: a sheet of saltglass set in a mullioned frame. See through it, shoot light through it — the wall that lets the country watch back.",
 	"banner_post|Banner Post|structure|#c2b49a|common|10|Flag|kit|A tall grown post with a bare cloth, placed with the Bio-Builder wherever you want the country marked — a trailhead, a claim, a homecoming. Click a placed banner while carrying cloth, silk, or wool and it takes that cloth's color for its dye.",
