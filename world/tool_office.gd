@@ -29,9 +29,11 @@ var _clock := 0.0
 ## Nearest thing the active tool can work, within interact
 ## reach. Scanner reads flora/fauna/structure, else the
 ## ground itself; trowel fertilizes a plant or plants the
-## ground; solvent takes the nearer of plant/creature;
-## lure addresses a creature (taming verb, batch 6);
-## builder stands as a named seam (batch 5). The striker
+## ground; solvent takes the nearer of plant/creature/
+## structure (structure dissolve landed batch 5, reclaim
+## in the base office); lure addresses a creature
+## (taming verb, batch 6); builder placement is the base
+## office's. The striker
 ## has its own target read below (reach differs by kind).
 func nearest_tool_target(
 	player_pos: Vector3, tool_id: String
@@ -74,21 +76,30 @@ func nearest_tool_target(
 					"creature": creature, "position": world,
 					"label": _tool_label(tool_id, name),
 				}
-		if tool_id == "bio_scanner":
+		if tool_id in ["bio_scanner", "solvent_sprayer"]:
 			for structure: Dictionary in record["data"] \
 					.get("structures", []):
 				var pos: Vector2 = structure["local_position"]
-				var world := center + Vector3(pos.x, 0.0, pos.y)
+				var world := center + Vector3(pos.x,
+					float(int(structure.get("level", 0)))
+						* BioForgeStructures.STORY_HEIGHT,
+					pos.y)
 				var dist := Vector2(player_pos.x, player_pos.z) \
 					.distance_to(Vector2(world.x, world.z))
 				if dist > best_dist:
 					continue
 				best_dist = dist
 				var type := String(structure["type"])
+				var def := BioForgeItemData.def_of(type)
+				var name := String(def.get("name",
+					type.replace("_", " ")))
+				var label := "E — Scan " + name
+				if tool_id == "solvent_sprayer":
+					label = "E — Dissolve " + name
 				best = {
 					"kind": "structure", "record": record,
 					"structure": structure, "position": world,
-					"label": "E — Scan " + type.replace("_", " "),
+					"label": label,
 				}
 	if not best.is_empty():
 		return best

@@ -54,15 +54,16 @@ extends RefCounted
 ##     gen/dealer/scenery; feature parts authored here; view
 ##     owns the instance. Web ruins hold no citizens/hazards
 ##     and persist nothing — renew-identical re-entry.
-## PLAYER-GROWN (recipes/placement) — slice 8 tools/crafting,
-##   NOT P5: root_tile_floor, walls/panes/doors (rootweave,
-##   saltglass, pen_fence/pen_gate), hearthpod, lantern post,
-##   spore_canopy, turret, storage_pod, sample_rack, furniture
-##   (table/stool/rug/shelf/bed), banner_post, culture_vat,
-##   biotunnel_mouth (paired, tunnel.ts), bone_chime_sentinel,
-##   planter, mycologist_wall, slumber_husk. Their builders
-##   exist in structureBuilders.ts; batch 1 authors parts only
-##   for the types it deals.
+## PLAYER-GROWN (recipes/placement) — slice 8 batch 5
+##   LANDED 2026-12-13: floors/walls/panes/doors, hearthpod,
+##   lantern post, spore_canopy, turret, storage_pod,
+##   sample_rack, furniture (table/stool/rug/shelf/bed),
+##   banner_post, culture_vat, biotunnel_mouth,
+##   bone_chime_sentinel, planter, mycologist_wall,
+##   slumber_husk. Placement/storage law lives in
+##   world/base_office.gd + items/storage.gd; parts for the
+##   whole grown set are authored here. Pen fence/gate are
+##   Clarissa's slice behind parity and are NOT built.
 ## DEPARTURE SET-PIECES — quest-gated, census + seam only:
 ##   portal_ring, deep_biotunnel_mouth, memorial (+beanstalk),
 ##   the_scar, the_presence (dealt above; interaction is the
@@ -949,43 +950,25 @@ static func obstacle_radius(structure: Dictionary) -> float:
 		return -1.0
 	if EDGE_PANELS.has(type):
 		return -2.0
-	match type:
-		"bio_forge_station":
-			return 1.15
-		"tamed_snap_trap_turret":
-			return 0.6
-		"lantern_fern_post":
-			return 0.35
-		"banner_post", "bone_chime_sentinel", "root_stool":
-			return 0.3
-		"planter":
-			return 0.4
-		"mycologist_wall":
-			return 0.9
-		"slumber_husk":
-			return 0.6
-		"portal_ring":
-			return 1.3
-		"the_presence":
-			return 0.9
-		"deep_biotunnel_mouth":
-			return 1.5
-		"memorial":
-			return 0.0
-		"root_bed":
-			return 0.85
-		"hearthpod":
-			return 0.55
-		"cave_mouth":
-			return 1.3
-		"ruin_landmark":
-			var tier := String(structure.get("ruin", {})
-				.get("tier", ""))
-			if tier == "traces":
-				return 0.8
-			if tier == "small":
-				return 1.6
-			return 2.1
+	var radii := {
+		"bio_forge_station": 1.15,
+		"tamed_snap_trap_turret": 0.6,
+		"lantern_fern_post": 0.35,
+		"banner_post": 0.3, "bone_chime_sentinel": 0.3,
+		"root_stool": 0.3, "planter": 0.4,
+		"mycologist_wall": 0.9, "slumber_husk": 0.6,
+		"portal_ring": 1.3, "the_presence": 0.9,
+		"deep_biotunnel_mouth": 1.5, "memorial": 0.0,
+		"root_bed": 0.85, "hearthpod": 0.55,
+		"cave_mouth": 1.3,
+	}
+	if radii.has(type):
+		return float(radii[type])
+	if type == "ruin_landmark":
+		var tier := String(structure.get("ruin", {})
+			.get("tier", ""))
+		var by_tier := {"traces": 0.8, "small": 1.6}
+		return float(by_tier.get(tier, 2.1))
 	return 0.5
 
 
@@ -1154,65 +1137,62 @@ static func part(
 ## anchor-relative world offset, so the view must not yaw them.
 static func parts_for(structure: Dictionary) -> Array[Dictionary]:
 	var type := String(structure["type"])
+	# Data-table dispatch (Law 7 draft): one row per kind,
+	# no switch over the census. Player-grown rows landed
+	# batch 5; world/instance rows are P5's.
+	var builders := {
+		"root_tile_floor": func() -> Array: return _root_floor_parts(),
+		"heart_tile": func() -> Array: return _heart_tile_parts(),
+		"chitin_glass_wall": func() -> Array: return _chitin_wall_parts(),
+		"rootweave_wall": func() -> Array: return _rootweave_parts(),
+		"saltglass_pane": func() -> Array: return _saltglass_parts(),
+		"iris_slit_door": func() -> Array: return _iris_door_parts(),
+		"bio_forge_station": func() -> Array: return _forge_parts(),
+		"cultivation_mound": func() -> Array: return _mound_parts(structure),
+		"vine_ladder": func() -> Array: return _vine_ladder_parts(),
+		"spore_canopy": func() -> Array: return _canopy_parts(),
+		"woven_rug": func() -> Array: return _rug_parts(),
+		"lantern_fern_post": func() -> Array: return _lantern_post_parts(),
+		"tamed_snap_trap_turret": func() -> Array: return _turret_parts(),
+		"root_table": func() -> Array: return _table_parts(),
+		"root_stool": func() -> Array: return _stool_parts(),
+		"root_shelf": func() -> Array: return _shelf_parts(),
+		"root_bed": func() -> Array: return _bed_parts(),
+		"hearthpod": func() -> Array: return _hearthpod_parts(),
+		"banner_post": func() -> Array: return _banner_parts(structure),
+		"bone_chime_sentinel": func() -> Array: return _sentinel_parts(),
+		"planter": func() -> Array: return _planter_parts(structure),
+		"mycologist_wall": func() -> Array: return _wall_parts(structure),
+		"slumber_husk": func() -> Array: return _husk_parts(),
+		"storage_pod": func() -> Array: return _storage_pod_parts(structure),
+		"sample_rack": func() -> Array: return _sample_rack_parts(),
+		"culture_vat": func() -> Array: return _vat_parts(structure),
+		"biotunnel_mouth": func() -> Array: return _tunnel_parts(1.0),
+		"deep_biotunnel_mouth": func() -> Array: return _tunnel_parts(1.45),
+		"memorial": func() -> Array: return _memorial_parts(),
+		"cave_mouth": func() -> Array: return _cave_mouth_parts(structure),
+		"ruin_landmark": func() -> Array: return _ruin_parts(structure),
+		"tender_husk": func() -> Array: return _tender_husk_parts(),
+		"bone_fragment": func() -> Array: return _bone_fragment_parts(),
+		"leviathan_ribs": func() -> Array: return _leviathan_parts(),
+		"fulgurite": func() -> Array: return _fulgurite_parts(),
+		"petrified_shroom": func() -> Array: return _petrified_parts(),
+		"the_presence": func() -> Array: return _presence_parts(),
+		"cave_exit": func() -> Array: return _cave_exit_parts(),
+		"cave_descent": func() -> Array: return _cave_descent_parts(),
+		"vine_shaft": func() -> Array: return _vine_shaft_parts(),
+		"ruin_exit": func() -> Array: return _ruin_exit_parts(),
+		"precursor_cache": func() -> Array: return _precursor_cache_parts(),
+		"artifact_heart": func() -> Array: return _artifact_heart_parts(),
+		"ruin_glyph": func() -> Array: return _ruin_glyph_parts(),
+		"portal_ring": func() -> Array: return _portal_ring_parts(),
+		"the_scar": func() -> Array: return _the_scar_parts(),
+	}
+	var builder: Callable = builders.get(type, Callable())
 	var parts: Array[Dictionary] = []
-	match type:
-		"root_tile_floor":
-			parts.append_array(_root_floor_parts())
-		"heart_tile":
-			parts.append_array(_heart_tile_parts())
-		"chitin_glass_wall":
-			parts.append_array(_chitin_wall_parts())
-		"iris_slit_door":
-			parts.append_array(_iris_door_parts())
-		"bio_forge_station":
-			parts.append(_p("cylinder", Vector3(2.0, 0.6, 2.0),
-				Vector3(0, 0.3, 0), "f3f4f6"))
-			parts.append(_p("sphere", Vector3(0.7, 0.7, 0.7),
-				Vector3(0, 1.1, 0), "06b6d4",
-				Basis.IDENTITY, 1.0, "", "06b6d4", 0.9))
-		"cultivation_mound":
-			parts.append(_p("cylinder", Vector3(2.0, 0.22, 2.0),
-				Vector3(0, 0.11, 0), "1e3a34"))
-		"vine_ladder":
-			parts.append_array(_vine_ladder_parts())
-		"cave_mouth":
-			parts.append(_p("sphere", Vector3(4.75, 2.74, 4.18),
-				Vector3(0, 0.55, 0), "57534e"))
-			parts.append_array(_cave_dressing_parts(structure))
-		"ruin_landmark":
-			parts.append(_p("cylinder", Vector3(5.2, 0.28, 5.2),
-				Vector3(0, 0.12, 0), "78716c"))
-			parts.append_array(_ruin_dressing_parts(structure))
-		"tender_husk":
-			parts.append_array(_tender_husk_parts())
-		"bone_fragment":
-			parts.append_array(_bone_fragment_parts())
-		"leviathan_ribs":
-			parts.append_array(_leviathan_parts())
-		"fulgurite":
-			parts.append_array(_fulgurite_parts())
-		"petrified_shroom":
-			parts.append_array(_petrified_parts())
-		"the_presence":
-			parts.append_array(_presence_parts())
-		"cave_exit":
-			parts.append_array(_cave_exit_parts())
-		"cave_descent":
-			parts.append_array(_cave_descent_parts())
-		"vine_shaft":
-			parts.append_array(_vine_shaft_parts())
-		"ruin_exit":
-			parts.append_array(_ruin_exit_parts())
-		"precursor_cache":
-			parts.append_array(_precursor_cache_parts())
-		"artifact_heart":
-			parts.append_array(_artifact_heart_parts())
-		"ruin_glyph":
-			parts.append_array(_ruin_glyph_parts())
-		"portal_ring":
-			parts.append_array(_portal_ring_parts())
-		"the_scar":
-			parts.append_array(_the_scar_parts())
+	if builder.is_valid():
+		for part: Dictionary in builder.call():
+			parts.append(part)
 	return parts
 
 
@@ -1824,4 +1804,543 @@ static func _the_scar_parts() -> Array[Dictionary]:
 			Vector3(cos(a) * 0.72, height * 0.4, sin(a) * 0.72),
 			"dc2645", Basis(tilt_axis, 0.32), 1.0, "",
 			"dc2645", 1.2))
+	return parts
+
+
+# ---------------------------------------------------------------------
+# Player-grown part authoring (batch 5)
+#
+# Silhouettes authored from structureBuilders.ts intent +
+# item copy: grown husks and organs, never machines. Sizes
+# are DRAFT until Adam's pin pass; collision radii and
+# story height are web truth. Dynamic flags the view
+# animates: hearth / husk / vat breathing, chime sway,
+# planter tenant growth.
+# ---------------------------------------------------------------------
+
+static func _forge_parts() -> Array[Dictionary]:
+	return [
+		_p("cylinder", Vector3(2.0, 0.6, 2.0),
+			Vector3(0, 0.3, 0), "f3f4f6"),
+		_p("sphere", Vector3(0.7, 0.7, 0.7),
+			Vector3(0, 1.1, 0), "06b6d4",
+			Basis.IDENTITY, 1.0, "", "06b6d4", 0.9),
+	]
+
+
+static func _mound_parts(
+	structure: Dictionary
+) -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("cylinder", Vector3(2.0, 0.22, 2.0),
+			Vector3(0, 0.11, 0), "1e3a34"),
+		_p("sphere", Vector3(1.5, 0.34, 1.5),
+			Vector3(0, 0.16, 0), "2d4a32"),
+	]
+	var stock := int(structure.get("mound", {}).get("stock", 0))
+	for i in range(mini(stock, 6)):
+		var a := float(i) / 6.0 * TAU + 0.4
+		parts.append(_p("sphere", Vector3(0.2, 0.14, 0.2),
+			Vector3(cos(a) * 0.55, 0.3, sin(a) * 0.55),
+			"84cc16", Basis.IDENTITY, 1.0, "", "65a30d", 0.35))
+	return parts
+
+
+static func _cave_mouth_parts(
+	structure: Dictionary
+) -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("sphere", Vector3(4.75, 2.74, 4.18),
+			Vector3(0, 0.55, 0), "57534e"),
+	]
+	parts.append_array(_cave_dressing_parts(structure))
+	return parts
+
+
+static func _ruin_parts(
+	structure: Dictionary
+) -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("cylinder", Vector3(5.2, 0.28, 5.2),
+			Vector3(0, 0.12, 0), "78716c"),
+	]
+	parts.append_array(_ruin_dressing_parts(structure))
+	return parts
+
+
+## Rootweave: root slats laced with fiber withies — the
+## budget wall, opaque and sturdy.
+static func _rootweave_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	for sx: float in [-0.95, 0.95]:
+		parts.append(_p("cylinder", Vector3(0.16, 2.42, 0.16),
+			Vector3(sx, 1.21, 0), "6b4a1f"))
+	for row in range(6):
+		var y := 0.28 + float(row) * 0.38
+		var tilt := 0.035
+		if row % 2 == 1:
+			tilt = -0.035
+		parts.append(_p("box", Vector3(1.92, 0.3, 0.09),
+			Vector3(0, y, 0), "a16207",
+			Basis(Vector3.BACK, tilt)))
+	for x: float in [-0.62, 0.0, 0.62]:
+		parts.append(_p("cylinder", Vector3(0.07, 2.3, 0.07),
+			Vector3(x, 1.2, 0.07), "854d0e"))
+	return parts
+
+
+## Saltglass: root-framed window, mullioned, see-through.
+static func _saltglass_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	for sx: float in [-0.95, 0.95]:
+		parts.append(_p("cylinder", Vector3(0.15, 2.42, 0.15),
+			Vector3(sx, 1.21, 0), "57534e"))
+	parts.append(_p("box", Vector3(1.95, 0.14, 0.12),
+		Vector3(0, 2.34, 0), "57534e"))
+	parts.append(_p("box", Vector3(1.95, 0.14, 0.12),
+		Vector3(0, 0.12, 0), "57534e"))
+	parts.append(_p("box", Vector3(1.78, 2.12, 0.05),
+		Vector3(0, 1.23, 0), "a7f3d0",
+		Basis.IDENTITY, 0.42, "", "6ee7b7", 0.22))
+	for x: float in [-0.44, 0.0, 0.44]:
+		parts.append(_p("box", Vector3(0.06, 2.12, 0.08),
+			Vector3(x, 1.23, 0), "44403c"))
+	parts.append(_p("box", Vector3(1.78, 0.06, 0.08),
+		Vector3(0, 1.23, 0), "44403c"))
+	return parts
+
+
+static func _canopy_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("cone", Vector3(2.3, 0.55, 2.3),
+			Vector3(0, 2.28, 0), "8b5cf6",
+			Basis.IDENTITY, 0.9, "", "7c3aed", 0.3),
+		_p("sphere", Vector3(0.42, 0.3, 0.42),
+			Vector3(0, 2.62, 0), "a78bfa",
+			Basis.IDENTITY, 1.0, "", "8b5cf6", 0.55),
+	]
+	for i in range(6):
+		var a := float(i) / 6.0 * TAU
+		parts.append(_run(
+			Vector3(cos(a) * 0.18, 2.48, sin(a) * 0.18),
+			Vector3(cos(a) * 1.08, 2.06, sin(a) * 1.08),
+			0.07, "6d28d9"))
+	return parts
+
+
+static func _rug_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("box", Vector3(1.9, 0.05, 1.9),
+			Vector3(0, 0.035, 0), "65a30d"),
+		_p("box", Vector3(1.45, 0.055, 1.45),
+			Vector3(0, 0.04, 0), "84cc16"),
+	]
+	for i in range(7):
+		var x := -0.84 + float(i) * 0.28
+		parts.append(_p("box", Vector3(0.07, 0.03, 0.24),
+			Vector3(x, 0.025, 1.05), "4d7c0f"))
+		parts.append(_p("box", Vector3(0.07, 0.03, 0.24),
+			Vector3(x, 0.025, -1.05), "4d7c0f"))
+	return parts
+
+
+static func _lantern_post_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("cylinder", Vector3(0.16, 2.1, 0.16),
+			Vector3(0, 1.05, 0), "365314"),
+		_p("sphere", Vector3(0.62, 0.5, 0.62),
+			Vector3(0, 2.25, 0), "22d3ee",
+			Basis.IDENTITY, 1.0, "", "06b6d4", 1.15),
+	]
+	for i in range(7):
+		var a := float(i) / 7.0 * TAU
+		parts.append(_p("sphere", Vector3(0.72, 0.1, 0.24),
+			Vector3(cos(a) * 0.42, 2.02, sin(a) * 0.42),
+			"166534", Basis(Vector3.UP, -a)
+				* Basis(Vector3.BACK, 0.45),
+			1.0, "", "22c55e", 0.3))
+	return parts
+
+
+static func _turret_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("cylinder", Vector3(0.95, 0.5, 0.95),
+			Vector3(0, 0.25, 0), "7f1d1d"),
+		_p("sphere", Vector3(0.85, 0.75, 0.85),
+			Vector3(0, 0.85, 0), "ef4444",
+			Basis.IDENTITY, 1.0, "", "b91c1c", 0.3),
+		_p("cone", Vector3(0.5, 0.85, 0.5),
+			Vector3(0, 1.15, 0.42), "fca5a5",
+			Basis(Vector3.RIGHT, PI / 2.0)),
+	]
+	for sx: float in [-0.34, 0.34]:
+		parts.append(_p("cone", Vector3(0.16, 0.55, 0.16),
+			Vector3(sx, 1.28, 0.2), "fecaca",
+			Basis(Vector3.RIGHT, 0.7)))
+	return parts
+
+
+static func _table_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("box", Vector3(1.7, 0.14, 1.05),
+			Vector3(0, 0.92, 0), "b45309"),
+		_p("box", Vector3(1.35, 0.05, 0.72),
+			Vector3(0, 1.01, 0), "d97706",
+			Basis.IDENTITY, 1.0, "", "f59e0b", 0.18),
+	]
+	for sx: float in [-0.72, 0.72]:
+		for sz: float in [-0.4, 0.4]:
+			parts.append(_p("cylinder",
+				Vector3(0.14, 0.9, 0.14),
+				Vector3(sx, 0.45, sz), "92400e"))
+	return parts
+
+
+static func _stool_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("cylinder", Vector3(0.72, 0.16, 0.72),
+			Vector3(0, 0.58, 0), "92400e"),
+	]
+	for i in range(3):
+		var a := float(i) / 3.0 * TAU + 0.5
+		parts.append(_run(
+			Vector3(cos(a) * 0.2, 0.52, sin(a) * 0.2),
+			Vector3(cos(a) * 0.34, 0.02, sin(a) * 0.34),
+			0.1, "78350f"))
+	return parts
+
+
+static func _shelf_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	for sx: float in [-0.8, 0.8]:
+		parts.append(_p("box", Vector3(0.12, 2.05, 0.5),
+			Vector3(sx, 1.02, 0), "854d0e"))
+	for row in range(4):
+		var y := 0.32 + float(row) * 0.52
+		parts.append(_p("box", Vector3(1.72, 0.09, 0.56),
+			Vector3(0, y, 0), "a16207"))
+		for i in range(3):
+			var x := -0.52 + float(i) * 0.52 \
+				+ float(row % 2) * 0.12
+			parts.append(_p("sphere",
+				Vector3(0.24, 0.3, 0.24),
+				Vector3(x, y + 0.2, 0),
+				["65a30d", "d97706", "0d9488"][(row + i) % 3]))
+	return parts
+
+
+static func _bed_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("box", Vector3(1.15, 0.32, 2.05),
+			Vector3(0, 0.3, 0), "92400e"),
+		_p("box", Vector3(1.02, 0.24, 1.9),
+			Vector3(0, 0.55, 0), "f472b6"),
+		_p("box", Vector3(0.72, 0.18, 0.45),
+			Vector3(0, 0.72, -0.68), "fbcfe8"),
+		_p("box", Vector3(1.15, 0.95, 0.14),
+			Vector3(0, 0.72, -1.02), "78350f"),
+	]
+	return parts
+
+
+## Hearthpod: a grown hearth-organ, warmth without flame.
+static func _hearthpod_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("cylinder", Vector3(1.05, 0.34, 1.05),
+			Vector3(0, 0.17, 0), "78350f"),
+		_p("sphere", Vector3(0.92, 0.82, 0.92),
+			Vector3(0, 0.72, 0), "b45309",
+			Basis.IDENTITY, 1.0, "hearth", "f59e0b", 0.65),
+		_p("sphere", Vector3(0.48, 0.44, 0.48),
+			Vector3(0, 0.86, 0), "f59e0b",
+			Basis.IDENTITY, 1.0, "hearth", "fbbf24", 1.25),
+	]
+	for i in range(6):
+		var a := float(i) / 6.0 * TAU
+		parts.append(_run(
+			Vector3(cos(a) * 0.42, 0.22, sin(a) * 0.42),
+			Vector3(cos(a) * 0.2, 1.18, sin(a) * 0.2),
+			0.09, "92400e"))
+	return parts
+
+
+static func _banner_parts(
+	structure: Dictionary
+) -> Array[Dictionary]:
+	var banner: Dictionary = structure.get("banner", {})
+	var tint := String(banner.get("tint_color", "c2b49a"))
+	return [
+		_p("cylinder", Vector3(0.13, 2.9, 0.13),
+			Vector3(0, 1.45, 0), "78716c"),
+		_p("cylinder", Vector3(0.07, 1.05, 0.07),
+			Vector3(0.48, 2.68, 0), "57534e",
+			Basis(Vector3.BACK, PI / 2.0)),
+		_p("box", Vector3(0.92, 1.25, 0.045),
+			Vector3(0.5, 2.0, 0), tint,
+			Basis.IDENTITY, 1.0, "banner_cloth"),
+		_p("sphere", Vector3(0.2, 0.2, 0.2),
+			Vector3(0, 2.98, 0), "d6d3d1"),
+	]
+
+
+## Bone Chime Sentinel: bone frame, worn skull, hollow
+## chime straw on silk — it warns, it never fights.
+static func _sentinel_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	for sx: float in [-0.42, 0.42]:
+		parts.append(_run(
+			Vector3(sx, 0.0, 0), Vector3(sx * 0.55, 2.25, 0),
+			0.09, "e7e0cf"))
+	parts.append(_run(
+		Vector3(-0.55, 2.18, 0), Vector3(0.55, 2.18, 0),
+		0.08, "d6cdb4"))
+	parts.append(_p("sphere", Vector3(0.42, 0.48, 0.46),
+		Vector3(0, 2.48, 0), "f5f0e1"))
+	for sx: float in [-0.11, 0.11]:
+		parts.append(_p("sphere", Vector3(0.11, 0.13, 0.05),
+			Vector3(sx, 2.5, 0.22), "1c1917"))
+	for i in range(7):
+		var x := -0.45 + float(i) * 0.15
+		var length := 0.55 + float(i % 3) * 0.16
+		parts.append(_p("cylinder",
+			Vector3(0.035, length, 0.035),
+			Vector3(x, 2.18 - length * 0.5, 0), "fde68a",
+			Basis.IDENTITY, 1.0, "chime", "f59e0b", 0.22))
+	return parts
+
+
+## Planter: grown pot, soil, root feet, and the tenant at
+## its timestamp-derived size (pot scale, dimmed light).
+static func _planter_parts(
+	structure: Dictionary
+) -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("cylinder", Vector3(0.82, 0.62, 0.82),
+			Vector3(0, 0.36, 0), "a3a86b"),
+		_p("torus", _torus(0.42, 0.07),
+			Vector3(0, 0.68, 0), "7c8a4f",
+			Basis(Vector3.RIGHT, PI / 2.0)),
+		_p("cylinder", Vector3(0.72, 0.1, 0.72),
+			Vector3(0, 0.66, 0), "3f2d1e"),
+	]
+	for i in range(4):
+		var a := float(i) / 4.0 * TAU + 0.4
+		parts.append(_run(
+			Vector3(cos(a) * 0.3, 0.18, sin(a) * 0.3),
+			Vector3(cos(a) * 0.48, 0.02, sin(a) * 0.48),
+			0.09, "6b7a45"))
+	var planter: Dictionary = structure.get("planter", {})
+	var species := String(planter.get("species", ""))
+	if species.is_empty():
+		return parts
+	var now_ms := int(Time.get_unix_time_from_system() * 1000.0)
+	var growth := BioForgeBaseOffice.planter_growth_effective(
+		planter, now_ms)
+	var scale_value := BioForgeBaseOffice.PLANTER_POT_SCALE \
+		* (0.3 + 0.7 * growth)
+	var body := BioForgeFloraBuilder.body_for(species)
+	for raw_part: Dictionary in body.get("parts", []):
+		var part := raw_part.duplicate()
+		part["extents"] = Vector3(part["extents"]) * scale_value
+		part["pos"] = Vector3(part["pos"]) * scale_value \
+			+ Vector3(0, 0.68, 0)
+		part["flag"] = "tenant"
+		part["emissive_intensity"] = float(
+			part.get("emissive_intensity", 0.0)) \
+			* BioForgeBaseOffice.PLANTER_LIGHT_SCALE
+		part["tenant_build_scale"] = scale_value
+		parts.append(part)
+	return parts
+
+
+## Mycologist's Wall: lattice, forty pegs in spirit,
+## mounted caps alive on it, compost bin at its foot.
+static func _wall_parts(
+	structure: Dictionary
+) -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	for sx: float in [-0.92, 0.92]:
+		parts.append(_p("box", Vector3(0.13, 2.35, 0.16),
+			Vector3(sx, 1.18, 0), "365314"))
+	for row in range(5):
+		var y := 0.42 + float(row) * 0.44
+		parts.append(_p("box", Vector3(1.9, 0.09, 0.12),
+			Vector3(0, y, 0), "4d7c0f"))
+	for x: float in [-0.62, -0.31, 0.0, 0.31, 0.62]:
+		parts.append(_p("box", Vector3(0.07, 2.2, 0.09),
+			Vector3(x, 1.2, -0.03), "3f6212"))
+	parts.append(_p("box", Vector3(1.25, 0.42, 0.55),
+		Vector3(0, 0.21, 0.34), "57534e"))
+	parts.append(_p("box", Vector3(1.08, 0.12, 0.42),
+		Vector3(0, 0.46, 0.34), "292524"))
+	var wall: Dictionary = structure.get("wall", {})
+	var mounted: Array = wall.get("mounted", [])
+	for index in range(mounted.size()):
+		var cap_id := String(mounted[index])
+		var col := index % 8
+		var row := index / 8
+		var x := -0.79 + float(col) * 0.225
+		var y := 0.55 + float(row) * 0.42
+		var def := BioForgeItemData.def_of(cap_id)
+		var color: Color = def.get("color", Color.html("7fe3c8"))
+		var glow := cap_id in BioForgeBaseOffice.WALL_GLOW_CAPS
+		var emissive := ""
+		var intensity := 0.0
+		if glow:
+			emissive = color.to_html(false)
+			intensity = 0.95
+		parts.append(_p("cone", Vector3(0.19, 0.16, 0.19),
+			Vector3(x, y, 0.14), color.to_html(false),
+			Basis.IDENTITY, 1.0, "", emissive, intensity))
+		parts.append(_p("cylinder", Vector3(0.06, 0.14, 0.06),
+			Vector3(x, y - 0.11, 0.14), "e7e5e4"))
+	return parts
+
+
+## Slumber Husk: gel flesh under fiber skin, breathing.
+static func _husk_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("sphere", Vector3(1.55, 0.78, 1.15),
+			Vector3(0, 0.42, 0), "f0a6b8",
+			Basis.IDENTITY, 1.0, "husk", "ec4899", 0.28),
+		_p("sphere", Vector3(1.25, 0.58, 0.9),
+			Vector3(0, 0.58, 0), "f9a8d4",
+			Basis.IDENTITY, 0.92, "husk", "f472b6", 0.4),
+		_p("torus", Vector3(1.15, 0.28, 0.32),
+			Vector3(0, 0.78, 0), "be185d",
+			Basis(Vector3.RIGHT, PI / 2.0), 1.0, "husk"),
+	]
+	for i in range(8):
+		var a := float(i) / 8.0 * TAU
+		parts.append(_p("box", Vector3(0.05, 0.16, 0.05),
+			Vector3(cos(a) * 0.58, 0.8, sin(a) * 0.42),
+			"fdf2f8", Basis(Vector3.UP, -a), 1.0, "husk"))
+	return parts
+
+
+## Storage pod by tier: the body swells as kits deepen it.
+static func _storage_pod_parts(
+	structure: Dictionary
+) -> Array[Dictionary]:
+	var contents := BioForgeStorage.contents_of(structure)
+	var tier := int(contents["tier"])
+	var scale_value: float = [1.0, 1.22, 1.45][tier - 1]
+	var parts: Array[Dictionary] = [
+		_p("cylinder", Vector3(1.05, 0.28, 1.05) * scale_value,
+			Vector3(0, 0.14 * scale_value, 0), "92400e"),
+		_p("sphere", Vector3(1.08, 1.18, 1.08) * scale_value,
+			Vector3(0, 0.78 * scale_value, 0), "f59e0b",
+			Basis.IDENTITY, 1.0, "", "d97706", 0.22),
+		_p("sphere", Vector3(0.72, 0.34, 0.72) * scale_value,
+			Vector3(0, 1.42 * scale_value, 0), "b45309"),
+		_p("torus", _torus(0.34 * scale_value, 0.045),
+			Vector3(0, 1.05 * scale_value, 0.5 * scale_value),
+			"fbbf24", Basis.IDENTITY, 1.0, "",
+			"f59e0b", 0.7),
+	]
+	for i in range(5):
+		var a := float(i) / 5.0 * TAU + 0.3
+		parts.append(_run(
+			Vector3(cos(a) * 0.48, 0.2, sin(a) * 0.48)
+				* scale_value,
+			Vector3(cos(a) * 0.3, 1.38, sin(a) * 0.3)
+				* scale_value,
+			0.08 * scale_value, "92400e"))
+	return parts
+
+
+static func _sample_rack_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	for sx: float in [-0.78, 0.78]:
+		parts.append(_p("box", Vector3(0.11, 1.85, 0.42),
+			Vector3(sx, 0.93, 0), "365314"))
+	for row in range(4):
+		var y := 0.34 + float(row) * 0.46
+		parts.append(_p("box", Vector3(1.66, 0.08, 0.48),
+			Vector3(0, y, 0), "4d7c0f"))
+		for i in range(6):
+			var x := -0.63 + float(i) * 0.25
+			parts.append(_p("cylinder",
+				Vector3(0.11, 0.3, 0.11),
+				Vector3(x, y + 0.19, 0), "4ade80",
+				Basis.IDENTITY, 0.9, "", "22c55e", 0.75))
+	return parts
+
+
+## Culture Vat: translucent sac in a resin rib-frame.
+## Gestation itself is batch 6; the body breathes now.
+static func _vat_parts(
+	structure: Dictionary
+) -> Array[Dictionary]:
+	var vat: Dictionary = structure.get("vat", {})
+	var tier := clampi(int(vat.get("tier", 1)), 1, 3)
+	var scale_value: float = [1.0, 1.18, 1.36][tier - 1]
+	var parts: Array[Dictionary] = [
+		_p("cylinder", Vector3(1.2, 0.3, 1.2) * scale_value,
+			Vector3(0, 0.15 * scale_value, 0), "134e4a"),
+		_p("sphere", Vector3(1.05, 1.45, 1.05) * scale_value,
+			Vector3(0, 1.05 * scale_value, 0), "34d399",
+			Basis.IDENTITY, 0.62, "vat", "10b981", 0.55),
+		_p("sphere", Vector3(0.62, 0.8, 0.62) * scale_value,
+			Vector3(0, 0.92 * scale_value, 0), "a7f3d0",
+			Basis.IDENTITY, 0.8, "vat", "34d399", 0.8),
+	]
+	for i in range(6):
+		var a := float(i) / 6.0 * TAU
+		parts.append(_run(
+			Vector3(cos(a) * 0.58, 0.24, sin(a) * 0.58)
+				* scale_value,
+			Vector3(cos(a) * 0.34, 1.86, sin(a) * 0.34)
+				* scale_value,
+			0.09 * scale_value, "0f766e"))
+	parts.append(_p("torus",
+		_torus(0.38 * scale_value, 0.06),
+		Vector3(0, 1.92 * scale_value, 0), "115e59",
+		Basis(Vector3.RIGHT, PI / 2.0)))
+	return parts
+
+
+## BioTunnel mouth: ribbed throat, living membrane.
+## Pairing/travel is the Departure seam; the mouth grows.
+static func _tunnel_parts(
+	scale_value: float
+) -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("sphere", Vector3(1.9, 0.55, 1.35) * scale_value,
+			Vector3(0, 0.2 * scale_value, -0.18), "365314"),
+		_p("disc", Vector3(1.55, 1.85, 0.1) * scale_value,
+			Vector3(0, 1.05 * scale_value, 0), "2dd4bf",
+			Basis(Vector3.RIGHT, PI / 2.0), 0.78, "",
+			"14b8a6", 0.85),
+	]
+	for ring in range(4):
+		var radius := (0.88 - float(ring) * 0.1) * scale_value
+		parts.append(_p("torus",
+			_torus(radius, 0.09 * scale_value),
+			Vector3(0, 1.05 * scale_value,
+				float(ring) * 0.13 * scale_value),
+			"4d7c0f", Basis.IDENTITY, 1.0, "",
+			"65a30d", 0.25))
+	for sx: float in [-0.82, 0.82]:
+		parts.append(_run(
+			Vector3(sx, 0.02, 0.1) * scale_value,
+			Vector3(sx * 0.72, 1.75, 0) * scale_value,
+			0.13 * scale_value, "3f6212"))
+	return parts
+
+
+static func _memorial_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = [
+		_p("cylinder", Vector3(0.14, 2.5, 0.14),
+			Vector3(0, 1.25, 0), "65a30d",
+			Basis.IDENTITY, 1.0, "", "84cc16", 0.4),
+		_p("sphere", Vector3(0.42, 0.42, 0.42),
+			Vector3(0, 2.65, 0), "fbbf24",
+			Basis.IDENTITY, 1.0, "", "f59e0b", 1.0),
+	]
+	for i in range(9):
+		var a := float(i) / 9.0 * TAU
+		parts.append(_p("sphere", Vector3(0.42, 0.34, 0.42),
+			Vector3(cos(a) * 0.95, 0.16, sin(a) * 0.95),
+			"78716c"))
 	return parts

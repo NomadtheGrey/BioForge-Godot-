@@ -21,6 +21,16 @@ extends RefCounted
 ## from its instanceId and is never saved). Planting rides
 ## tools/crafting, so the record is shape-only until then.
 ## Additive field: older store files read as no plantings.
+##
+## Slice 8 batch 5 adds player_structures +
+## removed_structures per zone: player-grown structures
+## whole (storage contents, planter tenant, wall mounts,
+## vat tier, tunnel/banner/chime/mound state ride inside
+## the entity, per-piece doctrine), plus the ids of dealt
+## structures the solvent took so they do not resurrect.
+## Additive optional fields; STORE_VERSION stays 1 and
+## older files read as no player building. This is still
+## not the save system — player state rides slice 9.
 
 const STORE_VERSION := 1
 const DEFAULT_PATH := "user://parked_snapshots.json"
@@ -159,6 +169,10 @@ static func _serialize(snapshot_data: Dictionary) -> Dictionary:
 	var fauna: Array = []
 	for entity: Dictionary in snapshot_data.get("fauna", []):
 		fauna.append(_serialize_entity(entity))
+	var player_structures: Array = []
+	for structure: Dictionary in snapshot_data.get(
+			"player_structures", []):
+		player_structures.append(_serialize_structure(structure))
 	return {
 		"coords": [coords.x, coords.y],
 		"census": snapshot_data.get("census", {}).duplicate(),
@@ -168,6 +182,9 @@ static func _serialize(snapshot_data: Dictionary) -> Dictionary:
 		"removed": snapshot_data.get("removed", []).duplicate(),
 		"settled": snapshot_data.get("settled", []).duplicate(true),
 		"variant": String(snapshot_data.get("variant", "")),
+		"player_structures": player_structures,
+		"removed_structures": snapshot_data.get(
+			"removed_structures", []).duplicate(),
 	}
 
 
@@ -216,6 +233,20 @@ static func _deserialize(raw: Dictionary, info: Dictionary) -> Dictionary:
 		for entry: Variant in raw_settled:
 			if entry is Dictionary:
 				settled.append(entry.duplicate(true))
+	var player_structures: Array = []
+	var raw_structures: Variant = raw.get("player_structures", [])
+	if raw_structures is Array:
+		for entry: Variant in raw_structures:
+			if entry is Dictionary:
+				var hydrated := _deserialize_structure(entry)
+				if not hydrated.is_empty():
+					player_structures.append(hydrated)
+	var removed_structures: Array = []
+	var raw_removed_structures: Variant = raw.get(
+		"removed_structures", [])
+	if raw_removed_structures is Array:
+		for entry: Variant in raw_removed_structures:
+			removed_structures.append(String(entry))
 	return {
 		"coords": coords,
 		"census": census,
@@ -225,6 +256,8 @@ static func _deserialize(raw: Dictionary, info: Dictionary) -> Dictionary:
 		"removed": removed,
 		"settled": settled,
 		"variant": String(raw.get("variant", "")),
+		"player_structures": player_structures,
+		"removed_structures": removed_structures,
 	}
 
 
@@ -272,3 +305,120 @@ func capture_plantings(
 		if bool(entity.get("is_player_planted", false)):
 			kept.append(_serialize_entity(entity))
 	cave_plantings[plantings_key(instance_id, depth)] = kept
+
+
+## One player-grown structure, JSON-safe: vectors become
+## pairs, nested per-piece state recurses whole. Unknown
+## fields ride along — a newer build's state must not be
+## eaten by an older reader (save law).
+static func _serialize_structure(
+	structure: Dictionary
+) -> Dictionary:
+	var out: Dictionary = {}
+	for key: String in structure.keys():
+		out[key] = _serialize_value(structure[key])
+	return out
+
+
+static func _serialize_value(value: Variant) -> Variant:
+	if value is Vector2:
+		return [value.x, value.y]
+	if value is Vector2i:
+		return [value.x, value.y]
+	if value is Vector3:
+		return [value.x, value.y, value.z]
+	if value is Color:
+		return value.to_html(false)
+	if value is Dictionary:
+		var out: Dictionary = {}
+		for key: String in value.keys():
+			out[key] = _serialize_value(value[key])
+		return out
+	if value is Array:
+		var out: Array = []
+		for entry: Variant in value:
+			out.append(_serialize_value(entry))
+		return out
+	return value
+
+
+static func _deserialize_structure(
+	raw: Dictionary
+) -> Dictionary:
+	if String(raw.get("id", "")).is_empty() \
+			or String(raw.get("type", "")).is_empty():
+		return {}
+	var structure: Dictionary = raw.duplicate(true)
+	var pos: Variant = structure.get("local_position", [0, 0])
+	if pos is Array and pos.size() >= 2:
+		structure["local_position"] = Vector2(
+			float(pos[0]), float(pos[1]))
+	if not structure["local_position"] is Vector2:
+		structure["local_position"] = Vector2.ZERO
+	var grid: Variant = structure.get("grid", [0, 0])
+	if grid is Array and grid.size() >= 2:
+		structure["grid"] = Vector2i(
+			int(grid[0]), int(grid[1]))
+	if not structure.get("grid") is Vector2i:
+		var local: Vector2 = structure["local_position"]
+		structure["grid"] = Vector2i(
+			roundi(local.x / 2.0), roundi(local.y / 2.0))
+	structure["level"] = int(structure.get("level", 0))
+	structure["rotation"] = float(structure.get("rotation", 0.0))
+	structure["door_open"] = 0.0
+	structure["player_placed"] = true
+	return structure
+
+
+## Park one whole player structure into an unloaded zone
+## (movable-vault cancel from another zone): appends to
+## that zone's player_structures, never duplicates an id.
+func append_player_structure(
+	coords: Vector2i, structure: Dictionary
+) -> void:
+	var key := _key(coords)
+	var raw: Variant = zones.get(key, {})
+	var zone: Dictionary = {}
+	if raw is Dictionary:
+		zone = raw.duplicate(true)
+	if zone.is_empty():
+		zone = {
+			"coords": [coords.x, coords.y], "census": {},
+			"fauna": [], "parked_at_ms": 0,
+			"prey_rose_at_ms": 0, "removed": [],
+			"settled": [], "variant": "",
+		}
+	var structures: Array = zone.get("player_structures", [])
+	for entry: Variant in structures:
+		if entry is Dictionary and String(entry.get("id", "")) \
+				== String(structure.get("id", "")):
+			return
+	structures.append(_serialize_structure(structure))
+	zone["player_structures"] = structures
+	zones[key] = zone
+	save()
+
+
+## Count one structure type across every visited zone's
+## parked player structures (BioTunnel's one-pair rule
+## spans countries). Loaded zones are the caller's count;
+## this reads only zones NOT in loaded_keys.
+func count_parked_structures(
+	type: String, loaded_keys: Dictionary
+) -> int:
+	var total := 0
+	for key: String in zones.keys():
+		if loaded_keys.has(key):
+			continue
+		var zone: Variant = zones[key]
+		if not zone is Dictionary:
+			continue
+		var structures: Variant = zone.get(
+			"player_structures", [])
+		if not structures is Array:
+			continue
+		for entry: Variant in structures:
+			if entry is Dictionary \
+					and String(entry.get("type", "")) == type:
+				total += 1
+	return total
