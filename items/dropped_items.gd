@@ -169,6 +169,35 @@ func to_dict() -> Dictionary:
 	return {"drops": out}
 
 
+## Restore standing drops from a save (slice 9): the
+## ground remembers what fell on it. Holdoff does not
+## persist — a loaded drop is simply there to pick up.
+func from_dict(state: Dictionary) -> void:
+	_drops.clear()
+	var raw: Variant = state.get("drops", [])
+	if raw is Array:
+		for entry: Variant in raw:
+			if not entry is Dictionary:
+				continue
+			var item_id := String(entry.get("item_id", ""))
+			var count := int(entry.get("count", 0))
+			if item_id.is_empty() or count <= 0:
+				continue
+			_drops.append({
+				"id": "drop_" + str(_next_id),
+				"item_id": item_id,
+				"count": count,
+				"x": float(entry.get("x", 0.0)),
+				"z": float(entry.get("z", 0.0)),
+				"y": float(entry.get("y", 0.0)),
+				"phase": float(_next_id) * 1.37,
+				"pickup_at": 0.0,
+			})
+			_next_id += 1
+	_rebuild()
+	_place()
+
+
 func _mesh(kind: String) -> Mesh:
 	if _meshes.has(kind):
 		return _meshes[kind]

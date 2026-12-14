@@ -1,0 +1,160 @@
+class_name BioForgeOptionsPanel
+extends PanelContainer
+## The Options screen — slice 9, port of web
+## HudOptionsPanel: PANELS switches first, then the
+## SOUND mix shelf (Adam, 2026-10-17 — group the sound
+## controls there). Rows are data (BioForgeSettings
+## tables); this panel renders and reports, law lives in
+## saves/settings.gd. Every control is a real Button /
+## HSlider — touch parity is structural.
+##
+## The sound shelf exists ahead of the synth core (P6)
+## exactly as it did on web: sliders and switches write
+## the device store now, the engine reads effective
+## gains when it lands.
+
+signal closed
+signal panels_changed
+
+var _settings: BioForgeSettings
+var _rows_box: VBoxContainer
+
+
+func _ready() -> void:
+	anchor_left = 0.14
+	anchor_right = 0.86
+	anchor_top = 0.06
+	anchor_bottom = 0.94
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.07, 0.1, 0.96)
+	style.border_color = Color(0.35, 0.75, 0.85, 0.6)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(18.0)
+	add_theme_stylebox_override("panel", style)
+	var root_box := VBoxContainer.new()
+	root_box.add_theme_constant_override("separation", 8)
+	add_child(root_box)
+	var title_row := HBoxContainer.new()
+	root_box.add_child(title_row)
+	var title := Label.new()
+	title.text = "OPTIONS"
+	title.add_theme_font_size_override("font_size", 26)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_row.add_child(title)
+	var close_button := Button.new()
+	close_button.text = "Close"
+	close_button.custom_minimum_size = Vector2(96, 44)
+	close_button.pressed.connect(close)
+	title_row.add_child(close_button)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_box.add_child(scroll)
+	_rows_box = VBoxContainer.new()
+	_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rows_box.add_theme_constant_override("separation", 6)
+	scroll.add_child(_rows_box)
+	visible = false
+
+
+func is_open() -> bool:
+	return visible
+
+
+func open(settings: BioForgeSettings) -> void:
+	_settings = settings
+	_rebuild()
+	visible = true
+
+
+func close() -> void:
+	visible = false
+	closed.emit()
+
+
+func _section_heading(text: String) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 15)
+	label.add_theme_color_override(
+		"font_color", Color(0.65, 0.9, 0.95))
+	_rows_box.add_child(label)
+
+
+func _blurb(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_color_override(
+		"font_color", Color(0.62, 0.68, 0.72))
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return label
+
+
+func _rebuild() -> void:
+	for child: Node in _rows_box.get_children():
+		child.queue_free()
+	# PANELS — which HUD furniture shows (web first
+	# section). The switch names its state in words.
+	_section_heading("PANELS")
+	for panel: Dictionary in BioForgeSettings.HUD_PANELS:
+		var panel_id := String(panel["id"])
+		var shown := not _settings.panel_hidden(panel_id)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		_rows_box.add_child(row)
+		var texts := VBoxContainer.new()
+		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(texts)
+		var name_label := Label.new()
+		name_label.text = String(panel["label"])
+		name_label.add_theme_font_size_override("font_size", 16)
+		texts.add_child(name_label)
+		texts.add_child(_blurb(String(panel["blurb"])))
+		var toggle := Button.new()
+		toggle.text = "ON" if shown else "OFF"
+		toggle.custom_minimum_size = Vector2(76, 44)
+		toggle.pressed.connect(func() -> void:
+			_settings.set_panel_hidden(
+				panel_id, not _settings.panel_hidden(panel_id))
+			panels_changed.emit()
+			_rebuild())
+		row.add_child(toggle)
+	# SOUND — the mix shelf. One row per channel: name,
+	# blurb, slider, switch. Master folds over all.
+	_section_heading("SOUND")
+	_rows_box.add_child(_blurb(
+		"The mix shelf — each kind of sound with its own "
+		+ "switch and slider, all folded through Master. "
+		+ "Master off silences everything."))
+	for channel: Dictionary in BioForgeSettings.AUDIO_CHANNELS:
+		var channel_id := String(channel["id"])
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		_rows_box.add_child(row)
+		var texts := VBoxContainer.new()
+		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(texts)
+		var name_label := Label.new()
+		name_label.text = String(channel["label"])
+		name_label.add_theme_font_size_override("font_size", 16)
+		texts.add_child(name_label)
+		texts.add_child(_blurb(String(channel["blurb"])))
+		var slider := HSlider.new()
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.01
+		slider.value = _settings.level_of(channel_id)
+		slider.custom_minimum_size = Vector2(180, 44)
+		slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		slider.value_changed.connect(func(value: float) -> void:
+			_settings.set_level(channel_id, value))
+		row.add_child(slider)
+		var toggle := Button.new()
+		toggle.text = "ON" if _settings.is_on(channel_id) else "OFF"
+		toggle.custom_minimum_size = Vector2(76, 44)
+		toggle.pressed.connect(func() -> void:
+			_settings.set_on(
+				channel_id, not _settings.is_on(channel_id))
+			_rebuild())
+		row.add_child(toggle)
