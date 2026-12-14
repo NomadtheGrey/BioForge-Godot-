@@ -84,8 +84,7 @@ extends Node3D
 ## proximity (web 2.5 m trigger, 0.15 lerp, leaves slide).
 ## Fauna meet edge panels through the web barrier function
 ## (defined in web collision.ts, unwired there; wired here,
-## pens-ready, fliers exempt). Cave/ruin interiors are
-## batches 2/3 — mouths and gates are portal seams for now.
+## pens-ready, fliers exempt).
 ##
 ## Parity P5 batch 2, the cavern instance (2026-12-13):
 ## BioForgeCavern generates the level from the mouth's
@@ -100,6 +99,17 @@ extends Node3D
 ## record onto a stack exactly as left (web caveStack);
 ## exit/vine restore the surface at the mouth's clear-ground
 ## anchor. Only plantings persist (parked store seam).
+##
+## Parity P5 batch 3, the ruin interior (2026-12-13): the
+## same instance office, second tenant. BioForgeRuinInterior
+## generates from the landmark's instanceId alone; the record
+## holds no flora/fauna (web ruins are empty of citizens),
+## feature structures + scenery through the part buckets,
+## wall/rubble solids, feature lights, no ceiling — dim
+## daylight leaks through the fallen roof (sky ruin gloom).
+## Nothing persists: re-entry regenerates pristine, web law.
+## Exit lands at the landmark anchor asked against restored
+## surface collision (the stuck-in-ruin law's home).
 ##
 ## Zone record shape: {data:Dictionary, node:Node3D,
 ##   creatures:Array[Dictionary], buckets:Dictionary,
@@ -152,9 +162,9 @@ var now_override_ms: int = -1
 
 var _camera: Camera3D
 var _zones: Dictionary = {}
-# Cavern instance state (P5 batch 2): {} on the surface, or
-# {record, stack:Array[{record, shaft:Vector2}], mouth_id,
-# mouth_coords, instance_id, family, hops, depth}.
+# Instance state (P5 batches 2/3): {} on the surface, or
+# {kind:"cavern"|"ruin", record, stack, mouth_id,
+# mouth_coords, instance_id, family, hops, depth, tier}.
 var _instance: Dictionary = {}
 var _parked := BioForgeParkedSnapshots.new()
 var _materials: Dictionary = {}
@@ -238,7 +248,7 @@ func ensure_zones_around(center: Vector2i) -> void:
 ## time away from the game is absence too. Mid-delve, the
 ## level's plantings capture first (web save-time capture).
 func park_all() -> void:
-	if in_instance():
+	if in_instance() and instance_kind() == "cavern":
 		_capture_instance_plantings()
 	for record: Dictionary in _zones.values():
 		_park_record(record, _now_ms())
@@ -1052,6 +1062,10 @@ func _build_part_entries(parent: Node3D, entries: Array) -> Dictionary:
 		buckets[key] = multi
 		var instance := MultiMeshInstance3D.new()
 		instance.multimesh = multi
+		# Parts spread across a zone/instance; the unit mesh's
+		# own AABB at the bucket origin would cull them.
+		instance.custom_aabb = AABB(
+			Vector3(-60.0, -5.0, -60.0), Vector3(120.0, 30.0, 120.0))
 		instance.material_override = _bucket_material(
 			key.contains("_alpha"), glow)
 		parent.add_child(instance)
@@ -1187,7 +1201,8 @@ func _step_structures(record: Dictionary, _delta: float) -> void:
 				BioForgeBodyBuilder.part_transform(
 					part, slot["origin"], slot["life"], 0.0))
 			var emissive: Color = part["emissive"]
-			emissive.a = 0.18 + 0.55 * pulse
+			emissive.a = float(part["emissive_intensity"]) \
+				+ 0.55 * pulse
 			bucket.set_instance_custom_data(
 				int(slot["index"]), emissive)
 	for door: Dictionary in record.get("door_solids", []):
@@ -1870,9 +1885,18 @@ func instance_depth() -> int:
 	return int(_instance.get("depth", 0))
 
 
+func instance_kind() -> String:
+	return String(_instance.get("kind", ""))
+
+
+## HUD name of the standing instance: cavern stratum, or
+## "Precursor Ruin" — the fate is never named (web law: the
+## story is discovered by reading the ruin).
 func instance_stratum() -> String:
 	if not in_instance():
 		return ""
+	if instance_kind() == "ruin":
+		return "Precursor Ruin"
 	return BioForgeCavern.stratum_name(instance_depth())
 
 
@@ -1921,11 +1945,15 @@ func nearest_doorway(player_pos: Vector3) -> Dictionary:
 		var best: Dictionary = {}
 		var best_dist := INTERACT_RANGE
 		for structure: Dictionary in record["data"]["structures"]:
+			var type := String(structure["type"])
+			if type not in ["cave_exit", "cave_descent",
+					"vine_shaft", "ruin_exit"]:
+				continue
 			var dist := local.distance_to(structure["local_position"])
 			if dist > best_dist:
 				continue
 			best_dist = dist
-			match String(structure["type"]):
+			match type:
 				"cave_exit":
 					var label := "E — Climb to the surface"
 					if instance_depth() > 1:
@@ -1937,6 +1965,9 @@ func nearest_doorway(player_pos: Vector3) -> Dictionary:
 				"vine_shaft":
 					best = {"kind": "vine",
 						"label": "E — Climb the vine to daylight"}
+				"ruin_exit":
+					best = {"kind": "ruin_exit",
+						"label": "E — Step back out"}
 		return best
 	var best_surface: Dictionary = {}
 	var best_surface_dist := INTERACT_RANGE
@@ -1944,7 +1975,8 @@ func nearest_doorway(player_pos: Vector3) -> Dictionary:
 		var coords: Vector2i = record["data"]["coords"]
 		var center := BioForgeWorldGen.zone_center(coords)
 		for structure: Dictionary in record["data"].get("structures", []):
-			if String(structure["type"]) != "cave_mouth":
+			var type := String(structure["type"])
+			if type != "cave_mouth" and type != "ruin_landmark":
 				continue
 			var pos: Vector2 = structure["local_position"]
 			var world := Vector3(center.x + pos.x, 0.0, center.z + pos.y)
@@ -1959,6 +1991,13 @@ func nearest_doorway(player_pos: Vector3) -> Dictionary:
 				"mouth": structure,
 				"coords": coords,
 			}
+			if type == "ruin_landmark":
+				var tier := String(structure.get("ruin", {})
+					.get("tier", ""))
+				best_surface["kind"] = "ruin_enter"
+				best_surface["label"] = "E — Enter the ruin"
+				if tier == "traces":
+					best_surface["label"] = "E — Examine the traces"
 	return best_surface
 
 
@@ -1987,6 +2026,7 @@ func enter_cave(doorway: Dictionary) -> Dictionary:
 		}
 	var record := _build_cavern_record(cavern, 1)
 	_instance = {
+		"kind": "cavern",
 		"record": record,
 		"stack": [],
 		"mouth_id": String(mouth["id"]),
@@ -2006,7 +2046,7 @@ func enter_cave(doorway: Dictionary) -> Dictionary:
 ## pushes onto the stack; depth+1 generates from the same
 ## instanceId; land at its entrance.
 func descend_cave() -> Dictionary:
-	if not in_instance():
+	if not in_instance() or instance_kind() != "cavern":
 		return {"ok": false}
 	var depth := instance_depth() + 1
 	var cavern := BioForgeCavern.generate_level(
@@ -2040,7 +2080,7 @@ func descend_cave() -> Dictionary:
 ## climbs one level (stack pop, exact restore, land at the
 ## shaft); at level 1 it restores the surface.
 func exit_cave() -> Dictionary:
-	if not in_instance():
+	if not in_instance() or instance_kind() != "cavern":
 		return {"ok": false}
 	_capture_instance_plantings()
 	_parked.save()
@@ -2078,7 +2118,7 @@ func exit_cave() -> Dictionary:
 ## The vine climb (web handleVineClimb): any depth, straight
 ## to the surface in one motion.
 func vine_climb() -> Dictionary:
-	if not in_instance():
+	if not in_instance() or instance_kind() != "cavern":
 		return {"ok": false}
 	_capture_instance_plantings()
 	_parked.save()
@@ -2118,6 +2158,9 @@ func _entry_result(
 func _exit_to_surface(title: String, body: String) -> Dictionary:
 	var coords: Vector2i = _instance["mouth_coords"]
 	var mouth_id := String(_instance["mouth_id"])
+	var link_key := "cave"
+	if instance_kind() == "ruin":
+		link_key = "ruin"
 	var record: Dictionary = _instance["record"]
 	_free_record(record)
 	for frame: Dictionary in _instance["stack"]:
@@ -2136,7 +2179,7 @@ func _exit_to_surface(title: String, body: String) -> Dictionary:
 	var mouth_local := Vector2.ZERO
 	if not mouth.is_empty():
 		mouth_local = mouth["local_position"]
-		exit_local = mouth["cave"]["exit"]
+		exit_local = mouth[link_key]["exit"]
 	var clear := BioForgeStructures.find_clear_ground(
 		exit_local, structures, 0, 1.0, 20.0)
 	if clear.x > 9000.0:
@@ -2355,3 +2398,249 @@ func _build_cavern_lights(
 		heart_light.light_energy = 2.2
 		heart_light.position = Vector3(local.x, 1.4, local.y)
 		node.add_child(heart_light)
+
+
+# ---------------------------------------------------------------------
+# Ruin interior (P5 batch 3) — second tenant of the instance
+# office. Web flow (useInstances handleEnterRuin/ExitRuin):
+# landmark -> generated interior from the instanceId alone;
+# traces refuse with their remnant line; exit restores the
+# surface at the landmark's clear-ground anchor. Nothing of
+# the instance persists — re-entry regenerates pristine.
+# ---------------------------------------------------------------------
+
+## Step through a ruin gate (web handleEnterRuin): generate
+## from the link record alone, build the record, land at the
+## entrance cell facing into the ruin.
+func enter_ruin(doorway: Dictionary) -> Dictionary:
+	if in_instance():
+		return {"ok": false}
+	var landmark: Dictionary = doorway["mouth"]
+	var coords: Vector2i = doorway["coords"]
+	var link: Dictionary = landmark.get("ruin", {})
+	if link.is_empty():
+		return {
+			"ok": false, "title": "Sealed Shut",
+			"body": "This ruin leads nowhere — its interior was never linked.",
+		}
+	if String(link["tier"]) == "traces":
+		return {
+			"ok": false, "title": "A Scattered Remnant",
+			"body": "Broken shards of something far older, half-swallowed by the soil. Whatever stood here, only its teeth remain.",
+		}
+	var ruin := BioForgeRuinInterior.generate_game(link)
+	if ruin.is_empty():
+		return {
+			"ok": false, "title": "Unstable Ruin",
+			"body": "The way in collapses before it forms. (This ruin failed its validation — a bug, not a feature.)",
+		}
+	var record := _build_ruin_record(ruin)
+	_instance = {
+		"kind": "ruin",
+		"record": record,
+		"stack": [],
+		"mouth_id": String(landmark["id"]),
+		"mouth_coords": coords,
+		"instance_id": String(link["instance_id"]),
+		"family": "",
+		"hops": BioForgeWorldGen.zone_hops(coords),
+		"depth": 0,
+		"tier": String(link["tier"]),
+	}
+	var entrance: Vector2i = ruin["entrance"]
+	var local := BioForgeRuinInterior.cell_to_local(
+		entrance.x, entrance.y,
+		int(ruin["width"]), int(ruin["height"]))
+	var clear := BioForgeRuinInterior.find_clear_local(ruin, local)
+	if clear.x > 9000.0:
+		clear = local
+	return {
+		"ok": true, "surface": false, "depth": 0,
+		"spawn": BioForgeRuinInterior.INSTANCE_OFFSET
+			+ Vector3(clear.x, 0.0, clear.y),
+		"yaw": _player_yaw(ruin["entry_facing"]),
+		"title": "Precursor Ruin",
+		"body": "You step through the gate into the precursor ruin. What the centuries left is yours to read — and the deepest room keeps the heart of the place.",
+	}
+
+
+## Step back out (web handleExitRuin): restore the surface
+## at the landmark's stored exit anchor, asked against real
+## collision before it is written — the stuck-in-ruin law.
+func exit_ruin() -> Dictionary:
+	if not in_instance() or instance_kind() != "ruin":
+		return {"ok": false}
+	return _exit_to_surface("Surface",
+		"You step back out into the open air, the ruin's silence behind you.")
+
+
+## Build the ruin as a record in the zone shape: scenery +
+## feature structures through the part buckets, wall/rubble
+## solids, feature lights. No flora, no fauna — web ruins
+## hold no citizens; overgrowth is scenery. has_heart false:
+## the artifact heart is a prize, not a sanctuary.
+func _build_ruin_record(ruin: Dictionary) -> Dictionary:
+	var structures := BioForgeRuinInterior.deal_structures(ruin)
+	var data := {
+		"coords": Vector2i.ZERO,
+		"instance": true,
+		"structures": structures,
+		"flora": [],
+		"fauna": [],
+	}
+	var node := Node3D.new()
+	node.name = "Ruin_" + String(ruin["zone_id"]).replace(":", "_") \
+		.replace(",", "_").replace("#", "_")
+	node.position = BioForgeRuinInterior.INSTANCE_OFFSET
+	add_child(node)
+	var bodies := _build_ruin_shell(node, ruin, structures)
+	var entries: Array = [{
+		"parts": BioForgeRuinInterior.scenery_parts(ruin),
+		"origin": Vector3.ZERO, "life": Basis.IDENTITY,
+		"structure": {"id": "ruin_scenery_" + String(ruin["zone_id"])},
+	}]
+	for structure: Dictionary in structures:
+		var pos: Vector2 = structure["local_position"]
+		entries.append({
+			"parts": BioForgeStructures.parts_for(structure),
+			"origin": Vector3(pos.x, 0.0, pos.y),
+			"life": Basis(Vector3.UP, float(structure["rotation"])),
+			"structure": structure,
+		})
+	var structures_built := _build_part_entries(node, entries)
+	_build_ruin_lights(node, structures)
+	return {
+		"social_ctx": BioForgeSocialMotion.zone_context(data),
+		"data": data,
+		"node": node,
+		"bodies": bodies,
+		"ruin": ruin,
+		"has_heart": false,
+		"heart_local": Vector2.ZERO,
+		"creatures": [],
+		"buckets": {},
+		"fauna_nodes": [],
+		"plants": [],
+		"flora_buckets": {},
+		"structure_buckets": structures_built["buckets"],
+		"structure_dynamic": structures_built["dynamic"],
+		"door_solids": [],
+		"census": {},
+		"prey_rose_at_ms": 0,
+		"removed": [],
+		"settled": [],
+	}
+
+
+## Floor slab + solids: one dark ground plane under the
+## per-cell floor tiles (gaps read as shadow, web floor is
+## per-cell planes), wall boxes where wall touches open
+## floor, rubble boxes on collapsed cells, feature discs
+## from the web collision table. No ceiling — roofs fell in.
+func _build_ruin_shell(
+	node: Node3D, ruin: Dictionary, structures: Array
+) -> Array:
+	var size := float(ruin["width"]) \
+		* BioForgeRuinInterior.CELL_METERS
+	var floor_mesh := MeshInstance3D.new()
+	var floor_quad := PlaneMesh.new()
+	floor_quad.size = Vector2(size + 8.0, size + 8.0)
+	floor_mesh.mesh = floor_quad
+	var floor_mat := StandardMaterial3D.new()
+	floor_mat.albedo_color = Color.html("1c1917")
+	floor_mat.roughness = 1.0
+	floor_mesh.material_override = floor_mat
+	floor_mesh.position.y = -0.02
+	node.add_child(floor_mesh)
+
+	var body := StaticBody3D.new()
+	body.name = "RuinBody"
+	node.add_child(body)
+	var floor_shape := CollisionShape3D.new()
+	var floor_box := BoxShape3D.new()
+	floor_box.size = Vector3(size + 8.0, 1.0, size + 8.0)
+	floor_shape.shape = floor_box
+	floor_shape.position.y = -0.5
+	body.add_child(floor_shape)
+	var grid: Array = ruin["grid"]
+	var w := int(ruin["width"])
+	var h := int(ruin["height"])
+	var wall_shape := BoxShape3D.new()
+	wall_shape.size = Vector3(
+		2.04, BioForgeRuinInterior.WALL_HEIGHT, 2.04)
+	var rubble_shape := BoxShape3D.new()
+	rubble_shape.size = Vector3(2.04, 1.4, 2.04)
+	for cy in range(h):
+		for cx in range(w):
+			var ch: int = grid[cy][cx]
+			var shape: BoxShape3D = null
+			var shape_y := 0.0
+			if ch == 35 and _ruin_wall_touches_open(grid, w, h, cx, cy):
+				shape = wall_shape
+				shape_y = BioForgeRuinInterior.WALL_HEIGHT / 2.0
+			if ch == 120:
+				shape = rubble_shape
+				shape_y = 0.7
+			if shape == null:
+				continue
+			var local := BioForgeRuinInterior.cell_to_local(
+				cx, cy, w, h)
+			var collision := CollisionShape3D.new()
+			collision.shape = shape
+			collision.position = Vector3(local.x, shape_y, local.y)
+			body.add_child(collision)
+	# Feature discs (web collision table): cache/heart/glyph/
+	# scar 0.5, portal ring 1.3, ruin_exit never blocks.
+	for structure: Dictionary in structures:
+		var radius := BioForgeStructures.obstacle_radius(structure)
+		if radius < 0.0:
+			continue
+		var pos: Vector2 = structure["local_position"]
+		var collision := CollisionShape3D.new()
+		var disc := CylinderShape3D.new()
+		disc.radius = maxf(radius, 0.05)
+		disc.height = 3.2
+		collision.shape = disc
+		collision.position = Vector3(pos.x, 1.6, pos.y)
+		body.add_child(collision)
+	return [body]
+
+
+func _ruin_wall_touches_open(
+	grid: Array, w: int, h: int, cx: int, cy: int
+) -> bool:
+	if cx > 0 and grid[cy][cx - 1] != 35 and grid[cy][cx - 1] != 120:
+		return true
+	if cx < w - 1 and grid[cy][cx + 1] != 35 \
+			and grid[cy][cx + 1] != 120:
+		return true
+	if cy > 0 and grid[cy - 1][cx] != 35 and grid[cy - 1][cx] != 120:
+		return true
+	if cy < h - 1 and grid[cy + 1][cx] != 35 \
+			and grid[cy + 1][cx] != 120:
+		return true
+	return false
+
+
+## Feature lights (web lightSpecs): color/range/height web,
+## energy DRAFT re-based to Godot omni units, cavern pattern.
+func _build_ruin_lights(node: Node3D, structures: Array) -> void:
+	var specs := {
+		"ruin_exit": ["2dd4bf", 4.5, 1.4],
+		"precursor_cache": ["67e8f9", 3.0, 0.8],
+		"artifact_heart": ["fb7185", 5.5, 1.5],
+		"portal_ring": ["a78bfa", 10.0, 2.4],
+		"the_scar": ["dc2645", 6.0, 0.6],
+		"ruin_glyph": ["a5b4fc", 3.0, 1.1],
+	}
+	for structure: Dictionary in structures:
+		var spec: Array = specs.get(String(structure["type"]), [])
+		if spec.is_empty():
+			continue
+		var pos: Vector2 = structure["local_position"]
+		var light := OmniLight3D.new()
+		light.light_color = Color.html(String(spec[0]))
+		light.omni_range = float(spec[1])
+		light.light_energy = 1.6
+		light.position = Vector3(pos.x, float(spec[2]), pos.y)
+		node.add_child(light)
