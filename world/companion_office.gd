@@ -558,20 +558,38 @@ func _guard_sentinel(
 		> SENTINEL_BELL_PATIENCE
 	var armed := world != null and world.combat_armed
 	if bell_ready and armed and hunting_now:
-		_ring_sentinel(id, sim_clock,
+		_ring_sentinel(record, creature, id, sim_clock,
+			true,
 			"A low bell-note rolls out from your Meadowback — something nearby is hunting.")
 	if bell_ready and not armed and hunter_in_regard \
 			and not bool(_sentinel_watching.get(id, false)):
-		_ring_sentinel(id, sim_clock,
+		_ring_sentinel(record, creature, id, sim_clock,
+			false,
 			"A low bell-note from your Meadowback, unhurried — it has seen a visitor, and announced it.")
 	_sentinel_watching[id] = hunter_in_regard
 
 
-func _ring_sentinel(id: String, sim_clock: float, body: String) -> void:
+func _ring_sentinel(
+	record: Dictionary, creature: Dictionary,
+	id: String, sim_clock: float, threat: bool,
+	body: String
+) -> void:
 	_sentinel_bell_at[id] = sim_clock
 	if world != null:
+		# P6: identity + world position ride the warning
+		# so main can ring the bell in the individual's
+		# own glass voice (audio/chime.gd).
+		var origin := (record["node"] as Node3D).position
+		var local: Vector2 = creature["local_position"]
 		world.pending_chime_warnings.append({
-			"title": "The Sentinel Bell", "body": body})
+			"title": "The Sentinel Bell", "body": body,
+			"kind": "sentinel_bell",
+			"key": id,
+			"species": String(creature["species"]),
+			"threat": threat,
+			"x": origin.x + local.x,
+			"z": origin.z + local.y,
+		})
 
 
 ## Guard, everyone else: sanitation duty — fetch the

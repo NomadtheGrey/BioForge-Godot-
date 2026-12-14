@@ -534,12 +534,58 @@ new features; terrain PARKED, grid-look stays for now):
       persisted (web saves flora lists; Godot re-deals —
       named), HUD drag offsets seam, co-op/credits/news/
       feedback doors are their own slices, pens NOT built.
-- [ ] P6. Sound (last).
+- [x] P6. Sound (last parity item before pens).
+      LANDED 2026-12-14 on wip. Synth core
+      (audio/synth_core.gd, web synthCore port):
+      six voices as data rows (reed/glass/thrum/pluck/
+      knock/breath, web envelopes verbatim), tones
+      rendered procedurally to AudioStreamWAV (synth-
+      only, no audio files — Adam's pin), player pool,
+      buses mirroring the SOUND shelf (MusicDirector
+      fader -> Music, Creatures/Plants/Interface ->
+      Master; effective_gain fold by graph, M mute +
+      live slider apply). NO DRONE — the hum stays
+      retired. Music director (audio/music_director.gd,
+      web tunes map whole): 11 family rows, pad +
+      motif, place-seeded phrases, night mixes, hybrid
+      guest instrument, hearth warmth, underground
+      treatment, scar silence, living breathing line,
+      precursor FIGURE, bone sigh/absent nights, storm
+      pulse/duck. Creature voices
+      (audio/creature_voices.gd): pure voice function
+      (type band / species hash / individual detune,
+      apex signature), occasions greeting/answer/alert/
+      imprint/death under chorus discipline (3 max) in
+      the conductor (audio/audio_engine.gd, web
+      useAudioEngine 4 Hz). Bone chime voiced
+      (audio/chime.gd, web spec verbatim, Plants shelf)
+      + Meadowback sentinel bell in the individual's
+      glass voice (web never wired its sound; numbers
+      DRAFT). Legacy verb one-shots
+      (audio/verb_sounds.gd: harvest/solvent/strike
+      swing-hit-shot/build/door/fertilize/tame/scan/
+      craft, web numbers verbatim) ride the Interface
+      shelf — web bypassed the shelf by historical
+      accident; named divergence. Door whoosh wired
+      (web defined, never called). Driven test 43/43
+      (bus fold/mute, fader, pure voice/chime, calls,
+      director meadow/scar/living, occasions + chorus
+      cap, verb renders), import + boot 300 clean exit
+      0 (dummy audio). Ambience render for Adam's ear:
+      ~/workspace/bioforge-godot/ambience-meadow-noon.wav
+      (24 s director schedule mixed offline, peak
+      0.22). Limits/seams: idle calls + flee/hurt cries
+      stay deferred (web noise-budget pair, Adam's ear
+      to judge); comet/shower leans wait on the sky
+      roster (Shelf 1 dome dressing); light gestures
+      are visual-only on web, nothing to port; sleep
+      has no web sound; sentinel bell + verb routing
+      need Adam's ear; pens NOT built — next.
 - [ ] 7. Pens + managed breeding (Clarissa's request) — behind
       parity per Adam's rule.
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-14: slices 1-6 + parity P2-P5 + slice 8 batches 1-6 + slice 9 saves/settings/exports landed on wip; earlier slices 1-6 landed (74ba0b6,
+Status as of 2026-12-14: slices 1-6 + parity P2-P6 + slice 8 batches 1-6 + slice 9 saves/settings/exports landed on wip — parity complete, pens next; earlier slices 1-6 landed (74ba0b6,
 b1518c6, 78b6861, 7e3b145, 11 family landings ending 61a0545,
 slice 6 a5314b4+b59154d); main holds only the initial commit.
 Glow pass landed 2026-12-13 (see known gaps). PARITY RULE
