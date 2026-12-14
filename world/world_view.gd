@@ -449,6 +449,37 @@ func _step_dissolve(
 	return true
 
 
+## Strike harm (batch 4, web damageCreature shape):
+## health seeds as dissolve does (DRAFT 60), flinch and
+## provocation stamp, death drops the creature sample
+## through the same sweep dissolve uses. Callers gate
+## combat_armed + companion immunity before this.
+func harm_creature(
+	record: Dictionary, creature: Dictionary,
+	damage: float, flinch: float
+) -> bool:
+	var entity: Dictionary = creature["entity"]
+	if float(entity.get("health", 0.0)) <= 0.0:
+		var seed_health := float(entity.get("max_health", 0.0))
+		if seed_health <= 0.0:
+			seed_health = 60.0
+		entity["health"] = seed_health
+	entity["health"] = float(entity["health"]) - damage
+	entity["flinch_timer"] = flinch
+	entity["provoked_timer"] = PROVOKED_SECONDS
+	if float(entity["health"]) > 0.0:
+		return false
+	var center: Vector3 = (record["node"] as Node3D).position
+	var local: Vector2 = creature["local_position"]
+	pending_drops.append({
+		"item_id": "sample_" + String(creature["species"]),
+		"count": 1,
+		"position": center + Vector3(local.x, 0.0, local.y),
+	})
+	_remove_creature(record, creature)
+	return true
+
+
 ## Remove one creature: record + data list out, instances
 ## scaled to nothing (buckets are fixed-count; the slot
 ## stands empty until the zone rebuilds).
@@ -579,6 +610,12 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> v
 	# how the body is drawn, never where it stands.
 	BioForgeCreatureMotion.wiggle_step(creature["wiggle"], delta)
 	creature["anim_time"] = float(creature["anim_time"]) + delta
+	# Striker flinch (batch 4): struck creatures neither
+	# move nor bite while the flinch runs (web law).
+	var flinch := float(entity.get("flinch_timer", 0.0))
+	if flinch > 0.0:
+		entity["flinch_timer"] = maxf(0.0, flinch - delta)
+		return
 	var rng: RandomNumberGenerator = creature["rng"]
 	var position: Vector2 = creature["local_position"]
 	var species := String(creature["species"])
