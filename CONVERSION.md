@@ -822,3 +822,37 @@ tracker home over repo copy, local over Drive mirrors.
 - NOT in scope: briar/membrane new materials, bulk art
   edits (wall/floor/quicksteps/hearthpod bone -> rootwood).
 - Web recipes unchanged — divergence grows by these lines.
+
+## Stretch-recipe pass: copy + cheapness (2026-12-14, Adam's word)
+- Adam: "Unless we discover the other stretch items are way
+  too cheap to make, it seems prudent to adjust the
+  sentences likely." Cheapness check first, copy second.
+- WAY too cheap (ingredient additions, counts DRAFT):
+  Field Synthesizer +prismatic_core:1 (remote tier 1-2
+  crafting had no core/heart; peers pay cores for less),
+  Saltglass Pane +soft_fiber:1 (frame was from nothing),
+  Hutch Growth Kit +bio_pellet:1 (nutrient unpaid).
+  Everything else priced within peer range — modules 3-5
+  units, bulk walls/floors cheap by design.
+- Copy sentences (23 lines): dew's life-water role stated
+  where kept (solvent tank, root-bed living-soft, vat
+  dew-kept, lifefinder warmth); named materials softened
+  to what is paid (briar fence/gate/pen/barb, bitterthorn
+  ward, root-tile floor, saltglass frame); anatomy
+  explained (iris petal blades, hearthpod fermentation,
+  spit-pod pressure, rucksack fiber flesh, storage-pod
+  ribs, biotunnel throat, deep tunnel significance).
+  No new promises; no mechanics claimed that don't exist.
+- Stretches remaining, named: briar/thorn and membrane
+  vocabulary still wants new items (Adam's pin pending) —
+  names Briar Fence/Gate/Barb, Bitterthorn Ward, Holding
+  Pen ring, vat/rucksack/tunnel flesh read honest now but
+  would read exact with briar + membrane items. Deep
+  BioTunnel stays significance-priced by design (gift).
+- Tier movements: none (added ingredients are raw, no
+  producer recipes). Verified access tiers printed.
+- Verification: Godot 4.8 --import clean; boot 300 frames
+  exit 0 zero errors unpiped; throwaway driven test 32/32
+  (book parses, changed ingredients exist, synthesizer
+  core paid, tiers), deleted before push.
+- Web recipes unchanged — divergence grows by these lines.
