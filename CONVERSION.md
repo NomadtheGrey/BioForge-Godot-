@@ -744,3 +744,35 @@ tracker home over repo copy, local over Drive mirrors.
 - Note: untracked profile_sim.gd in the clone got packed into builds
   (harmless dev script, not referenced by main). Exclude or delete
   before a public build if Adam wants a clean pack.
+- Clean rebuild 2026-12-14: profile_sim.gd (+ .uid) moved out of the
+  clone to ~/workspace/bioforge-godot/scratch/profile_sim_backup/
+  (preserved for the deferred optimization pass, not deleted).
+  Re-exported web + Windows to builds-clean/; both .pck files verified
+  free of profile_sim (strings check). Clean itch zip:
+  builds-clean/bioforge-godot-web-clean.zip (contents at root).
+  Builds still local only; merge of the 4.8 stamp and any itch upload
+  await Adam's word (choices presented 2026-12-14).
+
+## Recipe-sense obvious fixes (2026-12-14, Adam's word)
+- Audits: ~/workspace/blender-proof/SHELF-RECIPE-AUDIT.md +
+  RECIPE-SENSE-AUDIT.md (48 sense / 34 stretch / 6 don't).
+  Applied the 10 minimal swaps, existing items only, 15 recipe
+  lines in items/recipe_data.gd: Chitin-Glass Wall pays
+  carapace+saltglass; root furniture/bed pay heartwood/ironwood;
+  Yield Fertilizer bone_meal+pellets+dew (carapace freed);
+  Memorial heartwood posts + saltglass (resin masonry gone);
+  Taming Lure sweet_nectar; Lantern-Fern Lamp seed+compost;
+  Spore-Canopy glow_spore; Vine Ladder mouth_vine cutting;
+  dew tax dropped (sample rack, woven pouch), Quicksteps
+  carapace sole; Holding Pen pellets -> basic_compost (feed
+  stays runtime trough cost). 14 copy lines made honest
+  (pouch Ribbon-Moss, helm radar band, BioTunnel pellet-fed
+  growth). All swap ingredients verified obtainable.
+- Tier movements: Holding Pen + Lantern-Fern Lamp tier 1 -> 2
+  (basic_compost has a producer recipe); both still
+  synthesizer-craftable. All other swapped recipes stay tier 1.
+- NOT applied, awaiting Adam's pin: new materials
+  (Thorn/Briar, Membrane, tendon), clean_bone spending on
+  singular pieces (forge/helm/husk/shield), art edits.
+- Web recipes unchanged — Godot book now diverges from web
+  on these 15 lines by design.
