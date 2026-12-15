@@ -776,3 +776,49 @@ tracker home over repo copy, local over Drive mirrors.
   singular pieces (forge/helm/husk/shield), art edits.
 - Web recipes unchanged — Godot book now diverges from web
   on these 15 lines by design.
+
+## Clean bone production + bone spending (2026-12-14, Adam's word)
+- Adam: "allow clean bone to be produced like you suggest."
+  New recipe craft_clean_bone: bone_meal:2 + resin_sap:1 ->
+  clean_bone:1 (counts DRAFT for pin pass), tier 1, Base
+  Supplies / Building Materials shelf. Fiction: meal and
+  resin knit in the synthesizer into bone stock — grown,
+  not gathered. Grave Owl shed (1800 s) stays the wild door;
+  clean_bone item copy now names both doors.
+- Bone spending on singular pieces (shelf audit option c):
+  Bio-Forge Station clean_bone:2 + cinder_scale:1 heat
+  (resin/fiber halved, dew dropped — ribcage + crucible
+  heart paid); Homestead Helm +clean_bone:1 (bone struts);
+  Slumber Husk +clean_bone:1 (ribcage spine); Scute Shield
+  +clean_bone:1 (radial bone frame; Lantern/Fenback consume
+  upward, bone carried); spike grafts x3 carapace_scale:3 ->
+  clean_bone:2 (spike shape paid, copy thorn -> bone-spike).
+- Refinement (Adam, same evening): bone belongs to the
+  gauntlet FRAME (canonical bone wrist ribs), not sprinkled
+  across tool modules — modules pay for what they are
+  (glove fiber, scanner lens, trowel heartwood, solvent
+  sac/resin, lure sweet, builder fiber, striker spike only
+  where art/copy says spike). No base gauntlet recipe exists
+  (starting gear), so frame bone is a named seam until one
+  does. Field Synthesizer unchanged.
+- Supply arithmetic: one-off bone demand = forge 2 + helm 1
+  + husk 1 + scute 1 + one spike graft 2 + sentinel 2
+  (pre-existing) = 9 clean_bone = 18 bone_meal + 9 resin_sap
+  grown, or any mix with owl shed. Bone_meal supply: Marrow
+  Deer shed (240 s cadence in interaction data) + gravebloom
+  harvest 2-3 per harvest — roughly 6-9 gravebloom harvests
+  or a penned deer pair's sheds cover the whole singular set.
+  No bulk piece spends bone, so demand does not scale with
+  building.
+- Tier movements: production tier 1. Forge, helm, sentinel
+  access tier 1 -> 2 (clean_bone now has a producer; all
+  still synthesizer-craftable, tier < 3). Husk stays 2.
+  Shield line access pins unchanged (1/2/3); graft graph
+  tiers rise, access pins hold. Nothing unreachable.
+- Verification: Godot 4.8 --import clean; boot 300 frames
+  exit 0 zero errors unpiped; throwaway driven test book
+  89/89 + craft 10/10 (production + every spending line),
+  deleted before push.
+- NOT in scope: briar/membrane new materials, bulk art
+  edits (wall/floor/quicksteps/hearthpod bone -> rootwood).
+- Web recipes unchanged — divergence grows by these lines.

@@ -24,6 +24,19 @@ extends RefCounted
 ## Fertilizer, dew tax dropped where unexplained, pen
 ## pellets -> compost (feed stays a runtime cost). Web
 ## recipes unchanged — divergence noted in tracker.
+## Clean bone production + bone spending 2026-12-14
+## (Adam: "allow clean bone to be produced"): clean_bone
+## grown from bone_meal + resin_sap (counts DRAFT), so
+## supply no longer hangs on the Grave Owl alone; the
+## owl shed stays the wild door. Bone spending lands on
+## singular pieces per shelf audit option (c) — forge,
+## helm, shield line, husk — see bone, paid bone.
+## Refinement (Adam, same evening): bone belongs to
+## the gauntlet FRAME (canonical bone wrist ribs), not
+## sprinkled across tool modules — modules pay for
+## what they are. No base gauntlet recipe exists yet
+## (starting gear), so the frame's bone is a named
+## seam until one does. Bulk pieces unchanged.
 ## Access tiers are NOT baked: items/forge.gd derives them
 ## from the recipe graph + gear pins exactly as web
 ## getRecipeTier/accessTierOf do, so label and lock agree.
@@ -39,9 +52,10 @@ extends RefCounted
 
 const RECIPE_ROWS: Array[String] = [
 	"craft_hand_lantern_fern|hand_lantern_fern|1|Hand Lantern-Fern|seeds|1500|seed_lantern_fern:1,basic_compost:1|||more|Pot a young lantern-fern in a compost cup to carry in your left hand — a living torch for dark places.",
-	"craft_bio_forge_station|bio_forge_station|1|Bio-Forge Station|composites|4000|resin_sap:4,soft_fiber:4,carapace_scale:2,dew_essence:2||base|stations|Grow a second Bio-Forge — an advanced bio-fabrication station for late-tier synthesis.",
+	"craft_bio_forge_station|bio_forge_station|1|Bio-Forge Station|composites|4000|clean_bone:2,carapace_scale:2,cinder_scale:1,resin_sap:2,soft_fiber:2||base|stations|Grow a second Bio-Forge on a clean-bone ribcage, cinder scale at its heart for the heat — an advanced bio-fabrication station for late-tier synthesis.",
 	"craft_growth_fertilizer|growth_fertilizer|2|Growth Fertilizer|fertilizers|1500|basic_compost:2,bio_pellet:2|||more|Mix organic compost and critter Bio-Pellets to accelerate plant maturation.",
 	"craft_yield_fertilizer|yield_fertilizer|2|Yield Fertilizer|fertilizers|2000|bone_meal:1,bio_pellet:1,dew_essence:1|||more|Blend bone meal and Bio-Pellets in dew essence — soil food from soil food, to boost harvest yield.",
+	"craft_clean_bone|clean_bone|1|Grow Clean Bone|composites|2000|bone_meal:2,resin_sap:1||base|materials|Knit bone meal and resin sap in the synthesizer until the meal sets into bone stock — grown, not gathered, same clean grain the Grave Owl leaves at the roost.",
 	"craft_root_tile|root_tile_floor|4|Root-Tile Floor (x4)|composites|1000|soft_fiber:2,basic_compost:1||base|walls|Interlock woven fibers and cellulose into a sturdy bio-floor node.",
 	"craft_pen_fence|pen_fence|2|Briar Fence (x2)|composites|1000|soft_fiber:2,resin_sap:1||base|ways|Lash briar stakes into pen panels. Two to a craft, thorns out.",
 	"craft_pen_gate|pen_gate|1|Briar Gate|composites|1500|soft_fiber:3,resin_sap:2||base|ways|Frame a briar panel and hang it on a resin hinge — the one gap in the pen that opens, and only for you.",
@@ -82,7 +96,7 @@ const RECIPE_ROWS: Array[String] = [
 	"craft_woven_rug|woven_rug|1|Woven Rug|composites|1200|soft_fiber:3||base|walls|Weave fiber thick enough to walk on.",
 	"craft_root_shelf|root_shelf|1|Root Shelf|composites|1500|heartwood:1,resin_sap:1,soft_fiber:2||base|home|A standing frame of heartwood shelves, resin-bound.",
 	"craft_root_bed|root_bed|1|Root Bed|composites|2500|heartwood:1,soft_fiber:3,resin_sap:1,dew_essence:1||base|home|A heartwood frame and a fiber-soft mattress. For resting — never for returning.",
-	"craft_slumber_husk|slumber_husk|1|Slumber Husk|composites|3000|root_bed:1,bog_jelly:2,soft_fiber:3,dew_essence:2,living_thread:1||base|home|Grow the root bed INTO a living hollow: quivering gel-flesh under a fiber skin, stitched with living thread, kept alive with dew. It breathes whether you are in it or not — and it sleeps you through the night, straight to dawn.",
+	"craft_slumber_husk|slumber_husk|1|Slumber Husk|composites|3000|root_bed:1,bog_jelly:2,clean_bone:1,soft_fiber:3,dew_essence:2,living_thread:1||base|home|Grow the root bed INTO a living hollow: a clean-bone ribcage spine, quivering gel-flesh under a fiber skin, stitched with living thread, kept alive with dew. It breathes whether you are in it or not — and it sleeps you through the night, straight to dawn.",
 	"craft_sample_rack|sample_rack|1|Sample Rack|composites|2000|soft_fiber:2,resin_sap:2||base|stations|Grow a specimen rack for the collection: twenty-four shelves of sample vials, and nothing else fits them.",
 	"craft_storage_kit_hutch|storage_kit_hutch|1|Hutch Growth Kit|composites|2500|resin_sap:4,resonant_reed:2,soft_fiber:2|||more|Apply to a placed Storage Pod from its panel: grows it into a Hutch — 8 kinds of things, 50 each.",
 	"craft_storage_kit_vault|storage_kit_vault|1|Vault Growth Kit|composites|3000|carapace_scale:4,prismatic_core:1,resin_sap:2|||more|Apply to a placed Storage Hutch from its panel: grows it into a Vault — 12 kinds of things, 100 each.",
@@ -92,7 +106,7 @@ const RECIPE_ROWS: Array[String] = [
 	"craft_biolume_power_cell|biolume_power_cell|1|Biolume Power Cell|composites|2000|seed_lantern_fern:1,dew_essence:2,bio_pellet:2|||more|Wake lantern-fern spores in dew essence and bio-pellets — power that glows because it is alive.",
 	"craft_prismatic_field_radar|prismatic_field_radar|1|Prismatic Field Radar|composites|4000|resonant_antenna_fan:1,sonar_receiver:1,chitin_housing:1,biolume_power_cell:1|||more|Grow the four subassemblies into one instrument. Tier 2 by the recipe graph — it is built from built things. It rides in the Homestead Helm and pings caves, ruins, and deep shafts on the minimap.",
 	"craft_prismatic_lifefinder|prismatic_lifefinder|1|Prismatic Lifefinder|composites|4000|resonant_antenna_fan:1,biolume_power_cell:1,glow_spore:2,dew_essence:1|||more|Grow the second listening array onto the helm radar — the upgrade that hears the living. The radar itself stays; this is a growth, not a replacement.",
-	"craft_homestead_helm|homestead_helm|1|Homestead Helm|composites|2500|carapace_scale:2,soft_fiber:2,resin_sap:1|||more|Grow the helmet platform from hearthlands country — a shell cap with a band ready for radar. Every lens you ever grind mounts here.",
+	"craft_homestead_helm|homestead_helm|1|Homestead Helm|composites|2500|carapace_scale:2,clean_bone:1,soft_fiber:2,resin_sap:1|||more|Grow the helmet platform from hearthlands country — a shell cap on clean-bone struts, with a band ready for radar. Every lens you ever grind mounts here.",
 	"craft_trail_lens|trail_lens|1|Trail Lens|composites|2000|sunshard:1,resin_sap:1|||more|A sunshard lens in a resin seat: names the family of the country you stand in.",
 	"craft_spore_filter|spore_filter|1|Spore Filter|composites|2000|glow_spore:2,soft_fiber:1,resin_sap:1|||more|Weave glow spore into a living mask: the Hollow's tax stops at the filter.",
 	"craft_biolume_visor|biolume_visor|1|Biolume Visor|composites|2500|sunshard:2,glow_spore:2|||more|Sunshard and glow spore ground together: living light, read through the deepest dark.",
@@ -115,14 +129,14 @@ const RECIPE_ROWS: Array[String] = [
 	"craft_culture_vat|culture_vat|1|Culture Vat|composites|3000|resin_sap:4,soft_fiber:3,basic_compost:2,dew_essence:2||base|stations|Grow a Culture Vat to place with the Bio-Builder: feed it a creature's Sample and the right soup, and it grows the creature — imprinted, and following you. Renewal, the BioForge way.",
 	"craft_vat_kit_rich|vat_kit_rich|1|Rich Culture Kit|composites|2500|bio_pellet:2,resin_sap:2|||more|Apply to a placed Culture Vat from its panel: richens the culture for wild-country creatures and anything that hunts.",
 	"craft_vat_kit_deep|vat_kit_deep|1|Deep Culture Kit|composites|3000|bio_pellet:2,living_thread:1,prismatic_core:1|||more|Apply to a richened Culture Vat from its panel: ripens the culture for the wild country — Tier 3 homes and the variant-gated rares.",
-	"craft_scute_shield|scute_shield|1|Scute Shield|defenses|3000|field_scute:3,resin_sap:2,soft_fiber:2|||defenses|Grow overlapping Boneback scutes onto a root-and-resin frame, worn on the forearm. Tier 1 of the shield line — the Left Hand's wall.",
+	"craft_scute_shield|scute_shield|1|Scute Shield|defenses|3000|field_scute:3,clean_bone:1,resin_sap:2,soft_fiber:2|||defenses|Grow overlapping Boneback scutes onto a clean-bone frame, resin-lashed, worn on the forearm. Tier 1 of the shield line — the Left Hand's wall.",
 	"craft_lantern_shield|lantern_shield|1|Lantern Shield|defenses|4000|hand_lantern_fern:1,scute_shield:1,resin_sap:4,glow_spore:3|||defenses|Grow a Hand Lantern-Fern into the face of a Scute Shield. Tier 2: the wall is unchanged — the tier buys the light. Consumes the lantern and the shield.",
 	"craft_fenback_shield|fenback_shield|1|Fenback Shield|defenses|5000|lantern_shield:1,fen_scute:4,saltglass_shard:2,living_thread:2|||defenses|Grow Scaldback fen-scutes around a Lantern Shield until the ward wraps the bearer. Tier 3, consume-and-keep: the lamp and any spike graft survive the grow.",
 	"craft_plume_charm|plume_charm|1|Plume Charm|composites|4000|fall_plume:1,spire_down:2,soft_fiber:2|||more|Weave a Fall Hawk plume through spire-down until the charm remembers the air. Carried, a fast fall glides instead of dropping.",
 	"craft_banner_post|banner_post|1|Banner Post|composites|4000|banner_fiber:2,kite_pennant:1,gale_straw:2,resin_sap:1||base|home|Grow a tall marker post and hang it with pennant cloth. Placed bare; click it later with any cloth, silk, or wool in hand to dye the banner that cloth's color.",
-	"graft_spikes_scute|scute_shield|1|Spike Graft — Scute Shield|defenses|2500|scute_shield:1,carapace_scale:3,resin_sap:2||graft:scute_shield|defenses|Graft organic thorn spikes across the Scute Shield's face. A Tier 2 addition: strikes landing on the shield answer with thorn damage — minor carried, more braced. The shield stays; the graft is what grows.",
-	"graft_spikes_lantern|lantern_shield|1|Spike Graft — Lantern Shield|defenses|2500|lantern_shield:1,carapace_scale:3,resin_sap:2||graft:lantern_shield|defenses|Graft organic thorn spikes across the Lantern Shield's face — the lamp keeps its seat between the spikes. A Tier 2 addition; the graft survives the shield's later consume-upgrades.",
-	"graft_spikes_fenback|fenback_shield|1|Spike Graft — Fenback Shield|defenses|2500|fenback_shield:1,carapace_scale:3,resin_sap:2||graft:fenback_shield|defenses|Graft organic thorn spikes across the Fenback's wider plates. A Tier 2 addition; spore bursts shed by a braced, grafted Fenback carry thorn-pricks.",
+	"graft_spikes_scute|scute_shield|1|Spike Graft — Scute Shield|defenses|2500|scute_shield:1,clean_bone:2,resin_sap:2||graft:scute_shield|defenses|Graft clean-bone spikes across the Scute Shield's face. A Tier 2 addition: strikes landing on the shield answer with bone-spike damage — minor carried, more braced. The shield stays; the graft is what grows.",
+	"graft_spikes_lantern|lantern_shield|1|Spike Graft — Lantern Shield|defenses|2500|lantern_shield:1,clean_bone:2,resin_sap:2||graft:lantern_shield|defenses|Graft clean-bone spikes across the Lantern Shield's face — the lamp keeps its seat between the spikes. A Tier 2 addition; the graft survives the shield's later consume-upgrades.",
+	"graft_spikes_fenback|fenback_shield|1|Spike Graft — Fenback Shield|defenses|2500|fenback_shield:1,clean_bone:2,resin_sap:2||graft:fenback_shield|defenses|Graft clean-bone spikes across the Fenback's wider plates. A Tier 2 addition; spore bursts shed by a braced, grafted Fenback carry bone-pricks.",
 	"set_lodestone_scute|scute_shield|1|Set Lodestone — Scute Shield|defenses|2500|scute_shield:1,lodestone_plate:2,carapace_scale:3,resin_sap:3||lodestone:scute_shield|defenses|Set lodestone plates into the Scute Shield: the shield gains the pull — worn, drops drift to you from nine meters; braced, from thirteen.",
 	"set_lodestone_lantern|lantern_shield|1|Set Lodestone — Lantern Shield|defenses|2500|lantern_shield:1,lodestone_plate:2,carapace_scale:3,resin_sap:3||lodestone:lantern_shield|defenses|Set lodestone plates into the Lantern Shield: the shield gains the pull — worn, drops drift to you from nine meters; braced, from thirteen.",
 	"set_lodestone_fenback|fenback_shield|1|Set Lodestone — Fenback Shield|defenses|2500|fenback_shield:1,lodestone_plate:2,carapace_scale:3,resin_sap:3||lodestone:fenback_shield|defenses|Set lodestone plates into the Fenback Shield: the shield gains the pull — worn, drops drift to you from nine meters; braced, from thirteen.",
