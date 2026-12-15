@@ -306,7 +306,7 @@ const ITEM_ROWS: Array[String] = [
 	"leviathan_hide|Leviathan Hide|raw|#b45309|rare|99|Layers|plate|Dune Whale hide — sand-kept leather from the whale that swims the dunes.",
 	"lake_jelly|Lake Jelly|raw|#4ade80|rare|99|Droplet|orb|The deep ponds' own gel, carried up from the black water where the Lake Jelly fungus lights the reefs — the Gloom Gel's abyssal grade.",
 	"sedge_egg|Sedge Egg|raw|#fef3c7|common|99|Egg|orb|An egg from the reeds — the roster's first, laid plainly by a bird that is basically a chicken and accepts the compliment.",
-	"clean_bone|Clean Bone|raw|#f5f5f4|uncommon|99|Bone|chunk|Bone picked clean in an owl's pellet and left at the roost — the economy's strangest door, kept by the Grave Owl.",
+	"clean_bone|Clean Bone|raw|#f5f5f4|uncommon|99|Bone|chunk|Bone picked clean in an owl's pellet and left at the roost — the economy's strangest door, kept by the Grave Owl. Or knit from bone meal and resin in the forge: grown stock, same clean grain.",
 	"silver_scale|Silver Scale|raw|#e2e8f0|rare|99|Zap|plate|A Silverfin scale — conductive, mirror-bright: the storm country's contact metal, shed by a living fish into living hands.",
 	"gloom_gel|Gloom Gel|raw|#7c3aed|uncommon|99|Droplets|orb|The Gloom Slug's slime, gathered where it crawled — faintly luminous for hours after. A slug is a gel it makes, not a gel it is.",
 	"lodestone_plate|Lodestone Plate|raw|#57534e|rare|99|Shield|plate|A plate of grown iron from a Lodestone Hound's back, still faintly magnetic — dropped tools lean toward it on the workbench. The hound grew it out of the dunes; the dunes want it back.",
