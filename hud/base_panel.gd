@@ -50,6 +50,9 @@ func _ready() -> void:
 	title_row.add_child(_title_label)
 	var close_button := Button.new()
 	close_button.text = "Close"
+	close_button.icon = BioForgeHudIcons.icon(
+		"close", Color(0.95, 0.65, 0.65))
+	close_button.expand_icon = true
 	close_button.custom_minimum_size = Vector2(96, 44)
 	close_button.pressed.connect(close)
 	title_row.add_child(close_button)

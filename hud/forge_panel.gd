@@ -1,5 +1,16 @@
 class_name BioForgeForgePanel
 extends PanelContainer
+
+## Shelf tab faces (hud_icons.gd), one per forge tab —
+## the gauntlet tab wears the glove's sparkles, seeds
+## the sprout, storage the box, and so on.
+const TAB_FACES := {
+	"all": "sparkles", "gauntlet": "hand",
+	"helmet": "helmet", "boots": "boots",
+	"shield": "shield", "storage": "box",
+	"seeds": "sprout", "fertilizers": "droplet",
+	"composites": "leaf", "base": "hammer",
+}
 ## The Bio-Forge Workstation screen — slice 8 batch 2.
 ##
 ## Web shape (BioForgeModal.tsx), Godot dress: title +
@@ -75,6 +86,9 @@ func _ready() -> void:
 	title_row.add_child(title)
 	var close_button := Button.new()
 	close_button.text = "Close [B]"
+	close_button.icon = BioForgeHudIcons.icon(
+		"close", Color(0.95, 0.65, 0.65))
+	close_button.expand_icon = true
 	close_button.pressed.connect(close)
 	title_row.add_child(close_button)
 	_access_label = Label.new()
@@ -196,6 +210,10 @@ func _render_tabs() -> void:
 		var tab_id := String(tab[0])
 		var button := Button.new()
 		button.text = String(tab[1])
+		button.icon = BioForgeHudIcons.icon(
+			String(TAB_FACES.get(tab_id, "sparkles")),
+			Color(0.55, 0.90, 1.0))
+		button.expand_icon = true
 		button.toggle_mode = true
 		button.button_pressed = tab_id == _tab_id
 		button.pressed.connect(func() -> void:
@@ -281,6 +299,11 @@ func _recipe_button(recipe: Dictionary) -> Button:
 		+ str(_forge.access_tier(recipe)) + "  ·  " + state
 	var def := BioForgeItemData.def_of(
 		String(recipe["output_id"]))
+	button.icon = BioForgeHudIcons.icon(
+		"box" if String(def.get("category", "")) == "structure"
+		else "sprout" if String(def.get("category", "")) == "seed"
+		else "leaf", def.get("color", Color.WHITE))
+	button.expand_icon = true
 	button.add_theme_color_override(
 		"font_color", def.get("color", Color.WHITE))
 	button.pressed.connect(func() -> void:
@@ -366,6 +389,10 @@ func _render_detail() -> void:
 	var crafting := not _craft_pending_id.is_empty()
 	craft_button.text = "Synthesizing…" if crafting \
 		else "Synthesize"
+	craft_button.icon = BioForgeHudIcons.icon(
+		"sparkles", Color(0.55, 1.0, 0.85))
+	craft_button.expand_icon = true
+	BioForgeHudStyle.dress(craft_button, Color(0.25, 0.85, 0.60))
 	craft_button.disabled = not reason.is_empty() or crafting
 	craft_button.custom_minimum_size.y = 48.0
 	var recipe_id := String(recipe["id"])
@@ -384,6 +411,9 @@ func _render_detail() -> void:
 		var blueprint_button := Button.new()
 		blueprint_button.text = "Select blueprint — " \
 			+ String(def.get("name", recipe["output_id"]))
+		blueprint_button.icon = BioForgeHudIcons.icon(
+			"hammer", Color(0.75, 0.60, 1.0))
+		blueprint_button.expand_icon = true
 		blueprint_button.custom_minimum_size.y = 48.0
 		var output_id := String(recipe["output_id"])
 		blueprint_button.pressed.connect(func() -> void:
@@ -409,6 +439,9 @@ func _maybe_grow_button(
 	var button := Button.new()
 	button.text = "Grow prerequisites for " \
 		+ String(item_def.get("name", item_id))
+	button.icon = BioForgeHudIcons.icon(
+		"sprout", item_def.get("color", Color.WHITE))
+	button.expand_icon = true
 	var recipe_id := String(recipe["id"])
 	button.pressed.connect(func() -> void:
 		grow_requested.emit(recipe_id, item_id)

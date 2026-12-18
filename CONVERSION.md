@@ -649,9 +649,13 @@ new features; terrain PARKED, grid-look stays for now):
       hand-b.png (panel teaching). Next: itch/Steam.
 - [ ] 10. itch page update / Steam decision.
 
-Status as of 2026-12-14: slices 1-6 + parity P2-P6 + slice 8 batches 1-6 + slice 9 saves/settings/exports + slice 7 pens + Player's Hand landed on wip — parity complete, pens and dial built, itch/Steam next; earlier slices 1-6 landed (74ba0b6,
+Status as of 2026-12-14: slices 1-6 + parity P2-P6 + slice 8 batches 1-6 + slice 9 saves/settings/exports + slice 7 pens + Player's Hand landed — parity complete, pens and dial built; earlier slices 1-6 landed (74ba0b6,
 b1518c6, 78b6861, 7e3b145, 11 family landings ending 61a0545,
-slice 6 a5314b4+b59154d); main holds only the initial commit.
+slice 6 a5314b4+b59154d). FIRST wip→main merge done 2026-12-14 on
+Adam's word: PR #1, main e8c5d63, tree identical to wip 1c01f52.
+Next: export templates (web/.exe/.apk — presets parse, templates
+missing on this machine), then itch/Steam decision (slice 10);
+itch copy still serves the stale October web build.
 Glow pass landed 2026-12-13 (see known gaps). PARITY RULE
 (Adam, 2026-12-13): get the Godot build back to the web
 version's state before slice 7 — no new features on a world
@@ -718,3 +722,192 @@ tracker home over repo copy, local over Drive mirrors.
   solid.
 - No swim/dive/steam/Brownian motion flavors yet; pond/river
   species deal nowhere until landforms exist.
+
+## Godot 4.8 upgrade + first exports (2026-12-14, Adam's word)
+- Godot 4.8-stable editor + export templates fetched from official
+  GitHub releases (godotengine/godot 4.8-stable); templates installed
+  ~/.local/share/godot/export_templates/4.8.stable/. Project upgraded
+  4.7 -> 4.8: import clean, boot 300 frames exit 0 zero errors, only
+  change project.godot features stamp. GDScript project; .NET change
+  does not apply.
+- Builds local under ~/workspace/bioforge-godot/builds/ (NOT uploaded
+  anywhere; Adam's word gates itch/Steam):
+  - Web: builds/web/index.html + wasm 32.0 MB, pck 0.93 MB.
+    variant/thread_support=false = single-threaded build, no
+    COOP/COEP headers needed; itch.io compatible as-is.
+    itch zip builds/bioforge-godot-web.zip 10.6 MB, contents at root.
+  - Windows: builds/windows/BioForge.exe 104.4 MB (PE32+ x86-64
+    verified) + BioForge.pck 0.93 MB. Boot not testable here.
+  - Android: BLOCKED, named exactly — no Java SDK, no Android SDK
+    (platform-tools), no debug keystore on this machine. Preset +
+    templates ready; toolchain install is the remaining step.
+- Note: untracked profile_sim.gd in the clone got packed into builds
+  (harmless dev script, not referenced by main). Exclude or delete
+  before a public build if Adam wants a clean pack.
+- Clean rebuild 2026-12-14: profile_sim.gd (+ .uid) moved out of the
+  clone to ~/workspace/bioforge-godot/scratch/profile_sim_backup/
+  (preserved for the deferred optimization pass, not deleted).
+  Re-exported web + Windows to builds-clean/; both .pck files verified
+  free of profile_sim (strings check). Clean itch zip:
+  builds-clean/bioforge-godot-web-clean.zip (contents at root).
+  Builds still local only; merge of the 4.8 stamp and any itch upload
+  await Adam's word (choices presented 2026-12-14).
+
+## Recipe-sense obvious fixes (2026-12-14, Adam's word)
+- Audits: ~/workspace/blender-proof/SHELF-RECIPE-AUDIT.md +
+  RECIPE-SENSE-AUDIT.md (48 sense / 34 stretch / 6 don't).
+  Applied the 10 minimal swaps, existing items only, 15 recipe
+  lines in items/recipe_data.gd: Chitin-Glass Wall pays
+  carapace+saltglass; root furniture/bed pay heartwood/ironwood;
+  Yield Fertilizer bone_meal+pellets+dew (carapace freed);
+  Memorial heartwood posts + saltglass (resin masonry gone);
+  Taming Lure sweet_nectar; Lantern-Fern Lamp seed+compost;
+  Spore-Canopy glow_spore; Vine Ladder mouth_vine cutting;
+  dew tax dropped (sample rack, woven pouch), Quicksteps
+  carapace sole; Holding Pen pellets -> basic_compost (feed
+  stays runtime trough cost). 14 copy lines made honest
+  (pouch Ribbon-Moss, helm radar band, BioTunnel pellet-fed
+  growth). All swap ingredients verified obtainable.
+- Tier movements: Holding Pen + Lantern-Fern Lamp tier 1 -> 2
+  (basic_compost has a producer recipe); both still
+  synthesizer-craftable. All other swapped recipes stay tier 1.
+- NOT applied, awaiting Adam's pin: new materials
+  (Thorn/Briar, Membrane, tendon), clean_bone spending on
+  singular pieces (forge/helm/husk/shield), art edits.
+- Web recipes unchanged — Godot book now diverges from web
+  on these 15 lines by design.
+
+## Clean bone production + bone spending (2026-12-14, Adam's word)
+- Adam: "allow clean bone to be produced like you suggest."
+  New recipe craft_clean_bone: bone_meal:2 + resin_sap:1 ->
+  clean_bone:1 (counts DRAFT for pin pass), tier 1, Base
+  Supplies / Building Materials shelf. Fiction: meal and
+  resin knit in the synthesizer into bone stock — grown,
+  not gathered. Grave Owl shed (1800 s) stays the wild door;
+  clean_bone item copy now names both doors.
+- Bone spending on singular pieces (shelf audit option c):
+  Bio-Forge Station clean_bone:2 + cinder_scale:1 heat
+  (resin/fiber halved, dew dropped — ribcage + crucible
+  heart paid); Homestead Helm +clean_bone:1 (bone struts);
+  Slumber Husk +clean_bone:1 (ribcage spine); Scute Shield
+  +clean_bone:1 (radial bone frame; Lantern/Fenback consume
+  upward, bone carried); spike grafts x3 carapace_scale:3 ->
+  clean_bone:2 (spike shape paid, copy thorn -> bone-spike).
+- Refinement (Adam, same evening): bone belongs to the
+  gauntlet FRAME (canonical bone wrist ribs), not sprinkled
+  across tool modules — modules pay for what they are
+  (glove fiber, scanner lens, trowel heartwood, solvent
+  sac/resin, lure sweet, builder fiber, striker spike only
+  where art/copy says spike). No base gauntlet recipe exists
+  (starting gear), so frame bone is a named seam until one
+  does. Field Synthesizer unchanged.
+- Supply arithmetic: one-off bone demand = forge 2 + helm 1
+  + husk 1 + scute 1 + one spike graft 2 + sentinel 2
+  (pre-existing) = 9 clean_bone = 18 bone_meal + 9 resin_sap
+  grown, or any mix with owl shed. Bone_meal supply: Marrow
+  Deer shed (240 s cadence in interaction data) + gravebloom
+  harvest 2-3 per harvest — roughly 6-9 gravebloom harvests
+  or a penned deer pair's sheds cover the whole singular set.
+  No bulk piece spends bone, so demand does not scale with
+  building.
+- Tier movements: production tier 1. Forge, helm, sentinel
+  access tier 1 -> 2 (clean_bone now has a producer; all
+  still synthesizer-craftable, tier < 3). Husk stays 2.
+  Shield line access pins unchanged (1/2/3); graft graph
+  tiers rise, access pins hold. Nothing unreachable.
+- Verification: Godot 4.8 --import clean; boot 300 frames
+  exit 0 zero errors unpiped; throwaway driven test book
+  89/89 + craft 10/10 (production + every spending line),
+  deleted before push.
+- NOT in scope: briar/membrane new materials, bulk art
+  edits (wall/floor/quicksteps/hearthpod bone -> rootwood).
+- Web recipes unchanged — divergence grows by these lines.
+
+## Stretch-recipe pass: copy + cheapness (2026-12-14, Adam's word)
+- Adam: "Unless we discover the other stretch items are way
+  too cheap to make, it seems prudent to adjust the
+  sentences likely." Cheapness check first, copy second.
+- WAY too cheap (ingredient additions, counts DRAFT):
+  Field Synthesizer +prismatic_core:1 (remote tier 1-2
+  crafting had no core/heart; peers pay cores for less),
+  Saltglass Pane +soft_fiber:1 (frame was from nothing),
+  Hutch Growth Kit +bio_pellet:1 (nutrient unpaid).
+  Everything else priced within peer range — modules 3-5
+  units, bulk walls/floors cheap by design.
+- Copy sentences (23 lines): dew's life-water role stated
+  where kept (solvent tank, root-bed living-soft, vat
+  dew-kept, lifefinder warmth); named materials softened
+  to what is paid (briar fence/gate/pen/barb, bitterthorn
+  ward, root-tile floor, saltglass frame); anatomy
+  explained (iris petal blades, hearthpod fermentation,
+  spit-pod pressure, rucksack fiber flesh, storage-pod
+  ribs, biotunnel throat, deep tunnel significance).
+  No new promises; no mechanics claimed that don't exist.
+- Stretches remaining, named: briar/thorn and membrane
+  vocabulary still wants new items (Adam's pin pending) —
+  names Briar Fence/Gate/Barb, Bitterthorn Ward, Holding
+  Pen ring, vat/rucksack/tunnel flesh read honest now but
+  would read exact with briar + membrane items. Deep
+  BioTunnel stays significance-priced by design (gift).
+- Tier movements: none (added ingredients are raw, no
+  producer recipes). Verified access tiers printed.
+- Verification: Godot 4.8 --import clean; boot 300 frames
+  exit 0 zero errors unpiped; throwaway driven test 32/32
+  (book parses, changed ingredients exist, synthesizer
+  core paid, tiers), deleted before push.
+- Web recipes unchanged — divergence grows by these lines.
+
+## Gauntlet icons + button dress (2026-12-18, Adam's catch)
+- Adam: "I noticed we lost our gauntlet icons in Godot.
+  And the buttons need help." Diagnosis: web HUD.tsx
+  tiles wear emoji faces (sparkles/magnifier/sprout/
+  droplet/honey/crane/dagger-or-target, lock when the
+  module is ungrafted) in per-tool colours on glass
+  tiles; the Godot bar shipped bare text ("1 GLOVE")
+  in the engine's default grey theme, as did every
+  other button. Icon names survived as item data;
+  faces never landed.
+- hud/hud_icons.gd: the web faces redrawn as drawn
+  shapes into cached ImageTextures (Godot's default
+  font has no colour emoji — text emoji would box).
+  30 faces: 7 tools + lock, Left Hand shield/lantern/
+  hand, quick-nav backpack/hammer/save/gear, touch
+  move/jump/brace/use, chevrons, and panel seeds
+  (play/dice/trash/cloud/download/close/check/book/
+  volume/helmet/boots/leaf/box).
+- Tool tiles: face + "1 GLOVE" caption, web colours
+  and descriptor words as tooltips, lock face +
+  locked tooltip on ungrafted slots, active tile lit
+  in its tool colour, slot 7 wears target/dagger by
+  drawn kind (main passes it). Left Hand tile wears
+  shield/lantern/hand face by held kind.
+- hud/hud_style.gd: one glass Theme for every button
+  in the HUD and its panels (forge/base/options/
+  start inherit on entry, including rebuilt rows),
+  plus labels, LineEdit/TextEdit, sliders, scrollbars,
+  separators, PanelContainer, ProgressBar, tooltips —
+  the gray-plain sweep. Accent dress per verb (forge
+  cyan, pouch emerald, brace rose...). Floating labels
+  (prompt/readout/blueprint/carry/radar) get glass
+  backing; radar backing hides when empty. Pouch rows
+  and forge recipe/tab buttons wear item-coloured
+  faces; options toggles check/volume vs close;
+  start screen play/dice/cloud/trash faces.
+- Verified: Godot 4.8 import clean 0 script errors;
+  throwaway driven test PASS (every face paints,
+  cache identity, lock/target/sprout tile faces,
+  locked tooltip, theme coverage, forge panel themed),
+  deleted before push; boot 300 frames exit 0;
+  Xvfb screenshot proof eyeballed (tiles, locks,
+  Left Hand shield, quick-nav, pouch rows) — caught
+  and fixed empty radar glass, Left Hand caption
+  squeezing its face out, pouch panel overlapping
+  session seats. Proof images local:
+  ~/workspace/bioforge-godot/hud-proof.png +
+  hud-icons-proof.png (contact sheet).
+- Misses: faces are drawn approximations, not the
+  web emoji/lucide art; descriptor is tooltip-only
+  (web hover/flash panel not ported); consumable
+  count badges on tiles not ported; GUI on Adam's
+  laptop unclicked. Itch copy remains the October
+  web build (stale reminder stands).

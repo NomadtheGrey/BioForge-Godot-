@@ -8,6 +8,14 @@ extends CanvasLayer
 ## deliberately simple DRAFT parity: drag on the open screen to
 ## look, hold MOVE to walk forward, tap JUMP to hop. Desktop mouse
 ## capture remains the more precise path, never the only path.
+##
+## Faces + dress (2026-12-18, Adam: "we lost our gauntlet
+## icons in Godot, and the buttons need help"): the web
+## tiles' emoji faces and glass dress are restored via
+## hud/hud_icons.gd (drawn faces, no emoji-font gamble)
+## and hud/hud_style.gd (one Theme for every button in
+## the HUD and its panels). Tool rows below carry the
+## web HUD.tsx faces, colours, and descriptor words.
 
 signal touch_move_changed(active: bool)
 signal touch_look(relative: Vector2)
@@ -43,6 +51,34 @@ var _blueprint_label: Label
 var _carry_banner: HBoxContainer
 var _carry_label: Label
 var _tool_buttons: Array[Button] = []
+var _tool_icons: Array[TextureRect] = []
+var _tool_captions: Array[Label] = []
+
+## Gauntlet tile rows, web HUD.tsx verbatim: face name
+## (hud_icons.gd), short caption, full name, descriptor
+## words, tile colour. Order is the web key order 1-7,
+## matching BioForgeTools.SLOTS.
+const TOOL_TILES: Array = [
+	["sparkles", "GLOVE", "Harvest Glove",
+		"Gentle non-lethal botanical extraction", "#2dd4bf"],
+	["scan", "SCAN", "Bio-Scanner",
+		"Scan lifeforms to discover lore & codex traits",
+		"#38bdf8"],
+	["sprout", "TROWEL", "Planter Trowel",
+		"Plants your planting stock and applies growth "
+		+ "fertilizers", "#4ade80"],
+	["droplet", "SOLVENT", "Solvent Sprayer",
+		"Dissolves structures back into their kit, plants "
+		+ "into planting stock", "#f43f5e"],
+	["honey", "LURE", "Taming Lure",
+		"Offer sweet nectar or bait to domesticate wildlife",
+		"#f59e0b"],
+	["hammer", "BUILD", "Bio-Builder",
+		"Grow interlocking living structures", "#a855f7"],
+	["dagger", "STRIKE", "Striker",
+		"The Striker slot — grow a Briar Barb or a Spit Pod "
+		+ "at the Bio-Forge", "#facc15"],
+]
 var _tool_readout: Label
 var _left_hand_button: Button
 var _brace_button: Button
@@ -53,6 +89,20 @@ var _session_buttons: Array[Button] = []
 
 
 func _ready() -> void:
+	# One dress for every button (hud_style.gd): scene
+	# children now, panels main adds later on entry.
+	for child: Node in get_children():
+		if child is Control:
+			(child as Control).theme = BioForgeHudStyle.theme()
+	child_entered_tree.connect(_on_child_entered)
+	_move_button.icon = BioForgeHudIcons.icon(
+		"move", Color(0.45, 0.95, 0.85))
+	_move_button.expand_icon = true
+	BioForgeHudStyle.dress(_move_button, Color(0.20, 0.85, 0.75))
+	_jump_button.icon = BioForgeHudIcons.icon(
+		"jump", Color(0.55, 0.85, 1.0))
+	_jump_button.expand_icon = true
+	BioForgeHudStyle.dress(_jump_button, Color(0.35, 0.65, 1.0))
 	_health_bar.min_value = 0.0
 	_health_bar.max_value = 100.0
 	_health_bar.value = 100.0
@@ -80,9 +130,15 @@ func _ready() -> void:
 	_prompt.add_theme_font_size_override("font_size", 20)
 	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_prompt.visible = false
+	_prompt.add_theme_stylebox_override(
+		"normal", BioForgeHudStyle.glass_box(Color(0.30, 0.90, 0.60)))
 	add_child(_prompt)
 	_use_button = Button.new()
 	_use_button.text = "USE"
+	_use_button.icon = BioForgeHudIcons.icon(
+		"hand", Color(0.55, 1.0, 0.80))
+	_use_button.expand_icon = true
+	BioForgeHudStyle.dress(_use_button, Color(0.30, 0.90, 0.60))
 	_use_button.anchor_left = 1.0
 	_use_button.anchor_right = 1.0
 	_use_button.anchor_top = 1.0
@@ -105,7 +161,7 @@ func _ready() -> void:
 	_pouch_panel.anchor_right = 1.0
 	_pouch_panel.offset_left = -340.0
 	_pouch_panel.offset_right = -24.0
-	_pouch_panel.offset_top = 96.0
+	_pouch_panel.offset_top = 248.0
 	_pouch_panel.offset_bottom = 560.0
 	_pouch_panel.visible = false
 	var pouch_style := StyleBoxFlat.new()
@@ -129,10 +185,15 @@ func _ready() -> void:
 	_pouch_title.add_theme_font_size_override("font_size", 20)
 	_pouch_lines.add_child(_pouch_title)
 	var pouch_button := Button.new()
-	pouch_button.text = "POUCH"
+	pouch_button.text = "POUCH [I]"
+	pouch_button.icon = BioForgeHudIcons.icon(
+		"backpack", Color(0.40, 0.95, 0.60))
+	pouch_button.expand_icon = true
+	pouch_button.tooltip_text = "Your pouch — everything you carry"
+	BioForgeHudStyle.dress(pouch_button, Color(0.20, 0.80, 0.45))
 	pouch_button.anchor_left = 1.0
 	pouch_button.anchor_right = 1.0
-	pouch_button.offset_left = -154.0
+	pouch_button.offset_left = -184.0
 	pouch_button.offset_right = -24.0
 	pouch_button.offset_top = 24.0
 	pouch_button.offset_bottom = 72.0
@@ -143,10 +204,15 @@ func _ready() -> void:
 	# [B]" / touch "Forge" — the screen opens anywhere,
 	# the tether gates the craft (items/forge.gd).
 	var forge_button := Button.new()
-	forge_button.text = "FORGE"
+	forge_button.text = "FORGE [B]"
+	forge_button.icon = BioForgeHudIcons.icon(
+		"hammer", Color(0.40, 0.85, 1.0))
+	forge_button.expand_icon = true
+	forge_button.tooltip_text = "The Bio-Forge — grow gear and structures"
+	BioForgeHudStyle.dress(forge_button, Color(0.20, 0.70, 0.95))
 	forge_button.anchor_left = 1.0
 	forge_button.anchor_right = 1.0
-	forge_button.offset_left = -154.0
+	forge_button.offset_left = -184.0
 	forge_button.offset_right = -24.0
 	forge_button.offset_top = 80.0
 	forge_button.offset_bottom = 128.0
@@ -158,10 +224,15 @@ func _ready() -> void:
 	# Save + sound + options top-right; here SAVE and
 	# OPTIONS stack under FORGE, same verbs as F5 / O.
 	var save_button := Button.new()
-	save_button.text = "SAVE"
+	save_button.text = "SAVE [F5]"
+	save_button.icon = BioForgeHudIcons.icon(
+		"save", Color(0.75, 0.85, 0.95))
+	save_button.expand_icon = true
+	save_button.tooltip_text = "Save this world now"
+	BioForgeHudStyle.dress(save_button, Color(0.50, 0.65, 0.80))
 	save_button.anchor_left = 1.0
 	save_button.anchor_right = 1.0
-	save_button.offset_left = -154.0
+	save_button.offset_left = -184.0
 	save_button.offset_right = -24.0
 	save_button.offset_top = 136.0
 	save_button.offset_bottom = 184.0
@@ -171,10 +242,15 @@ func _ready() -> void:
 	add_child(save_button)
 	_session_buttons.append(save_button)
 	var options_button := Button.new()
-	options_button.text = "OPTIONS"
+	options_button.text = "OPTIONS [O]"
+	options_button.icon = BioForgeHudIcons.icon(
+		"gear", Color(0.80, 0.85, 0.95))
+	options_button.expand_icon = true
+	options_button.tooltip_text = "Panels, sound, and settings"
+	BioForgeHudStyle.dress(options_button, Color(0.55, 0.60, 0.75))
 	options_button.anchor_left = 1.0
 	options_button.anchor_right = 1.0
-	options_button.offset_left = -154.0
+	options_button.offset_left = -184.0
 	options_button.offset_right = -24.0
 	options_button.offset_top = 192.0
 	options_button.offset_bottom = 240.0
@@ -202,7 +278,10 @@ func _ready() -> void:
 	_blueprint_bar.add_theme_constant_override("separation", 8)
 	add_child(_blueprint_bar)
 	var prev_button := Button.new()
-	prev_button.text = "◀"
+	prev_button.icon = BioForgeHudIcons.icon(
+		"chevron_left", Color(0.85, 0.95, 1.0))
+	prev_button.expand_icon = true
+	prev_button.tooltip_text = "Previous blueprint"
 	prev_button.custom_minimum_size = Vector2(56, 48)
 	prev_button.add_theme_font_size_override("font_size", 20)
 	prev_button.pressed.connect(func() -> void:
@@ -214,9 +293,14 @@ func _ready() -> void:
 		HORIZONTAL_ALIGNMENT_CENTER
 	_blueprint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_blueprint_label.add_theme_font_size_override("font_size", 18)
+	_blueprint_label.add_theme_stylebox_override(
+		"normal", BioForgeHudStyle.glass_box(Color(0.65, 0.45, 0.95)))
 	_blueprint_bar.add_child(_blueprint_label)
 	var next_button := Button.new()
-	next_button.text = "▶"
+	next_button.icon = BioForgeHudIcons.icon(
+		"chevron_right", Color(0.85, 0.95, 1.0))
+	next_button.expand_icon = true
+	next_button.tooltip_text = "Next blueprint"
 	next_button.custom_minimum_size = Vector2(56, 48)
 	next_button.add_theme_font_size_override("font_size", 20)
 	next_button.pressed.connect(func() -> void:
@@ -240,6 +324,8 @@ func _ready() -> void:
 	_carry_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_carry_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_carry_label.add_theme_font_size_override("font_size", 17)
+	_carry_label.add_theme_stylebox_override(
+		"normal", BioForgeHudStyle.glass_box(Color(0.95, 0.70, 0.30)))
 	_carry_banner.add_child(_carry_label)
 	var cancel_button := Button.new()
 	cancel_button.text = "Put it back"
@@ -259,25 +345,53 @@ func _ready() -> void:
 	bar.anchor_right = 0.5
 	bar.anchor_top = 1.0
 	bar.anchor_bottom = 1.0
-	bar.offset_left = -350.0
-	bar.offset_right = 350.0
-	bar.offset_top = -104.0
-	bar.offset_bottom = -56.0
+	bar.offset_left = -340.0
+	bar.offset_right = 340.0
+	bar.offset_top = -118.0
+	bar.offset_bottom = -50.0
 	bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	bar.add_theme_constant_override("separation", 6)
 	add_child(bar)
-	var short_names := ["GLOVE", "SCAN", "TROWEL", "SOLVENT",
-		"LURE", "BUILD", "STRIKE"]
-	for index in range(short_names.size()):
+	for index in range(TOOL_TILES.size()):
+		var row: Array = TOOL_TILES[index]
+		var accent := Color.html(String(row[4]))
 		var button := Button.new()
-		button.text = str(index + 1) + " " + short_names[index]
-		button.custom_minimum_size = Vector2(94, 44)
-		button.add_theme_font_size_override("font_size", 15)
+		button.custom_minimum_size = Vector2(88, 68)
+		button.tooltip_text = String(row[2]) + " [" \
+			+ str(index + 1) + "]\n" + String(row[3])
+		BioForgeHudStyle.dress_tile(button, accent, false, true)
+		var face := TextureRect.new()
+		face.texture = BioForgeHudIcons.icon(
+			String(row[0]), accent)
+		face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		face.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		face.offset_left = -19.0
+		face.offset_right = 19.0
+		face.offset_top = 5.0
+		face.offset_bottom = 43.0
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		button.add_child(face)
+		var caption := Label.new()
+		caption.text = str(index + 1) + " " + String(row[1])
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		caption.add_theme_font_size_override("font_size", 12)
+		caption.add_theme_color_override("font_color",
+			Color(0.88, 0.93, 1.0))
+		caption.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		caption.offset_left = -44.0
+		caption.offset_right = 44.0
+		caption.offset_top = -24.0
+		caption.offset_bottom = -4.0
+		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		button.add_child(caption)
 		var slot_index := index
 		button.pressed.connect(func() -> void:
 			tool_selected.emit(slot_index))
 		bar.add_child(button)
 		_tool_buttons.append(button)
+		_tool_icons.append(face)
+		_tool_captions.append(caption)
 	_tool_readout = Label.new()
 	_tool_readout.anchor_left = 0.5
 	_tool_readout.anchor_right = 0.5
@@ -285,24 +399,32 @@ func _ready() -> void:
 	_tool_readout.anchor_bottom = 1.0
 	_tool_readout.offset_left = -350.0
 	_tool_readout.offset_right = 350.0
-	_tool_readout.offset_top = -140.0
-	_tool_readout.offset_bottom = -108.0
+	_tool_readout.offset_top = -152.0
+	_tool_readout.offset_bottom = -122.0
 	_tool_readout.horizontal_alignment = \
 		HORIZONTAL_ALIGNMENT_CENTER
 	_tool_readout.add_theme_font_size_override("font_size", 16)
 	_tool_readout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tool_readout.add_theme_stylebox_override(
+		"normal", BioForgeHudStyle.glass_box(Color(0.25, 0.75, 0.85)))
 	add_child(_tool_readout)
 	# Left Hand tile (batch 4): tap cycles owned pieces
 	# forward — the touch path for CTRL+wheel. The tile
 	# names the held piece and its state word.
 	_left_hand_button = Button.new()
 	_left_hand_button.text = "LEFT HAND — empty"
+	_left_hand_button.icon = BioForgeHudIcons.icon(
+		"hand", Color(0.62, 0.70, 0.80))
+	_left_hand_button.expand_icon = true
+	_left_hand_button.tooltip_text = "Left Hand — click or Ctrl+wheel to cycle the hand"
+	BioForgeHudStyle.dress(_left_hand_button,
+		Color(0.45, 0.55, 0.68))
 	_left_hand_button.anchor_top = 1.0
 	_left_hand_button.anchor_bottom = 1.0
 	_left_hand_button.offset_left = 24.0
-	_left_hand_button.offset_right = 264.0
-	_left_hand_button.offset_top = -196.0
-	_left_hand_button.offset_bottom = -132.0
+	_left_hand_button.offset_right = 324.0
+	_left_hand_button.offset_top = -220.0
+	_left_hand_button.offset_bottom = -156.0
 	_left_hand_button.add_theme_font_size_override("font_size", 16)
 	_left_hand_button.pressed.connect(func() -> void:
 		left_hand_tapped.emit())
@@ -311,6 +433,11 @@ func _ready() -> void:
 	# right mouse drives. Shown while a shield is held.
 	_brace_button = Button.new()
 	_brace_button.text = "BRACE"
+	_brace_button.icon = BioForgeHudIcons.icon(
+		"shield", Color(1.0, 0.55, 0.65))
+	_brace_button.expand_icon = true
+	_brace_button.tooltip_text = "Hold to raise the shield"
+	BioForgeHudStyle.dress(_brace_button, Color(0.95, 0.35, 0.45))
 	_brace_button.anchor_left = 1.0
 	_brace_button.anchor_right = 1.0
 	_brace_button.anchor_top = 1.0
@@ -351,23 +478,58 @@ func _ready() -> void:
 	_radar_label.offset_bottom = 254.0
 	_radar_label.add_theme_font_size_override("font_size", 15)
 	_radar_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_radar_label.visible = false
+	_radar_label.add_theme_stylebox_override(
+		"normal", BioForgeHudStyle.glass_box(Color(0.35, 0.85, 0.95)))
 	add_child(_radar_label)
 
 
 ## Left Hand tile text + BRACE visibility from main.
-func set_left_hand(text: String, shield_held: bool) -> void:
-	_left_hand_button.text = text
+## The tile wears the held thing's face, web parity:
+## shield rose, lantern cyan, empty hand slate.
+func set_left_hand(text: String, shield_held: bool,
+		held_kind: String = "") -> void:
+	# Caption is the held piece alone — the full
+	# "LEFT HAND —" prefix squeezed the face out of
+	# the tile; the tooltip carries the full label.
+	_left_hand_button.text = text.trim_prefix(
+		"LEFT HAND — ") if not text.ends_with("empty") \
+		else text
+	_left_hand_button.tooltip_text = text \
+		+ " — click or Ctrl+wheel to cycle the hand"
 	_brace_button.visible = shield_held
+	if shield_held:
+		_left_hand_button.icon = BioForgeHudIcons.icon(
+			"shield", Color(1.0, 0.55, 0.65))
+		BioForgeHudStyle.dress(_left_hand_button,
+			Color(0.95, 0.35, 0.45))
+	elif held_kind == "lantern":
+		_left_hand_button.icon = BioForgeHudIcons.icon(
+			"lantern", Color(0.40, 0.90, 1.0))
+		BioForgeHudStyle.dress(_left_hand_button,
+			Color(0.20, 0.75, 0.95))
+	else:
+		_left_hand_button.icon = BioForgeHudIcons.icon(
+			"hand", Color(0.62, 0.70, 0.80))
+		BioForgeHudStyle.dress(_left_hand_button,
+			Color(0.45, 0.55, 0.68))
 
 
 ## Stance hint/button, "" hides it.
 func set_stance_hint(text: String) -> void:
 	_stance_button.text = text
 	_stance_button.visible = not text.is_empty()
+	_stance_button.icon = BioForgeHudIcons.icon(
+		"droplet" if text.to_lower().contains("swim")
+		else "move", Color(0.45, 0.90, 1.0))
+	_stance_button.expand_icon = true
+	BioForgeHudStyle.dress(_stance_button, Color(0.25, 0.70, 0.95))
 
 
 func set_radar(text: String) -> void:
 	_radar_label.text = text
+	# The glass backing must not stand empty.
+	_radar_label.visible = not text.is_empty()
 
 
 ## Blueprint bar text/visibility from main (batch 5).
@@ -402,18 +564,40 @@ func set_prompt(text: String) -> void:
 	_use_button.visible = not text.is_empty()
 
 
-## Render the tool bar: active slot lit, locked dimmed,
-## readout text from main (loaded stock, seam notes).
+## Render the tool bar, web tile parity: the drawn
+## weapon's face on slot 7, a lock face on slots whose
+## module is not grafted, the active tile lit in its
+## tool colour. Readout text from main (loaded stock).
 func set_tools(
-	active_index: int, unlocked: Array, readout: String
+	active_index: int, unlocked: Array, readout: String,
+	striker_ranged: bool = false
 ) -> void:
 	for index in range(_tool_buttons.size()):
-		var button := _tool_buttons[index]
-		button.modulate = Color(0.45, 0.45, 0.45)
-		if unlocked.has(index):
-			button.modulate = Color.WHITE
-		if index == active_index:
-			button.modulate = Color(0.55, 1.0, 0.75)
+		var row: Array = TOOL_TILES[index]
+		var accent := Color.html(String(row[4]))
+		var locked := not unlocked.has(index)
+		var active := index == active_index
+		BioForgeHudStyle.dress_tile(
+			_tool_buttons[index], accent, active, locked)
+		var face_name := String(row[0])
+		if index == 6 and striker_ranged:
+			face_name = "target"
+		if locked:
+			_tool_icons[index].texture = BioForgeHudIcons.icon(
+				"lock", Color(0.45, 0.52, 0.62))
+			_tool_buttons[index].tooltip_text = String(row[2]) \
+				+ " [" + str(index + 1) + "] — locked\n" \
+				+ "Craft its module at the Bio-Forge to " \
+				+ "graft it onto your gauntlet."
+		else:
+			_tool_icons[index].texture = BioForgeHudIcons.icon(
+				face_name, accent)
+			_tool_buttons[index].tooltip_text = String(row[2]) \
+				+ " [" + str(index + 1) + "]\n" + String(row[3])
+		_tool_captions[index].add_theme_color_override(
+			"font_color", Color(0.45, 0.52, 0.62) if locked
+			else Color.WHITE if active
+			else Color(0.88, 0.93, 1.0))
 	_tool_readout.text = readout
 
 
@@ -447,6 +631,9 @@ func set_pouch(title: String, lines: Array) -> void:
 		# web inventory click): tap to load the builder.
 		if String(def.get("category", "")) == "structure":
 			var button := Button.new()
+			button.icon = BioForgeHudIcons.icon("box",
+				def.get("color", Color.WHITE))
+			button.expand_icon = true
 			button.text = text + "  · blueprint"
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.custom_minimum_size = Vector2(0, 40)
@@ -455,12 +642,22 @@ func set_pouch(title: String, lines: Array) -> void:
 				blueprint_selected.emit(item_id))
 			_pouch_lines.add_child(button)
 			continue
+		var row_box := HBoxContainer.new()
+		row_box.add_theme_constant_override("separation", 8)
+		var face := TextureRect.new()
+		face.texture = BioForgeHudIcons.icon("leaf",
+			def.get("color", Color.WHITE))
+		face.custom_minimum_size = Vector2(22, 22)
+		face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		row_box.add_child(face)
 		var label := Label.new()
 		label.text = text
 		label.add_theme_font_size_override("font_size", 17)
 		label.add_theme_color_override(
 			"font_color", def.get("color", Color.WHITE))
-		_pouch_lines.add_child(label)
+		row_box.add_child(label)
+		_pouch_lines.add_child(row_box)
 
 
 func _input(event: InputEvent) -> void:
@@ -507,3 +704,10 @@ func set_panel_visible(panel_id: String, shown: bool) -> void:
 func set_session_visible(shown: bool) -> void:
 	for button: Button in _session_buttons:
 		button.visible = shown
+
+
+## Panels main adds after _ready (start screen, options)
+## wear the same button dress as the rest of the HUD.
+func _on_child_entered(node: Node) -> void:
+	if node is Control:
+		(node as Control).theme = BioForgeHudStyle.theme()
