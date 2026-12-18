@@ -1174,7 +1174,12 @@ func _refresh_tools() -> void:
 		var type := _world.base_office.selected_blueprint
 		readout += " — " + String(BioForgeItemData.def_of(type)
 			.get("name", type)) + " sets down by hand"
-	_hud.set_tools(active_index, unlocked_indices, readout)
+	# Slot 7 wears the drawn weapon's face (web): target
+	# for a ranged draw, dagger for close.
+	var drawn := _equipment.drawn_weapon(_inventory)
+	_hud.set_tools(active_index, unlocked_indices, readout,
+		not drawn.is_empty()
+		and String(drawn.get("kind", "")) == "ranged")
 
 
 ## Work the active non-glove tool on its target. Scanner
@@ -1751,7 +1756,9 @@ func _refresh_equipment() -> void:
 		if _equipment.guard_broken():
 			tile += " · GUARD BROKEN"
 	_hud.set_left_hand(tile,
-		not _equipment.held_shield().is_empty())
+		not _equipment.held_shield().is_empty(),
+		"lantern" if held == BioForgeEquipment.LANTERN_ITEM
+		else "")
 	_hud.set_radar(_radar_text())
 	_refresh_glyph_markers()
 	_update_stance_hint()

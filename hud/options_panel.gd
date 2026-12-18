@@ -44,6 +44,9 @@ func _ready() -> void:
 	title_row.add_child(title)
 	var close_button := Button.new()
 	close_button.text = "Close"
+	close_button.icon = BioForgeHudIcons.icon(
+		"close", Color(0.95, 0.65, 0.65))
+	close_button.expand_icon = true
 	close_button.custom_minimum_size = Vector2(96, 44)
 	close_button.pressed.connect(close)
 	title_row.add_child(close_button)
@@ -113,6 +116,14 @@ func _rebuild() -> void:
 		texts.add_child(_blurb(String(panel["blurb"])))
 		var toggle := Button.new()
 		toggle.text = "ON" if shown else "OFF"
+		toggle.icon = BioForgeHudIcons.icon(
+			"check" if shown else "close",
+			Color(0.45, 1.0, 0.65) if shown
+			else Color(0.60, 0.66, 0.74))
+		toggle.expand_icon = true
+		BioForgeHudStyle.dress(toggle,
+			Color(0.25, 0.85, 0.50) if shown
+			else Color(0.45, 0.52, 0.62))
 		toggle.custom_minimum_size = Vector2(76, 44)
 		toggle.pressed.connect(func() -> void:
 			_settings.set_panel_hidden(
@@ -152,6 +163,14 @@ func _rebuild() -> void:
 		row.add_child(slider)
 		var toggle := Button.new()
 		toggle.text = "ON" if _settings.is_on(channel_id) else "OFF"
+		toggle.icon = BioForgeHudIcons.icon(
+			"volume" if _settings.is_on(channel_id) else "close",
+			Color(0.45, 0.95, 1.0) if _settings.is_on(channel_id)
+			else Color(0.60, 0.66, 0.74))
+		toggle.expand_icon = true
+		BioForgeHudStyle.dress(toggle,
+			Color(0.25, 0.75, 0.95) if _settings.is_on(channel_id)
+			else Color(0.45, 0.52, 0.62))
 		toggle.custom_minimum_size = Vector2(76, 44)
 		toggle.pressed.connect(func() -> void:
 			_settings.set_on(

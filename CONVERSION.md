@@ -856,3 +856,58 @@ tracker home over repo copy, local over Drive mirrors.
   (book parses, changed ingredients exist, synthesizer
   core paid, tiers), deleted before push.
 - Web recipes unchanged — divergence grows by these lines.
+
+## Gauntlet icons + button dress (2026-12-18, Adam's catch)
+- Adam: "I noticed we lost our gauntlet icons in Godot.
+  And the buttons need help." Diagnosis: web HUD.tsx
+  tiles wear emoji faces (sparkles/magnifier/sprout/
+  droplet/honey/crane/dagger-or-target, lock when the
+  module is ungrafted) in per-tool colours on glass
+  tiles; the Godot bar shipped bare text ("1 GLOVE")
+  in the engine's default grey theme, as did every
+  other button. Icon names survived as item data;
+  faces never landed.
+- hud/hud_icons.gd: the web faces redrawn as drawn
+  shapes into cached ImageTextures (Godot's default
+  font has no colour emoji — text emoji would box).
+  30 faces: 7 tools + lock, Left Hand shield/lantern/
+  hand, quick-nav backpack/hammer/save/gear, touch
+  move/jump/brace/use, chevrons, and panel seeds
+  (play/dice/trash/cloud/download/close/check/book/
+  volume/helmet/boots/leaf/box).
+- Tool tiles: face + "1 GLOVE" caption, web colours
+  and descriptor words as tooltips, lock face +
+  locked tooltip on ungrafted slots, active tile lit
+  in its tool colour, slot 7 wears target/dagger by
+  drawn kind (main passes it). Left Hand tile wears
+  shield/lantern/hand face by held kind.
+- hud/hud_style.gd: one glass Theme for every button
+  in the HUD and its panels (forge/base/options/
+  start inherit on entry, including rebuilt rows),
+  plus labels, LineEdit/TextEdit, sliders, scrollbars,
+  separators, PanelContainer, ProgressBar, tooltips —
+  the gray-plain sweep. Accent dress per verb (forge
+  cyan, pouch emerald, brace rose...). Floating labels
+  (prompt/readout/blueprint/carry/radar) get glass
+  backing; radar backing hides when empty. Pouch rows
+  and forge recipe/tab buttons wear item-coloured
+  faces; options toggles check/volume vs close;
+  start screen play/dice/cloud/trash faces.
+- Verified: Godot 4.8 import clean 0 script errors;
+  throwaway driven test PASS (every face paints,
+  cache identity, lock/target/sprout tile faces,
+  locked tooltip, theme coverage, forge panel themed),
+  deleted before push; boot 300 frames exit 0;
+  Xvfb screenshot proof eyeballed (tiles, locks,
+  Left Hand shield, quick-nav, pouch rows) — caught
+  and fixed empty radar glass, Left Hand caption
+  squeezing its face out, pouch panel overlapping
+  session seats. Proof images local:
+  ~/workspace/bioforge-godot/hud-proof.png +
+  hud-icons-proof.png (contact sheet).
+- Misses: faces are drawn approximations, not the
+  web emoji/lucide art; descriptor is tooltip-only
+  (web hover/flash panel not ported); consumable
+  count badges on tiles not ported; GUI on Adam's
+  laptop unclicked. Itch copy remains the October
+  web build (stale reminder stands).

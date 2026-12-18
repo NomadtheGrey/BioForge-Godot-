@@ -59,6 +59,9 @@ func _ready() -> void:
 	title_row.add_child(title)
 	var options_button := Button.new()
 	options_button.text = "OPTIONS"
+	options_button.icon = BioForgeHudIcons.icon(
+		"gear", Color(0.80, 0.85, 0.95))
+	options_button.expand_icon = true
 	options_button.custom_minimum_size = Vector2(130, 48)
 	options_button.pressed.connect(func() -> void:
 		options_requested.emit())
@@ -160,6 +163,9 @@ func _rebuild_cloud() -> void:
 		row.add_child(show_button)
 		var see_button := Button.new()
 		see_button.text = "SEE MY CLOUD WORLDS"
+		see_button.icon = BioForgeHudIcons.icon(
+			"cloud", Color(0.55, 0.90, 1.0))
+		see_button.expand_icon = true
 		see_button.custom_minimum_size = Vector2(220, 44)
 		see_button.pressed.connect(func() -> void:
 			_load_cloud_list(secret))
@@ -185,6 +191,10 @@ func _rebuild_cloud() -> void:
 		_cloud_box.add_child(row)
 		var on_button := Button.new()
 		on_button.text = "TURN ON — DEAL ME WORDS"
+		on_button.icon = BioForgeHudIcons.icon(
+			"cloud", Color(0.55, 1.0, 0.85))
+		on_button.expand_icon = true
+		BioForgeHudStyle.dress(on_button, Color(0.25, 0.85, 0.60))
 		on_button.custom_minimum_size = Vector2(240, 44)
 		on_button.pressed.connect(func() -> void:
 			_cloud.store_passphrase(
@@ -201,6 +211,9 @@ func _rebuild_cloud() -> void:
 		row.add_child(_words_edit)
 		var find_button := Button.new()
 		find_button.text = "FIND MY WORLDS"
+		find_button.icon = BioForgeHudIcons.icon(
+			"scan", Color(0.55, 0.90, 1.0))
+		find_button.expand_icon = true
 		find_button.custom_minimum_size = Vector2(180, 44)
 		find_button.pressed.connect(func() -> void:
 			var typed := BioForgeCloudSaves \
@@ -269,6 +282,9 @@ func _cloud_entry_row(
 	texts.add_child(_note(detail))
 	var bring_button := Button.new()
 	bring_button.text = "BRING DOWN"
+	bring_button.icon = BioForgeHudIcons.icon(
+		"download", Color(0.55, 1.0, 0.85))
+	bring_button.expand_icon = true
 	bring_button.custom_minimum_size = Vector2(150, 44)
 	bring_button.tooltip_text = \
 		"Bring this world down to this device (lands as a new save)"
@@ -281,7 +297,10 @@ func _cloud_entry_row(
 	var remove_button := Button.new()
 	remove_button.text = "CONFIRM?" \
 		if _confirm_cloud_remove == slot else "REMOVE"
-	remove_button.custom_minimum_size = Vector2(120, 44)
+	remove_button.icon = BioForgeHudIcons.icon(
+		"trash", Color(1.0, 0.60, 0.55))
+	remove_button.expand_icon = true
+	remove_button.custom_minimum_size = Vector2(140, 44)
 	remove_button.tooltip_text = \
 		"Remove this world from the cloud (the copy on its home device is untouched)"
 	remove_button.pressed.connect(func() -> void:
@@ -333,6 +352,10 @@ func _save_row(save: Dictionary) -> HBoxContainer:
 	texts.add_child(_note(detail))
 	var play_button := Button.new()
 	play_button.text = "PLAY"
+	play_button.icon = BioForgeHudIcons.icon(
+		"play", Color(0.50, 1.0, 0.65))
+	play_button.expand_icon = true
+	BioForgeHudStyle.dress(play_button, Color(0.25, 0.85, 0.45))
 	play_button.custom_minimum_size = Vector2(110, 48)
 	play_button.pressed.connect(func() -> void:
 		select_save.emit(save_id))
@@ -340,7 +363,10 @@ func _save_row(save: Dictionary) -> HBoxContainer:
 	var delete_button := Button.new()
 	delete_button.text = "CONFIRM?" \
 		if _confirm_delete_id == save_id else "DELETE"
-	delete_button.custom_minimum_size = Vector2(120, 48)
+	delete_button.icon = BioForgeHudIcons.icon(
+		"trash", Color(1.0, 0.60, 0.55))
+	delete_button.expand_icon = true
+	delete_button.custom_minimum_size = Vector2(140, 48)
 	delete_button.tooltip_text = "Delete this world"
 	delete_button.pressed.connect(func() -> void:
 		if _confirm_delete_id != save_id:
@@ -380,6 +406,9 @@ func _build_new_game(body: VBoxContainer) -> void:
 	seed_row.add_child(_seed_edit)
 	var dice_button := Button.new()
 	dice_button.text = "ROLL"
+	dice_button.icon = BioForgeHudIcons.icon(
+		"dice", Color(0.95, 0.85, 0.55))
+	dice_button.expand_icon = true
 	dice_button.custom_minimum_size = Vector2(100, 48)
 	dice_button.tooltip_text = "Roll a new random seed"
 	dice_button.pressed.connect(func() -> void:
@@ -396,6 +425,10 @@ func _build_new_game(body: VBoxContainer) -> void:
 	_rebuild_difficulty()
 	var start_button := Button.new()
 	start_button.text = "START NEW WORLD"
+	start_button.icon = BioForgeHudIcons.icon(
+		"sprout", Color(0.50, 1.0, 0.65))
+	start_button.expand_icon = true
+	BioForgeHudStyle.dress(start_button, Color(0.25, 0.85, 0.45))
 	start_button.custom_minimum_size = Vector2(0, 56)
 	start_button.add_theme_font_size_override("font_size", 18)
 	start_button.pressed.connect(func() -> void:
