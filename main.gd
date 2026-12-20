@@ -139,6 +139,16 @@ var _tutorial_state: Dictionary = {}
 var _minimap_accum := 0.0
 var _quests := BioForgeQuestOffice.new()
 var _quest_accum := 0.0
+# Asks Back + Departure (parity landing): saga office
+# + road office, persisted as optional save fields
+# (`asksBack` / `questSignals`, format stays v1).
+# Mutated in place on load/create so the world's
+# asks_back reference never dangles.
+var _asks := BioForgeAsksBack.new()
+var _departure := BioForgeDeparture.new()
+var _asks_day := -1
+var _asks_space := ""
+var _scar_choice_pending := false
 var _presence := BioForgePresence.new()
 # Shared co-op guest state: while visiting a host's
 # world, saves are suppressed and the guest's own
@@ -170,6 +180,15 @@ func _ready() -> void:
 	_hud.quest_panel.dismiss_requested.connect(_on_quest_dismiss)
 	_hud.quest_panel.show_hud_changed.connect(_on_quest_show_hud)
 	_hud.quest_panel.closed.connect(_on_quest_closed)
+	_hud.quest_panel.accept_requested.connect(_on_saga_accept)
+	_hud.quest_panel.saga_track_requested.connect(
+		_on_saga_track)
+	_hud.quest_panel.choice_requested.connect(_on_saga_choice)
+	_hud.quest_panel.scar_motive_requested.connect(
+		_on_scar_motive)
+	_hud.quest_panel.line_track_requested.connect(
+		_on_line_track)
+	_world.asks_back = _asks
 	_hud.online_toggled.connect(_toggle_online)
 	_hud.multiplayer_panel.host_requested.connect(_on_host_requested)
 	_hud.multiplayer_panel.join_requested.connect(_on_join_requested)
@@ -397,6 +416,9 @@ func _process(delta: float) -> void:
 	for hit: Dictionary in _world.tool_office.step_projectiles(delta):
 		var species_name := String(hit["species"]).replace("_", " ")
 		if bool(hit["died"]):
+			_asks.record_event("cull",
+				{"species": String(hit["species"])},
+				_now_ms())
 			_hud.set_status("Striker — the " + species_name
 				+ " falls; its sample drops where it stood.")
 		if not bool(hit["died"]):
@@ -953,6 +975,9 @@ func _place_blueprint() -> void:
 		_facing(), _builder_special)
 	if bool(result.get("ok", false)):
 		_audio.verbs.play("build_place")
+		_asks.record_event("build", {
+			"itemId": String(result["structure"]["type"])},
+			_now_ms())
 		var coords: Vector2i = result["record"]["data"]["coords"]
 		_coop_broadcast("build_placed", {
 			"structure": BioForgeParkedSnapshots
@@ -1067,6 +1092,107 @@ func _work_base_target() -> void:
 			+ "Pairing and travel ride the Departure seam; "
 			+ "the mouth itself is grown and waiting.")
 		return
+	if verb == "departure":
+		_work_departure(structure)
+		return
+	if verb == "ruin_loot":
+		_work_ruin_loot(structure)
+		return
+	if verb == "glyph":
+		_work_glyph(structure)
+		return
+
+
+## The Departure roads, addressed in the world: ring,
+## Presence, memorial, deep mouth, scar. Executors in
+## the office decide; main voices and refreshes. The
+## scar's choice opens the quest log's stance buttons.
+func _work_departure(structure: Dictionary) -> void:
+	var type := String(structure["type"])
+	var result: Dictionary = {}
+	if type == "portal_ring":
+		result = _departure.address_portal(_inventory)
+	if type == "the_presence":
+		result = _departure.address_presence()
+		_forge.finale_visit = _departure.finale_visit()
+	if type == "deep_biotunnel_mouth":
+		result = _departure.address_deep_tunnel()
+	if type == "memorial":
+		result = _departure.address_memorial(structure,
+			_inventory,
+			int(floor(_world.world_day_float())))
+	if type == "the_scar":
+		result = _departure.address_scar(_inventory)
+	_refresh_pouch()
+	_hud.set_status(String(result.get("title", "")) + " — "
+		+ String(result.get("body", "")))
+	if bool(result.get("choose_scar", false)):
+		_scar_choice_pending = true
+		_refresh_quests(false)
+		_hud.quest_panel.open()
+		_player.set_look_captured(false)
+		return
+	_refresh_quests(false)
+
+
+## Ruin heart/cache (web useToolInteractions): the
+## glove opens precursor work; other tools refuse.
+## One-shot per entry — the structure is consumed.
+func _work_ruin_loot(structure: Dictionary) -> void:
+	var type := String(structure["type"])
+	if _tools.active_tool != "harvest_glove":
+		_hud.set_status("Precursor Work — It wants the "
+			+ "harvest glove, gently. Other tools it "
+			+ "refuses.")
+		return
+	var feature: Dictionary = structure.get("ruin_feature", {})
+	var fate := String(feature.get("fate",
+		BioForgeStructures.fate_for_world(_world.world_seed)))
+	var lines: Array = []
+	if type == "artifact_heart":
+		lines = BioForgeDeparture.heart_loot(
+			String(feature.get("tier", "")))
+		_departure.note_heart()
+	if type == "precursor_cache":
+		lines = BioForgeDeparture.cache_loot(
+			String(structure["id"]),
+			String(feature.get("band", "shallow")))
+	var names: Array[String] = []
+	for line: Array in lines:
+		_collect(String(line[0]), int(line[1]),
+			_player.global_position)
+		names.append(String(BioForgeItemData.def_of(
+			String(line[0])).get("name", line[0]))
+			+ " ×" + str(int(line[1])))
+	_world.consume_structure(_base_target["record"], structure)
+	_base_target = {}
+	_hud.set_prompt("")
+	_audio.verbs.play("harvest")
+	if type == "artifact_heart":
+		_hud.set_status("The Heart — "
+			+ BioForgeDeparture.lore_line(fate, "heart")
+			+ " (" + ", ".join(names) + ")")
+	else:
+		_hud.set_status("Precursor Cache — "
+			+ ", ".join(names)
+			+ ", kept all this time for whoever came.")
+	_refresh_quests(true)
+
+
+## Glyphs read repeatably; the distinct ruin counts
+## once toward glyphRuins. A Glyph Lens reads the
+## deep line first (web); without one, band decides.
+func _work_glyph(structure: Dictionary) -> void:
+	var feature: Dictionary = structure.get("ruin_feature", {})
+	var fate := String(feature.get("fate",
+		BioForgeStructures.fate_for_world(_world.world_seed)))
+	var band := String(feature.get("band", "shallow"))
+	if _inventory.has("glyph_lens"):
+		band = "deep"
+	_departure.note_glyph_read(_world.instance_id())
+	_hud.set_status("Glyph — "
+		+ BioForgeDeparture.lore_line(fate, band))
+	_refresh_quests(false)
 
 
 func _refresh_base_panel() -> void:
@@ -1286,6 +1412,9 @@ func _work_interact() -> void:
 		names.append(String(def.get("name", line[0]))
 			+ " ×" + str(int(line[1])))
 	_audio.verbs.play("harvest")
+	_asks.record_event("harvest",
+		{"flora": String(result.get("species", ""))},
+		_now_ms())
 	_hud.tutorial_panel.note_fact("harvest")
 	_hud.set_status("Harvest Successful — Collected "
 		+ ", ".join(names)
@@ -1462,6 +1591,13 @@ func _work_lure() -> void:
 			"Companion Domesticated!",
 			"Apex Guardian Tamed!", "Tenancy Agreed"]:
 		_audio.verbs.play("tame")
+		var tamed_species := String(
+			tame_entity.get("species", ""))
+		_asks.record_event("tame",
+			{"species": tamed_species}, _now_ms())
+		var bonded: Dictionary = _asks.state["memory"]["bonded"]
+		bonded[tamed_species] = int(
+			bonded.get(tamed_species, 0)) + 1
 		_coop_broadcast("fauna_tamed", {
 			"faunaId": String(tame_entity.get("id", "")),
 			"customName": String(
@@ -1476,10 +1612,21 @@ func _answer_release(confirmed: bool) -> void:
 	if _release_target.is_empty():
 		_hud.base_panel.close()
 		return
+	# Capture who is leaving before the target clears:
+	# a released creature settles by name (Asks S4).
+	var released: Dictionary = _release_target.get(
+		"creature", {}).get("entity", {})
 	var result: Dictionary
 	if confirmed:
 		result = _world.companion_office.confirm_release(
 			_release_target)
+		if bool(result.get("ok", true)) \
+				and not released.is_empty():
+			_asks.settle_released(_world.world_seed,
+				_zone_coords,
+				String(released.get("species", "")),
+				_asks.game_day(_now_ms()),
+				String(released.get("custom_name", "")))
 	if not confirmed:
 		result = _world.companion_office.cancel_release(
 			_release_target)
@@ -1502,6 +1649,11 @@ func _scan_target(kind: String) -> void:
 	if kind == "structure":
 		species_key = String(_tool_target["structure"]["type"])
 	_audio.verbs.play("scan")
+	# Witnessing is scanning (web writer): species
+	# only — a structure scan witnesses nothing.
+	if kind in ["flora", "fauna"]:
+		_asks.record_event("witness",
+			{"species": species_key}, _now_ms())
 	var count := _tools.record_scan(species_key)
 	var display := species_key.replace("_", " ").to_upper()
 	var note := ""
@@ -1573,6 +1725,8 @@ func _plant_loaded_seed() -> void:
 		return
 	_inventory.deduct(seed_id, 1)
 	_audio.verbs.play("fertilize")
+	_asks.record_event("plant", {"flora": species},
+		_now_ms())
 	_refresh_pouch()
 	_refresh_tools()
 	if _world.instance_kind_name() == "cavern":
@@ -1706,6 +1860,11 @@ func _work_doorway() -> void:
 	_hud.set_status(String(result["title"]) + " — "
 		+ String(result["body"]))
 	_update_zone_label(_zone_coords)
+	# Distinct ruins entered feed known goals; the
+	# survey space changes with the instance.
+	if _world.instance_kind() == "ruin":
+		_departure.note_ruin_entered(_world.instance_id())
+	_refresh_quests(false)
 
 
 ## One bite through the shield (web shared consumer):
@@ -1789,6 +1948,10 @@ func _on_player_zone_changed(coords: Vector2i) -> void:
 	_world.set_difficulty(_world.difficulty, coords)
 	_player.death_armed = _world.combat_armed
 	_update_zone_label(coords)
+	# Zone entry is a Director trigger (web): visit +
+	# survey stamps land now, not a second later.
+	if _started:
+		_refresh_quests(true)
 
 
 func _update_zone_label(coords: Vector2i) -> void:
@@ -1886,6 +2049,157 @@ func _quest_owned_extra() -> Array:
 	return extra
 
 
+func _zone_key(coords: Vector2i) -> String:
+	return str(coords.x) + "," + str(coords.y)
+
+
+## The Asks Back evaluation context: pouch, known-goal
+## signals, standing zone, wall clock (web observer).
+func _asks_ctx() -> Dictionary:
+	return {
+		"now_ms": _now_ms(),
+		"worldSeed": _world.world_seed,
+		"zoneKey": _zone_key(_zone_coords),
+		"inventory": _inventory.counts(),
+		"signals": _departure.signals(),
+	}
+
+
+## The observer (web App.tsx Asks observer): zone
+## visit + survey space + weather stamps, country
+## signals for known goals, Director on zone/day
+## change only — never per frame. Runs on the same
+## 1 s quest tick the making chain already rides.
+func _asks_observe(notify: bool) -> void:
+	if not _started or _meta.is_empty() or _guest_session:
+		return
+	var now := _now_ms()
+	var day := _asks.game_day(now)
+	var space := "zone:" + _zone_key(_zone_coords)
+	if _world.in_instance():
+		space = _world.instance_kind() + ":" \
+			+ _world.instance_id()
+	var director_due := day != _asks_day
+	if space != _asks_space:
+		_asks_space = space
+		_asks.record_event("survey",
+			{"spaceKey": space}, now)
+		if not _world.in_instance():
+			_asks.record_event("zoneVisit",
+				{"zoneKey": _zone_key(_zone_coords)}, now)
+			director_due = true
+	if not _world.in_instance():
+		var info := BioForgeWorldGen.zone_info(
+			_world.world_seed, _zone_coords)
+		var weather := String(info["weather"])
+		if not weather.is_empty() and weather != "none":
+			_asks.record_event("weather", {
+				"zoneKey": _zone_key(_zone_coords),
+				"weatherMode": weather}, now)
+		var hybrid: Dictionary = info.get("hybrid", {})
+		var tier := int(BioForgeBiomeData.family(
+			String(info["family"])).get("tier", 0))
+		_departure.note_country(String(info["family"]),
+			not hybrid.is_empty(), tier >= 3)
+	_asks_day = day
+	if _departure.note_fragments(
+			_inventory.count_of("aw_fragment")) and notify:
+		var chapter := BioForgeDeparture.chapter_for(
+			BioForgeStructures.fate_for_world(
+				_world.world_seed))
+		_hud.set_status("What Happened Here — "
+			+ String(chapter["name"])
+			+ ". The chapter is whole. Press Q to read "
+			+ "it, and to learn your road.")
+		_audio.verbs.play("strike_hit")
+	if director_due and not _world.in_instance():
+		var offers_before := (_asks.state["offers"] as Array).size()
+		_asks.run_director(_world.world_seed,
+			_zone_coords, now)
+		if notify and (_asks.state["offers"] as Array).size() \
+				> offers_before:
+			var offer: Dictionary = \
+				_asks.state["offers"][-1]
+			_hud.set_status("The World Asks Back — "
+				+ String(offer["title"]) + " ("
+				+ String(offer["zoneName"])
+				+ "). Press Q to answer.")
+			_audio.verbs.play("tame")
+	var outcome := _asks.evaluate(_asks_ctx())
+	for item: Dictionary in outcome["grants"]:
+		_collect(String(item["itemId"]),
+			int(item["count"]), _player.global_position)
+	if not notify:
+		return
+	for done: Dictionary in outcome["completed"]:
+		_hud.set_status("Saga Complete — "
+			+ String(done["title"]) + " ("
+			+ String(done["zoneName"])
+			+ "). The world pays its debts. [Q]")
+		_audio.verbs.play("strike_hit")
+	for adv: Dictionary in outcome["advanced"]:
+		_hud.set_status(String(adv["title"]) + " — "
+			+ String(adv["stepTitle"]) + ". [Q]")
+	for dead: Dictionary in outcome["deadAnchors"]:
+		_hud.set_status("The " + String(dead["name"])
+			+ " in " + String(dead["zoneName"])
+			+ " is dead. The saga ends; the echo remains. [Q]")
+
+
+## Panel view data for sagas + Departure (seal-safe:
+## road_view never names fate/family pre-discovery).
+func _quest_extra() -> Dictionary:
+	var ctx := _asks_ctx()
+	var offers: Array = []
+	for offer: Dictionary in _asks.state["offers"]:
+		var view := offer.duplicate()
+		view["can_accept"] = _asks.can_accept()
+		offers.append(view)
+	var active: Array = []
+	var tracker: Dictionary = {}
+	for inst: Dictionary in _asks.state["active"]:
+		var steps: Array = inst["steps"]
+		var current := clampi(int(inst["currentStep"]),
+			0, steps.size() - 1)
+		var step: Dictionary = steps[current]
+		var entry := {
+			"id": String(inst["id"]),
+			"title": String(inst["title"]),
+			"zoneName": String(inst["zoneName"]),
+			"step_title": String(step["title"]),
+			"step_text": String(step["text"]),
+			"progress": _asks.progress_text(step, inst, ctx),
+			"choices": _asks.choice_labels(inst, step),
+		}
+		active.append(entry)
+		if String(_asks.state.get("tracked", "")) \
+				== String(inst["id"]):
+			tracker = {"id": String(inst["id"]),
+				"title": String(inst["title"]),
+				"body": String(step["title"]) + "\n"
+					+ String(entry["progress"])}
+	var fragments := _inventory.count_of("aw_fragment")
+	var road := _departure.road_view(
+		_world.world_seed, fragments)
+	if tracker.is_empty() and String(
+			_departure.state.get("trackedId", "")) \
+			== "departure":
+		var body := String(road.get("body", ""))
+		if not bool(road.get("sealed", true)):
+			body = String(road.get("todo", "")) + "\n" \
+				+ String(road.get("progress", ""))
+		tracker = {"id": "departure",
+			"title": "The Departure — "
+				+ String(road.get("title", "")),
+			"body": body}
+	return {
+		"offers": offers, "active": active,
+		"completed": _asks.state["completed"],
+		"departure": road, "tracker": tracker,
+		"scar_choice": _scar_choice_pending,
+	}
+
+
 func _refresh_quests(notify: bool) -> void:
 	var counts := _inventory.counts()
 	var extra := _quest_owned_extra()
@@ -1897,9 +2211,11 @@ func _refresh_quests(notify: bool) -> void:
 				+ " — nicely done. Press Q for the "
 				+ "quest list and what comes next.")
 			_audio.verbs.play("strike_hit")
+	_asks_observe(notify)
 	_hud.quest_panel.refresh(
 		_quests.views(counts, extra),
-		_quests.tracked(counts, extra), _quests.show_hud)
+		_quests.tracked(counts, extra), _quests.show_hud,
+		_quest_extra())
 
 
 func _toggle_quests() -> void:
@@ -1919,14 +2235,62 @@ func _on_quest_closed() -> void:
 
 func _on_quest_track(quest_id: String) -> void:
 	_quests.track(quest_id)
+	_asks.track_saga("")
+	_departure.state["trackedId"] = ""
 	_refresh_quests(false)
 
 
 func _on_quest_dismiss(quest_id: String) -> void:
-	_quests.dismiss(quest_id)
+	# The tracker card serves three lines; resting it
+	# unpins whichever line was standing.
+	if quest_id == "departure":
+		_departure.state["trackedId"] = ""
+	elif quest_id.begins_with("q_dyn_"):
+		_asks.track_saga("")
+	else:
+		_quests.dismiss(quest_id)
 	_refresh_quests(false)
 	_hud.set_status("Tracker resting — track it again "
 		+ "from the quest log [Q] to wake it.")
+
+
+func _on_saga_accept(saga_id: String) -> void:
+	if _asks.accept_offer(saga_id, _now_ms()):
+		_asks.track_saga(saga_id)
+		_departure.state["trackedId"] = ""
+		_hud.set_status("Saga Accepted — the world "
+			+ "will hold you to it. [Q]")
+	_refresh_quests(false)
+
+
+func _on_saga_track(saga_id: String) -> void:
+	_asks.track_saga(saga_id)
+	_departure.state["trackedId"] = ""
+	_refresh_quests(false)
+
+
+func _on_saga_choice(saga_id: String, option: String) -> void:
+	if _asks.record_choice(saga_id, option, _now_ms()):
+		_hud.set_status("Chosen — the zone will keep "
+			+ "the score. [Q]")
+	_refresh_quests(true)
+
+
+func _on_line_track(line_id: String) -> void:
+	_departure.state["trackedId"] = line_id
+	_asks.track_saga("")
+	_refresh_quests(false)
+
+
+## The scar's stance, chosen in the log (web modal):
+## latches once, ever; then the scar is addressed
+## again in the world to walk the road.
+func _on_scar_motive(motive: String) -> void:
+	if _departure.choose_motive(motive):
+		_scar_choice_pending = false
+		_hud.set_status("The scar remembers: " + motive
+			+ ". Address it again when you are ready.")
+	_refresh_quests(false)
 
 
 func _on_quest_show_hud(show: bool) -> void:
@@ -2605,6 +2969,10 @@ func _work_striker() -> void:
 			"name", String(target["creature"]["species"])))
 		if bool(result["died"]):
 			_audio.verbs.play("strike_hit")
+			_asks.record_event("cull", {
+				"species": String(
+					target["creature"]["species"])},
+				_now_ms())
 			_hud.set_status(weapon_name + " — the " + name
 				+ " falls; its sample drops where it stood.")
 			return
@@ -2760,6 +3128,13 @@ func _create_save(
 	_tutorial_state = {}
 	_hud.tutorial_panel.from_dict({}, true)
 	_quests = BioForgeQuestOffice.new()
+	_asks.from_dict({})
+	_departure.from_dict({})
+	_departure.stamp_world(String(meta["world_seed"]))
+	_forge.finale_visit = false
+	_asks_day = -1
+	_asks_space = ""
+	_scar_choice_pending = false
 	_begin_session()
 	_hud.tutorial_panel.open_steps()
 	_player.set_look_captured(false)
@@ -2847,6 +3222,18 @@ func _apply_record(record: Dictionary) -> void:
 	# without a toast parade (web useQuests law).
 	_quests.evaluate(_inventory.counts(),
 		_quest_owned_extra())
+	# Optional fields: older records lack them and land
+	# whole anyway (save law). Mutated in place so the
+	# world's asks_back reference stays seated.
+	_asks.from_dict(record.get("asksBack", {}))
+	_departure.from_dict(record.get("questSignals", {}))
+	_departure.stamp_world(String(_meta["world_seed"]))
+	_departure.note_fragments(
+		_inventory.count_of("aw_fragment"))
+	_forge.finale_visit = _departure.finale_visit()
+	_asks_day = -1
+	_asks_space = ""
+	_scar_choice_pending = false
 	_begin_session()
 	if not bool(_tutorial_state.get("done", false)) \
 			and not bool(_tutorial_state.get("skipped", false)) \
@@ -2953,6 +3340,10 @@ func _build_record() -> Dictionary:
 		"parked": _world.export_parked(),
 		"tutorial": _tutorial_state,
 		"quests": _quests.to_dict(),
+		# Optional fields only; SAVE_FORMAT_VERSION
+		# stays 1 (web law, both offices).
+		"asksBack": _asks.to_dict(),
+		"questSignals": _departure.to_dict(),
 	}
 
 

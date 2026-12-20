@@ -217,6 +217,12 @@ var pending_collected: Array = []
 ## landing 3): [{species, attacker_id, damage, position}]
 ## position is world XZ of the attacker for the arc read.
 var pending_player_hits: Array = []
+## Asks Back office (parity landing): main owns it and
+## seats the reference here so zone builds can apply
+## saga consequences (abundance/removals/settled) to
+## the dealt lists. Null-safe: no office, no change —
+## base dealing stays byte-identical.
+var asks_back: BioForgeAsksBack
 var _ghost_node: Node3D
 var _ghost_key := ""
 var _chime_accum := 0.0
@@ -1664,6 +1670,7 @@ func _build_zone(coords: Vector2i) -> void:
 	var settled: Array = []
 	var removed_structures: Array = []
 	var parked := _parked.snapshot(coords, data)
+	var first_visit := parked.is_empty()
 	if parked.is_empty():
 		# First visit: the dealt cast stands, and the zone joins
 		# the parked record so its future absence has a clock.
@@ -1733,6 +1740,19 @@ func _build_zone(coords: Vector2i) -> void:
 				replaced = true
 		if not replaced:
 			data["structures"].append(structure)
+	# Asks Back consequences (web applyConsequences):
+	# one read-side apply after the One Law and the
+	# structure merge, before nodes build. A fresh roll
+	# scales abundance; a lived-in zone only loses
+	# removed species and gains its settled names —
+	# scaling it would double-count the player. The
+	# player's own (tamed/planted) are always spared.
+	if asks_back != null:
+		var applied := asks_back.apply_consequences(
+			data["fauna"], data["flora"], coords,
+			"generate" if first_visit else "load")
+		data["fauna"] = applied["fauna"]
+		data["flora"] = applied["flora"]
 	var zone_node := Node3D.new()
 	zone_node.name = "Zone_" + str(coords.x) + "_" + str(coords.y)
 	zone_node.position = BioForgeWorldGen.zone_center(coords)
@@ -2785,6 +2805,12 @@ func instance_kind() -> String:
 	return String(_instance.get("kind", ""))
 
 
+## The standing instance's identity (ruin/cavern id),
+## for survey space keys and ruin signal ledgers.
+func instance_id() -> String:
+	return String(_instance.get("instance_id", ""))
+
+
 ## HUD name of the standing instance: cavern stratum, or
 ## "Precursor Ruin" — the fate is never named (web law: the
 ## story is discovered by reading the ruin).
@@ -3089,6 +3115,49 @@ func rebuild_structures(record: Dictionary) -> void:
 	record["door_solids"] = built["door_solids"]
 	record["structure_nodes"] = built["nodes"]
 	record["structure_body"] = built["body"]
+
+
+## A one-shot structure is taken (ruin heart/cache):
+## erase it from the record and rebuild the buckets.
+## Ruin records rebuild with their scenery entry, or
+## the shell would vanish with the prize; feature
+## lights stay (a taken heart's glow lingering until
+## re-entry is the honest, cheap remainder).
+func consume_structure(record: Dictionary,
+		structure: Dictionary) -> void:
+	var structures: Array = record["data"].get(
+		"structures", [])
+	for i in range(structures.size() - 1, -1, -1):
+		if String(structures[i]["id"]) \
+				== String(structure["id"]):
+			structures.remove_at(i)
+	record["data"]["structures"] = structures
+	if not record.has("ruin"):
+		rebuild_structures(record)
+		return
+	for node: Node in record.get("structure_nodes", []):
+		(record["node"] as Node3D).remove_child(node)
+		node.queue_free()
+	var ruin: Dictionary = record["ruin"]
+	var entries: Array = [{
+		"parts": BioForgeRuinInterior.scenery_parts(ruin),
+		"origin": Vector3.ZERO, "life": Basis.IDENTITY,
+		"structure": {"id": "ruin_scenery_"
+			+ String(ruin["zone_id"])},
+	}]
+	for kept: Dictionary in structures:
+		var pos: Vector2 = kept["local_position"]
+		entries.append({
+			"parts": BioForgeStructures.parts_for(kept),
+			"origin": Vector3(pos.x, 0.0, pos.y),
+			"life": Basis(Vector3.UP,
+				float(kept["rotation"])),
+			"structure": kept,
+		})
+	var built := _build_part_entries(record["node"], entries)
+	record["structure_buckets"] = built["buckets"]
+	record["structure_dynamic"] = built["dynamic"]
+	record["structure_nodes"] = built["nodes"]
 
 
 ## Park one live record now (a placement or transfer just

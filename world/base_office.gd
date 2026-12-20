@@ -53,6 +53,11 @@ const NON_BUILDABLE: Array[String] = [
 	"cave_mouth", "cave_exit", "cave_descent", "vine_shaft",
 	"ruin_landmark", "ruin_exit", "precursor_cache",
 	"artifact_heart", "ruin_glyph", "heart_tile",
+	# Departure pieces are dealt by the world, never
+	# grown from the blueprint cycle (and the dissolve
+	# guard keys off this list, so the ring/scar/
+	# Presence cannot be solvented away either).
+	"portal_ring", "the_scar", "the_presence",
 ]
 const HAND_PLACEABLE: Array[String] = [
 	"storage_pod", "biotunnel_mouth", "sample_rack",
@@ -811,6 +816,15 @@ func nearest_interactable(
 		"culture_vat": "Open", "holding_pen": "Open",
 		"calling_bloom": "Read", "bitterthorn_ward": "Read",
 		"biotunnel_mouth": "Address",
+		# Departure + ruin work (Asks/Departure landing):
+		# the ring, scar, Presence, memorial, and deep
+		# mouth are addressed; hearts/caches open with
+		# the glove (main checks the tool); glyphs read.
+		"portal_ring": "Address", "the_scar": "Address",
+		"the_presence": "Address", "memorial": "Address",
+		"deep_biotunnel_mouth": "Address",
+		"artifact_heart": "Open", "precursor_cache": "Open",
+		"ruin_glyph": "Read",
 		"slumber_husk": "Sleep in", "banner_post": "Dye",
 		"cultivation_mound": "Tend", "vine_ladder": "Climb",
 		"hearthpod": "Warm hands at",
@@ -828,6 +842,12 @@ func nearest_interactable(
 		"calling_bloom": "open_panel",
 		"bitterthorn_ward": "open_panel",
 		"biotunnel_mouth": "tunnel",
+		"portal_ring": "departure", "the_scar": "departure",
+		"the_presence": "departure", "memorial": "departure",
+		"deep_biotunnel_mouth": "departure",
+		"artifact_heart": "ruin_loot",
+		"precursor_cache": "ruin_loot",
+		"ruin_glyph": "glyph",
 		"slumber_husk": "sleep", "banner_post": "dye",
 		"cultivation_mound": "tend_mound",
 		"vine_ladder": "climb", "hearthpod": "warm",
@@ -1188,6 +1208,18 @@ func dissolve_structure(target: Dictionary) -> Dictionary:
 			+ "itself — the solvent cannot take it.",
 		"ruin_glyph": "The glyph has outlasted centuries " \
 			+ "and worse than solvent.",
+		"artifact_heart": "Precursor work shrugs off the " \
+			+ "solvent. Open it with the glove, or leave " \
+			+ "it beating.",
+		"precursor_cache": "Precursor work shrugs off " \
+			+ "the solvent. Open it with the glove.",
+		"portal_ring": "The station's ring was here " \
+			+ "before you. The solvent cannot unmake " \
+			+ "their road.",
+		"the_scar": "The tear does not dissolve. It is " \
+			+ "not made of anything solvent knows.",
+		"the_presence": "It regards the sprayer the way " \
+			+ "weather regards a fence. No.",
 	}
 	if world_grown.has(type):
 		return _refusal("Undissolvable",
