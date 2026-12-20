@@ -23,6 +23,8 @@ signal jump_requested
 signal interact_requested
 signal forge_toggled
 signal codex_toggled
+signal tutorial_toggled
+signal pouch_toggled(open: bool)
 signal tool_selected(index: int)
 signal left_hand_tapped
 signal brace_changed(active: bool)
@@ -47,6 +49,7 @@ var _pouch_lines: VBoxContainer
 var _pouch_title: Label
 var forge_panel: BioForgeForgePanel
 var codex_panel: BioForgeCodexPanel
+var tutorial_panel: BioForgeTutorialPanel
 var base_panel: BioForgeBasePanel
 var _blueprint_bar: HBoxContainer
 var _blueprint_label: Label
@@ -282,12 +285,34 @@ func _ready() -> void:
 		codex_toggled.emit())
 	add_child(codex_button)
 	_session_buttons.append(codex_button)
+	# How-to seat (parity landing 1): tutorial walk +
+	# controls + game info, touch and desktop ([?]).
+	var how_button := Button.new()
+	how_button.text = "HOW [?]"
+	how_button.icon = BioForgeHudIcons.icon(
+		"book", Color(0.55, 1.0, 0.65))
+	how_button.expand_icon = true
+	how_button.tooltip_text = "How to Play — tutorial, controls, game info"
+	BioForgeHudStyle.dress(how_button, Color(0.20, 0.75, 0.40))
+	how_button.anchor_left = 1.0
+	how_button.anchor_right = 1.0
+	how_button.offset_left = -184.0
+	how_button.offset_right = -24.0
+	how_button.offset_top = 304.0
+	how_button.offset_bottom = 352.0
+	how_button.add_theme_font_size_override("font_size", 18)
+	how_button.pressed.connect(func() -> void:
+		tutorial_toggled.emit())
+	add_child(how_button)
+	_session_buttons.append(how_button)
 	forge_panel = BioForgeForgePanel.new()
 	add_child(forge_panel)
 	base_panel = BioForgeBasePanel.new()
 	add_child(base_panel)
 	codex_panel = BioForgeCodexPanel.new()
 	add_child(codex_panel)
+	tutorial_panel = BioForgeTutorialPanel.new()
+	add_child(tutorial_panel)
 	# Blueprint bar (batch 5): prev/next + selected grown
 	# structure, the touch path for wheel/Up/Down cycling.
 	# Shown while the builder (or a hand-placeable glove
@@ -628,6 +653,7 @@ func set_tools(
 
 func toggle_pouch() -> void:
 	_pouch_panel.visible = not _pouch_panel.visible
+	pouch_toggled.emit(_pouch_panel.visible)
 
 
 func pouch_open() -> bool:

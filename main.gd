@@ -126,6 +126,9 @@ var _autosave_accum := 0.0
 var _audio := BioForgeAudioEngine.new()
 var _audio_accum := 0.0
 var _door_seen: Dictionary = {}
+# Parity landing 1: tutorial state, persisted as an
+# optional save field (no version bump, ever).
+var _tutorial_state: Dictionary = {}
 
 
 func _ready() -> void:
@@ -143,6 +146,13 @@ func _ready() -> void:
 	_hud.interact_requested.connect(_work_interact)
 	_hud.forge_toggled.connect(_toggle_forge)
 	_hud.codex_toggled.connect(_toggle_codex)
+	_hud.tutorial_toggled.connect(_toggle_tutorial)
+	_hud.pouch_toggled.connect(func(open: bool) -> void:
+		if open:
+			_hud.tutorial_panel.note_fact("openPouch"))
+	_hud.tutorial_panel.state_changed.connect(
+		func(state: Dictionary) -> void:
+			_tutorial_state = state)
 	_hud.codex_panel.closed.connect(_on_codex_closed)
 	_hud.forge_panel.craft_committed.connect(_commit_craft)
 	_hud.forge_panel.grow_requested.connect(_grow_prerequisites)
@@ -418,6 +428,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				and key.keycode == KEY_C:
 			_toggle_codex()
 			get_viewport().set_input_as_handled()
+		# ? opens How to Play / Controls (web Controls
+		# Guide door); Shift+/ and the HOW button agree.
+		if key.pressed and not key.echo and not typing \
+				and key.keycode in [KEY_QUESTION, KEY_SLASH]:
+			_toggle_tutorial()
+			get_viewport().set_input_as_handled()
 		# Tools 1-7 (web toolKeyMap).
 		if key.pressed and not key.echo \
 				and key.keycode >= KEY_1 and key.keycode <= KEY_7:
@@ -458,6 +474,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 			if _hud.codex_panel.is_open():
 				_hud.codex_panel.close()
+				get_viewport().set_input_as_handled()
+			if _hud.tutorial_panel.is_open():
+				_hud.tutorial_panel.close()
 				get_viewport().set_input_as_handled()
 		# Trowel arrows load fertilizer instead of walking
 		# (web); WASD still moves.
@@ -1102,6 +1121,7 @@ func _work_interact() -> void:
 		names.append(String(def.get("name", line[0]))
 			+ " ×" + str(int(line[1])))
 	_audio.verbs.play("harvest")
+	_hud.tutorial_panel.note_fact("harvest")
 	_hud.set_status("Harvest Successful — Collected "
 		+ ", ".join(names)
 		+ " — gathered non-lethally; the plant stays rooted "
@@ -1517,6 +1537,8 @@ func _work_doorway() -> void:
 
 func _on_player_zone_changed(coords: Vector2i) -> void:
 	_zone_coords = coords
+	if coords != Vector2i.ZERO:
+		_hud.tutorial_panel.note_fact("zoneCross")
 	_world.ensure_zones_around(coords)
 	# Arming re-reads at every border: the Refuge stands
 	# down, the country beyond it keeps the world's law.
@@ -1597,11 +1619,24 @@ func _on_codex_closed() -> void:
 		_player.controls_locked = false
 
 
+## How to Play door (parity landing 1): HOW [?] / ? key.
+## The card is non-modal — movement stays live so gated
+## steps (harvest, zone cross) can be done with it up;
+## opening releases mouse capture so buttons are tappable.
+func _toggle_tutorial() -> void:
+	if _hud.tutorial_panel.is_open():
+		_hud.tutorial_panel.close()
+		return
+	_hud.tutorial_panel.open_help()
+	_player.set_look_captured(false)
+
+
 func _open_forge() -> void:
 	_hud.forge_panel.refresh(
 		_forge, _inventory,
 		_world.near_forge(_player.global_position))
 	_hud.forge_panel.open()
+	_hud.tutorial_panel.note_fact("openForge")
 	_player.controls_locked = true
 	_player.set_look_captured(false)
 	_hud.set_prompt("")
@@ -2121,7 +2156,11 @@ func _create_save(
 	_sky.clear_cavern_dark()
 	_sky.clear_ruin_gloom()
 	_sky.set_phase(BioForgeSky.FRESH_PHASE)
+	_tutorial_state = {}
+	_hud.tutorial_panel.from_dict({}, true)
 	_begin_session()
+	_hud.tutorial_panel.open_steps()
+	_player.set_look_captured(false)
 	# First save right away: the world exists in the
 	# library from minute one (web handleCreateSave).
 	_save_now()
@@ -2196,7 +2235,14 @@ func _apply_record(record: Dictionary) -> void:
 	_sky.set_phase(float(record.get(
 		"day_night_phase", BioForgeSky.FRESH_PHASE)))
 	_sky.set_world_day_float(_world.world_day_float())
+	_tutorial_state = record.get("tutorial", {})
+	_hud.tutorial_panel.from_dict(_tutorial_state, false)
 	_begin_session()
+	if not bool(_tutorial_state.get("done", false)) \
+			and not bool(_tutorial_state.get("skipped", false)) \
+			and not _tutorial_state.is_empty():
+		_hud.tutorial_panel.open_steps()
+		_player.set_look_captured(false)
 
 
 ## The gate opens: start screen down, controls live,
@@ -2291,6 +2337,7 @@ func _build_record() -> Dictionary:
 		"day_night_phase": _sky.phase,
 		"current_zone": [coords.x, coords.y],
 		"parked": _world.export_parked(),
+		"tutorial": _tutorial_state,
 	}
 
 
