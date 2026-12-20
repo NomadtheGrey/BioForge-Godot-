@@ -247,8 +247,13 @@ func _spot_at_world(
 		"type": type, "grid": grid, "level": level,
 		"rotation": rotation, "valid": false, "reason": "",
 		"record": {}, "local_position": Vector2.ZERO,
+		# Ghost seats on the landform (parity fidelity),
+		# story levels above the piece's own ground.
 		"world_position": Vector3(world_xz.x,
-			float(level) * BioForgeStructures.STORY_HEIGHT,
+			world.ground_height_at_world(
+				Vector3(world_xz.x, 0.0, world_xz.y))
+				+ float(level)
+				* BioForgeStructures.STORY_HEIGHT,
 			world_xz.y),
 	}
 	if world.in_instance():
@@ -1743,12 +1748,23 @@ func climb_ladder(
 						.distance_to(local_cell) < 0.01:
 				return true
 		return false
+	# Landing seat: the player's own XZ at the new
+	# story above the landform (parity fidelity; main
+	# writes this teleport — it always expected a
+	# position the verb never returned).
+	var seat := func(level: int) -> Vector3:
+		return Vector3(player_pos.x,
+			world.ground_height_at_world(player_pos)
+				+ float(level)
+				* BioForgeStructures.STORY_HEIGHT + 0.05,
+			player_pos.z)
 	if player_level == ladder_level:
 		if not has_footing.call(ladder_level + 1):
 			return _refusal("Nothing to Stand On",
 				"Lay a ceiling floor above this side of " \
 				+ "the ladder first.")
 		return {"ok": true, "level": ladder_level + 1,
+			"position": seat.call(ladder_level + 1),
 			"title": "Climbed",
 			"body": "The vine takes your weight — story " \
 				+ str(ladder_level + 2) + "."}
@@ -1758,6 +1774,7 @@ func climb_ladder(
 				"There is no floor below this side of the " \
 				+ "ladder anymore.")
 		return {"ok": true, "level": ladder_level,
+			"position": seat.call(ladder_level),
 			"title": "Climbed Down",
 			"body": "The vine lets you down gentle."}
 	return _refusal("Out of Reach",
@@ -2302,18 +2319,22 @@ func _vat_view(
 func _tunnel_view(target: Dictionary) -> Dictionary:
 	var count := world.count_structures_everywhere(
 		"biotunnel_mouth")
+	var whole := count >= TUNNEL_MAX_MOUTHS
+	var line := "The pair is whole. Address the mouth " \
+		+ "(E) and step through — the far end lets you " \
+		+ "out beside its throat, wherever it stands."
+	if not whole:
+		line = "One mouth alone sleeps. Set the other end " \
+			+ "down where the tunnel should lead; the pair " \
+			+ "wakes the moment it lands."
 	return {
 		"title": "BioTunnel Mouth",
-		"subtitle": "A ribbed throat of root and resin, " \
-			+ "membrane closed. Mouths standing: " \
-			+ str(count) + " of " + str(TUNNEL_MAX_MOUTHS) \
-			+ ".",
+		"subtitle": "A ribbed throat of root and resin. " \
+			+ "Mouths standing: " + str(count) + " of " \
+			+ str(TUNNEL_MAX_MOUTHS) + ".",
 		"sections": [{"heading": "The road through",
 			"lines": [{
-				"text": "The mouth is grown and waiting. " \
-					+ "Pairing the two ends and stepping " \
-					+ "through ride the Departure roads — " \
-					+ "a named seam, not this batch.",
+				"text": line,
 				"action": "", "item_id": "",
 				"disabled": true}]}],
 		"actions": [],

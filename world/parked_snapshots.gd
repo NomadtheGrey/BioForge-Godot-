@@ -31,6 +31,16 @@ extends RefCounted
 ## Additive optional fields; STORE_VERSION stays 1 and
 ## older files read as no player building. This is still
 ## not the save system — player state rides slice 9.
+##
+## Parity fidelity (2026-12-20) adds flora_state +
+## planted_flora per zone: harvested/regrowing wild flora
+## remembers its clock across unload and restart (only
+## non-default plants are stored, keyed by dealt id, with
+## the wall-clock stamp so absence regrows honestly),
+## dissolved wild plants stay dissolved, and
+## player-planted flora re-roots where it was planted.
+## Same additive law: version stays 1, older files read
+## as untouched flora.
 
 const STORE_VERSION := 1
 const DEFAULT_PATH := "user://parked_snapshots.json"
@@ -212,6 +222,10 @@ static func _serialize(snapshot_data: Dictionary) -> Dictionary:
 		player_structures.append(_serialize_structure(structure))
 	return {
 		"coords": [coords.x, coords.y],
+		"flora_state": snapshot_data.get(
+			"flora_state", {}).duplicate(true),
+		"planted_flora": snapshot_data.get(
+			"planted_flora", []).duplicate(true),
 		"census": snapshot_data.get("census", {}).duplicate(),
 		"fauna": fauna,
 		"parked_at_ms": int(snapshot_data.get("parked_at_ms", 0)),
@@ -284,8 +298,34 @@ static func _deserialize(raw: Dictionary, info: Dictionary) -> Dictionary:
 	if raw_removed_structures is Array:
 		for entry: Variant in raw_removed_structures:
 			removed_structures.append(String(entry))
+	var flora_state: Dictionary = {}
+	var raw_flora_state: Variant = raw.get("flora_state", {})
+	if raw_flora_state is Dictionary:
+		for plant_id: String in raw_flora_state.keys():
+			if raw_flora_state[plant_id] is Dictionary:
+				flora_state[plant_id] = \
+					raw_flora_state[plant_id].duplicate(true)
+	var planted_flora: Array = []
+	var raw_planted: Variant = raw.get("planted_flora", [])
+	if raw_planted is Array:
+		for entry: Variant in raw_planted:
+			if not entry is Dictionary:
+				continue
+			if String(entry.get("species", "")).is_empty():
+				continue
+			var record: Dictionary = entry.duplicate(true)
+			var raw_pos: Variant = record.get(
+				"local_position", [0.0, 0.0])
+			if raw_pos is Array and raw_pos.size() >= 2:
+				record["local_position"] = Vector2(
+					float(raw_pos[0]), float(raw_pos[1]))
+			record["def"] = BioForgeSpeciesData.flora_def(
+				String(record["species"]))
+			planted_flora.append(record)
 	return {
 		"coords": coords,
+		"flora_state": flora_state,
+		"planted_flora": planted_flora,
 		"census": census,
 		"fauna": fauna,
 		"parked_at_ms": int(raw.get("parked_at_ms", 0)),
@@ -530,3 +570,40 @@ func update_parked_fauna(fauna_id: String,
 				save()
 				return true
 	return false
+
+
+## Parked player structures of one type in zones NOT
+## loaded, as [{coords, structures}] — the BioTunnel
+## pairing read (loaded zones speak live, never through
+## their stale parked copies). Structures hydrate to
+## live shape (local_position Vector2).
+func parked_structures(
+	type: String, loaded_keys: Dictionary
+) -> Array:
+	var out: Array = []
+	for key: String in zones.keys():
+		if loaded_keys.has(key):
+			continue
+		var zone: Variant = zones[key]
+		if not zone is Dictionary:
+			continue
+		var coords_raw: Variant = zone.get("coords", [])
+		if not coords_raw is Array or coords_raw.size() < 2:
+			continue
+		var found: Array = []
+		var structures: Variant = zone.get(
+			"player_structures", [])
+		if structures is Array:
+			for entry: Variant in structures:
+				if entry is Dictionary and String(
+						entry.get("type", "")) == type:
+					var hydrated := _deserialize_structure(entry)
+					if not hydrated.is_empty():
+						found.append(hydrated)
+		if not found.is_empty():
+			out.append({
+				"coords": Vector2i(
+					int(coords_raw[0]), int(coords_raw[1])),
+				"structures": found,
+			})
+	return out

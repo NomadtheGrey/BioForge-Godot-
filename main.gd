@@ -150,6 +150,12 @@ var _asks_day := -1
 var _asks_space := ""
 var _scar_choice_pending := false
 var _presence := BioForgePresence.new()
+# Parity fidelity: first-person gauntlet/Left Hand
+# viewmodel, camera-riding; main syncs tool, held piece,
+# menus, and use thrusts (player/viewmodel.gd).
+var _viewmodel := BioForgeViewmodel.new()
+var _prev_cam_yaw := 0.0
+var _prev_cam_pitch := 0.0
 # Shared co-op guest state: while visiting a host's
 # world, saves are suppressed and the guest's own
 # record is re-applied on leave, untouched.
@@ -163,6 +169,8 @@ func _ready() -> void:
 	_world.sky = _sky
 	_world.setup(BioForgeWorldGen.DEFAULT_WORLD_SEED, _player.camera())
 	_player.water_query = _world.liquid_at_world
+	_player.camera().add_child(_viewmodel)
+	_viewmodel.set_menu_hidden(true)
 	_sky.setup(_player.camera(), _environment.environment)
 	_sky.set_world_day_float(_world.world_day_float())
 	_player.vitals_changed.connect(_hud.set_vitals)
@@ -375,6 +383,15 @@ func _process(delta: float) -> void:
 	for hit: Dictionary in _world.pending_player_hits:
 		_resolve_player_hit(hit)
 	_world.pending_player_hits.clear()
+	# Flora hazard tells (parity fidelity): the wind-up
+	# warning is the readable tell — surface it at once.
+	for warning: Dictionary in _world.pending_flora_warnings:
+		_hud.set_status(String(warning["title"]) + " — "
+			+ String(warning["body"]))
+	_world.pending_flora_warnings.clear()
+	_player.snare_factor = BioForgeFloraHazards.SNARE_FACTOR \
+		if _world.flora_snare_active() else 1.0
+	_step_viewmodel(delta)
 	# Audio conductor beat (P6): snapshot at 4 Hz, only
 	# while a world is open; the shelf applies either way.
 	_audio_accum += delta
@@ -450,6 +467,45 @@ func _process(delta: float) -> void:
 	_update_zone_label(_zone_coords)
 	# Visor dark-gate + radar follow the sky/country.
 	_refresh_equipment()
+
+
+## Viewmodel sync (parity fidelity): drawn tool + striker
+## face, Left Hand dress, menu hiding, bob/sway/use.
+## Cheap reads every frame; the viewmodel guards rebuilds.
+func _step_viewmodel(delta: float) -> void:
+	var menu_open := not _started \
+		or _hud.forge_panel.is_open() \
+		or _hud.base_panel.is_open() \
+		or _hud.codex_panel.is_open() \
+		or _hud.tutorial_panel.is_open() \
+		or _hud.quest_panel.is_open() \
+		or _hud.multiplayer_panel.is_open() \
+		or _options_panel.is_open()
+	_viewmodel.set_menu_hidden(menu_open)
+	if menu_open:
+		return
+	_viewmodel.set_tool(_tools.active_tool)
+	if _tools.active_tool == "striker":
+		var drawn := _equipment.drawn_weapon(_inventory)
+		_viewmodel.set_striker_weapon(
+			String(drawn.get("item_id", "briar_barb")))
+	var held := _equipment.held_item_id
+	var shield := _equipment.held_shield()
+	_viewmodel.set_left_hand(held,
+		int(shield.get("tier", 0)),
+		not _equipment.graft_of(held).is_empty())
+	var cam := _player.camera()
+	var yaw := _player.rotation.y
+	var pitch := cam.rotation.x
+	var look_delta := Vector2(
+		angle_difference(_prev_cam_yaw, yaw),
+		angle_difference(_prev_cam_pitch, pitch))
+	_prev_cam_yaw = yaw
+	_prev_cam_pitch = pitch
+	var moving := Vector2(_player.velocity.x,
+		_player.velocity.z).length() > 0.4
+	_viewmodel.step(delta, moving, _equipment.raised,
+		look_delta)
 
 
 ## The conductor's snapshot (P6, web AudioSnapshot):
@@ -725,17 +781,22 @@ func _unhandled_input(event: InputEvent) -> void:
 # interactable / builder, then glove/tool. A plant never
 # steals a portal; storage never steals a doorway.
 
-## Camera aim on the player's story floor (web ground
-## ray, y=0; upper stories aim at their floor — DRAFT
-## adaptation). Touch fallback: a point in front, so
-## USE can always place (desktop never the only path).
+## Camera aim on the player's story floor: the landform
+## under the player plus story height (parity fidelity;
+## web ground ray shape). Touch fallback: a point in
+## front, so USE can always place (desktop never the
+## only path).
 func _aim_point() -> Vector3:
 	var camera := _player.camera()
 	var origin := camera.global_position
 	var direction := -camera.global_transform.basis.z
-	var story := roundi(_player.global_position.y
+	var ground_y := 0.0
+	if not _world.in_instance():
+		ground_y = _world.ground_height_at_world(
+			_player.global_position)
+	var story := roundi((_player.global_position.y - ground_y)
 		/ BioForgeStructures.STORY_HEIGHT)
-	var floor_y := float(story) \
+	var floor_y := ground_y + float(story) \
 		* BioForgeStructures.STORY_HEIGHT
 	if direction.y < -0.05:
 		var t := (floor_y - origin.y) / direction.y
@@ -744,12 +805,23 @@ func _aim_point() -> Vector3:
 			if Vector2(point.x, point.z).distance_to(Vector2(
 					_player.global_position.x,
 					_player.global_position.z)) <= 7.5:
-				return Vector3(point.x, floor_y, point.z)
+				if _world.in_instance():
+					return Vector3(point.x, floor_y, point.z)
+				return Vector3(point.x,
+					_world.ground_height_at_world(point)
+						+ float(story)
+						* BioForgeStructures.STORY_HEIGHT,
+					point.z)
 	var forward := -_player.global_transform.basis.z
 	forward.y = 0.0
 	forward = forward.normalized()
 	var fallback := _player.global_position + forward * 2.2
-	return Vector3(fallback.x, floor_y, fallback.z)
+	if _world.in_instance():
+		return Vector3(fallback.x, floor_y, fallback.z)
+	return Vector3(fallback.x,
+		_world.ground_height_at_world(fallback)
+			+ float(story) * BioForgeStructures.STORY_HEIGHT,
+		fallback.z)
 
 
 func _facing() -> Vector2:
@@ -1074,7 +1146,9 @@ func _work_base_target() -> void:
 	if verb == "climb":
 		var result := _world.base_office.climb_ladder(
 			_base_target, _player.global_position,
-			roundi(_player.global_position.y
+			roundi((_player.global_position.y
+				- _world.ground_height_at_world(
+					_player.global_position))
 				/ BioForgeStructures.STORY_HEIGHT))
 		if not bool(result.get("ok", false)):
 			_hud.set_status(String(result["title"]) + " — "
@@ -1096,9 +1170,25 @@ func _work_base_target() -> void:
 			+ "cross within 25 m.")
 		return
 	if verb == "tunnel":
-		_hud.set_status("BioTunnel — The membrane stirs. "
-			+ "Pairing and travel ride the Departure seam; "
-			+ "the mouth itself is grown and waiting.")
+		# Parity fidelity: pairing derived, travel real.
+		var coords: Vector2i = _base_target["record"]["data"]["coords"]
+		var result := _world.travel_through_tunnel(
+			structure, coords)
+		_hud.set_status(String(result["title"]) + " — "
+			+ String(result["body"]))
+		if not bool(result.get("ok", false)):
+			return
+		_viewmodel.trigger_use()
+		_player.instance_mode = false
+		_player.teleport_to(result["spawn"],
+			float(result["yaw"]))
+		_zone_coords = result["coords"]
+		_world.ensure_zones_around(_zone_coords)
+		_world.set_difficulty(_world.difficulty, _zone_coords)
+		_player.death_armed = _world.combat_armed
+		_hud.tutorial_panel.note_fact("zoneCross")
+		_update_zone_label(_zone_coords)
+		_save_now()
 		return
 	if verb == "departure":
 		_work_departure(structure)
@@ -1397,6 +1487,7 @@ func _work_interact() -> void:
 	var harvested_coords: Vector2i = _harvest_target.get(
 		"record", {}).get("data", {}).get(
 		"coords", _zone_coords)
+	_viewmodel.trigger_use()
 	var result := _world.harvest_plant(_harvest_target, _sky.phase)
 	_harvest_target = {}
 	if bool(result.get("ok", false)) \
@@ -1582,6 +1673,7 @@ func _hud_tool_info(drawn: Dictionary) -> Dictionary:
 ## dissolves flora/fauna; striker strikes (batch 4);
 ## lure offers/commands (batch 6); builder places.
 func _work_tool() -> void:
+	_viewmodel.trigger_use()
 	var tool_id := _tools.active_tool
 	if tool_id == "striker":
 		_work_striker()
@@ -1623,6 +1715,25 @@ func _work_tool() -> void:
 ## E / USE and the tap target are the same verb, and the
 ## release confirm is real Buttons in the base panel.
 func _work_lure() -> void:
+	# The pacify door (web): a mouth-vine fed Sweet
+	# Nectar goes slack for a minute.
+	if not _tool_target.is_empty() and String(
+			_tool_target.get("kind", "")) == "flora":
+		if not _inventory.has("sweet_nectar"):
+			_hud.set_status("Mouth-Vine — It tenses at "
+				+ "your ankles. Sweet Nectar would slacken "
+				+ "it; your pouch holds none.")
+			return
+		_inventory.deduct("sweet_nectar", 1)
+		_world.pacify_plant(_tool_target["plant"])
+		_viewmodel.trigger_use()
+		_audio.verbs.play("tame")
+		_refresh_pouch()
+		_refresh_tools()
+		_hud.set_status("Mouth-Vine Fed — The jaws go "
+			+ "slack around the sweetness. A minute of "
+			+ "safe ankles; take your time.")
+		return
 	if _tool_target.is_empty() \
 			or String(_tool_target.get("kind", "")) != "fauna":
 		_hud.set_status("Taming Lure — No creature in reach. "
@@ -1943,6 +2054,18 @@ func _work_doorway() -> void:
 ## counter-hit, remainder lands on health. Death (armed
 ## worlds only) respawns at the Refuge, pouch untouched.
 func _resolve_player_hit(hit: Dictionary) -> void:
+	if bool(hit.get("bypass_shield", false)):
+		# Flora ankle bite (web): already past the shield;
+		# health takes it directly, armed floor inside
+		# take_damage, death respawns at the Refuge.
+		var bite_name := String(hit["species"]).replace("_", " ")
+		_hud.set_status("Bitten — the " + bite_name
+			+ " lands " + str(int(round(float(hit["damage"]))))
+			+ " harm at your ankle.")
+		_audio.verbs.play("strike_hit")
+		if _player.take_damage(float(hit["damage"])):
+			_respawn_at_refuge()
+		return
 	var attacker_pos: Vector2 = hit["position"]
 	var player_xz := Vector2(_player.global_position.x,
 		_player.global_position.z)
@@ -1991,7 +2114,8 @@ func _respawn_at_refuge() -> void:
 	if not _started:
 		return
 	_player.instance_mode = false
-	_player.teleport_to(Vector3(0.0, 0.0, 6.0), 0.0)
+	_player.teleport_to(_world.seated_world_position(
+		Vector2(0.0, 6.0)), 0.0)
 	_player.health = BioForgePlayerController.MAX_HEALTH
 	_player.stamina = BioForgePlayerController.MAX_STAMINA
 	_zone_coords = Vector2i.ZERO
@@ -3217,7 +3341,8 @@ func _create_save(
 	_zone_coords = Vector2i.ZERO
 	_world.set_difficulty(difficulty, Vector2i.ZERO)
 	_player.instance_mode = false
-	_player.teleport_to(Vector3(0.0, 0.0, 6.0), 0.0)
+	_player.teleport_to(_world.seated_world_position(
+		Vector2(0.0, 6.0)), 0.0)
 	_player.health = BioForgePlayerController.MAX_HEALTH
 	_player.stamina = BioForgePlayerController.MAX_STAMINA
 	_sky.clear_cavern_dark()
@@ -3297,6 +3422,11 @@ func _apply_record(record: Dictionary) -> void:
 		pos = Vector3(float(pos_raw[0]), float(pos_raw[1]),
 			float(pos_raw[2]))
 	_player.instance_mode = false
+	# Pre-terrain saves stored flat-grid Y; lift to the
+	# landform rather than waking buried in a hill.
+	var ground_y := _world.ground_height_at_world(pos)
+	if pos.y < ground_y + 0.05:
+		pos.y = ground_y + 0.05
 	_player.teleport_to(pos, float(player_state.get("yaw", 0.0)))
 	_player.health = clampf(
 		float(player_state.get("health",
