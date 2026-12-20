@@ -15,6 +15,7 @@ extends PanelContainer
 
 signal closed
 signal panels_changed
+signal gauntlet_color_changed
 signal layout_reset_requested
 signal show_all_requested
 
@@ -161,6 +162,30 @@ func _rebuild() -> void:
 		"Drag any panel by its ✥ grip; hide it with its ×. "
 		+ "Positions are remembered on this device, "
 		+ "separately for wide and tall screens."))
+	# GAUNTLET — player colour scheme presets (Adam
+	# 2026-12-20). Buttons name the scheme; the chosen one
+	# reads CHOSEN in words, not colour alone.
+	_section_heading("GAUNTLET COLOUR")
+	_rows_box.add_child(_blurb(
+		"Choose the gauntlet's colour scheme. Amber / Rust "
+		+ "shows the veins best; the choice is remembered "
+		+ "on this device."))
+	var scheme_row := HBoxContainer.new()
+	scheme_row.add_theme_constant_override("separation", 8)
+	_rows_box.add_child(scheme_row)
+	for scheme: Dictionary in BioForgeSettings.GAUNTLET_COLOR_SCHEMES:
+		var scheme_id := String(scheme["id"])
+		var chosen := scheme_id == _settings.gauntlet_color_scheme()
+		var button := Button.new()
+		button.text = String(scheme["label"]) + (" — CHOSEN" if chosen else "")
+		button.tooltip_text = String(scheme["blurb"])
+		button.custom_minimum_size = Vector2(150, 48)
+		BioForgeHudStyle.dress(button, Color.html(String(scheme["vein"])))
+		button.pressed.connect(func() -> void:
+			if _settings.set_gauntlet_color_scheme(scheme_id):
+				gauntlet_color_changed.emit()
+				_rebuild())
+		scheme_row.add_child(button)
 	# SOUND — the mix shelf. One row per channel: name,
 	# blurb, slider, switch. Master folds over all.
 	_section_heading("SOUND")

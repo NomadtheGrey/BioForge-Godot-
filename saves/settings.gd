@@ -26,6 +26,32 @@ extends RefCounted
 
 const DEFAULT_PATH := "user://settings.json"
 
+## Gauntlet colour schemes (Adam 2026-12-20): amber/rust
+## shows the veins best and is the default; the player can
+## choose teal, violet, or the original green in Options.
+## Device preference, like sound/panels — never save data.
+## Rows are data: shell / vein / scale / bone dress roles
+## the viewmodel resolves; glow is vein emission strength.
+const GAUNTLET_COLOR_SCHEMES: Array = [
+	{"id": "amber_rust", "label": "Amber / Rust",
+		"blurb": "Amber veins, rust scales, dark bark.",
+		"shell": "3a2417", "vein": "f59e0b",
+		"scale": "9a3b1e", "bone": "d8cdb4", "glow": 0.6},
+	{"id": "teal_bone", "label": "Teal / Bone",
+		"blurb": "Quiet teal veins, bone scales, charcoal shell.",
+		"shell": "20262b", "vein": "14b8a6",
+		"scale": "cbbfa8", "bone": "d8cdb4", "glow": 0.45},
+	{"id": "violet_copper", "label": "Violet / Copper",
+		"blurb": "Violet veins, copper scales, plum-brown shell.",
+		"shell": "452b3d", "vein": "8b5cf6",
+		"scale": "b4622d", "bone": "d8cdb4", "glow": 0.7},
+	{"id": "green", "label": "Green",
+		"blurb": "The original green veins and leaf scales.",
+		"shell": "2f2418", "vein": "22c55e",
+		"scale": "3f6212", "bone": "d8cdb4", "glow": 1.2},
+]
+const DEFAULT_GAUNTLET_COLOR_SCHEME := "amber_rust"
+
 ## Every kind of sound the game will make, as its own
 ## channel (web AUDIO_CHANNELS, words verbatim).
 const AUDIO_CHANNELS: Array = [
@@ -75,6 +101,7 @@ const HUD_PANELS: Array = [
 var _path: String = DEFAULT_PATH
 var _audio: Dictionary = {}
 var _panels_hidden: Dictionary = {}
+var _gauntlet_color_scheme := DEFAULT_GAUNTLET_COLOR_SCHEME
 
 
 ## `path` is injectable so the driven test never touches
@@ -126,6 +153,9 @@ func load_settings() -> void:
 					or saved.get("level") is int:
 				_audio[id]["level"] = clampf(
 					float(saved["level"]), 0.0, 1.0)
+	var raw_scheme: Variant = data.get("gauntlet_color_scheme", "")
+	if raw_scheme is String and scheme_row(String(raw_scheme)) != {}:
+		_gauntlet_color_scheme = String(raw_scheme)
 	var raw_panels: Variant = data.get("panels_hidden", {})
 	if raw_panels is Dictionary:
 		for panel: Dictionary in HUD_PANELS:
@@ -143,6 +173,7 @@ func save_settings() -> bool:
 	file.store_string(JSON.stringify({
 		"audio": _audio,
 		"panels_hidden": _panels_hidden,
+		"gauntlet_color_scheme": _gauntlet_color_scheme,
 	}))
 	file.close()
 	return true
@@ -205,3 +236,30 @@ func set_panel_hidden(panel_id: String, hidden: bool) -> void:
 func show_all_panels() -> void:
 	_panels_hidden = {}
 	save_settings()
+
+
+static func scheme_row(scheme_id: String) -> Dictionary:
+	for row: Dictionary in GAUNTLET_COLOR_SCHEMES:
+		if String(row["id"]) == scheme_id:
+			return row
+	return {}
+
+
+func gauntlet_color_scheme() -> String:
+	return _gauntlet_color_scheme
+
+
+## The full preset row (shell/vein/scale/bone/glow).
+func gauntlet_color_row() -> Dictionary:
+	var row := scheme_row(_gauntlet_color_scheme)
+	return row if row != {} else scheme_row(DEFAULT_GAUNTLET_COLOR_SCHEME)
+
+
+## Unknown ids are refused, never stored: the viewmodel
+## always resolves a real preset.
+func set_gauntlet_color_scheme(scheme_id: String) -> bool:
+	if scheme_row(scheme_id) == {}:
+		return false
+	_gauntlet_color_scheme = scheme_id
+	save_settings()
+	return true
