@@ -142,6 +142,8 @@ func _ready() -> void:
 	_hud.jump_requested.connect(_player.queue_jump)
 	_hud.interact_requested.connect(_work_interact)
 	_hud.forge_toggled.connect(_toggle_forge)
+	_hud.codex_toggled.connect(_toggle_codex)
+	_hud.codex_panel.closed.connect(_on_codex_closed)
 	_hud.forge_panel.craft_committed.connect(_commit_craft)
 	_hud.forge_panel.grow_requested.connect(_grow_prerequisites)
 	_hud.forge_panel.closed.connect(_on_forge_closed)
@@ -410,6 +412,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key.pressed and not key.echo and key.keycode == KEY_B:
 			_toggle_forge()
 			get_viewport().set_input_as_handled()
+		# C opens the Codex (web useGameInput); the scanner
+		# has promised this door since batch 3.
+		if key.pressed and not key.echo and not typing \
+				and key.keycode == KEY_C:
+			_toggle_codex()
+			get_viewport().set_input_as_handled()
 		# Tools 1-7 (web toolKeyMap).
 		if key.pressed and not key.echo \
 				and key.keycode >= KEY_1 and key.keycode <= KEY_7:
@@ -447,6 +455,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 			if _hud.base_panel.is_open():
 				_hud.base_panel.close()
+				get_viewport().set_input_as_handled()
+			if _hud.codex_panel.is_open():
+				_hud.codex_panel.close()
 				get_viewport().set_input_as_handled()
 		# Trowel arrows load fertilizer instead of walking
 		# (web); WASD still moves.
@@ -1303,6 +1314,7 @@ func _scan_target(kind: String) -> void:
 	var note := ""
 	if count == 1:
 		note = " First discovery."
+	_hud.codex_panel.refresh(_tools.codex)
 	_hud.set_status("Bio-Scanner Logged — Discovered "
 		+ "genetic traits for " + display
 		+ ". Added to Codex [C]." + note)
@@ -1561,6 +1573,28 @@ func _toggle_forge() -> void:
 		_hud.forge_panel.close()
 		return
 	_open_forge()
+
+
+## Open/close the Codex (web C key / HUD button). Same
+## panel mouse law as the forge: capture releases, the
+## world keeps living, movement rests.
+func _toggle_codex() -> void:
+	if _hud.codex_panel.is_open():
+		_hud.codex_panel.close()
+		return
+	if _hud.forge_panel.is_open() or _hud.base_panel.is_open():
+		return
+	_hud.codex_panel.refresh(_tools.codex)
+	_hud.codex_panel.open()
+	_player.controls_locked = true
+	_player.set_look_captured(false)
+	_hud.set_prompt("")
+
+
+func _on_codex_closed() -> void:
+	if _started and not _hud.forge_panel.is_open() \
+			and not _hud.base_panel.is_open():
+		_player.controls_locked = false
 
 
 func _open_forge() -> void:

@@ -911,3 +911,19 @@ tracker home over repo copy, local over Drive mirrors.
   count badges on tiles not ported; GUI on Adam's
   laptop unclicked. Itch copy remains the October
   web build (stale reminder stands).
+
+## Parity audit + Codex door (2026-12-20)
+- Audit: ~/workspace/bioforge-godot/parity-audit-2026-12-20.md
+  (web main c84811a vs Godot main c13d741/wip 5f908ba, trees
+  identical pre-fix; import + boot 300 clean). Ranked gaps:
+  quests/Departure/Asks Back whole, multiplayer, tutorial/
+  How-to/Controls, minimap panel, modes hunt bite/duels,
+  BioTunnel travel, news/feedback/credits/playtest kit,
+  terrain/viewmodel/flora persistence, perf deferred.
+- Fixed in scope: scanner promised "Added to Codex [C]"
+  since batch 3 with no C key/screen. hud/codex_panel.gd +
+  CODEX [C] seat + C key + Esc + refresh-on-scan; discovered
+  x/199 flora, x/194 fauna by name/kind/biomes/scans, search,
+  empty state teaches scanner path. Driven test PASS, boot
+  clean. Field-note lore remains the quests seam. Wip only;
+  merge on Adam's word. Itch still October web build, stale.

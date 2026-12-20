@@ -22,6 +22,7 @@ signal touch_look(relative: Vector2)
 signal jump_requested
 signal interact_requested
 signal forge_toggled
+signal codex_toggled
 signal tool_selected(index: int)
 signal left_hand_tapped
 signal brace_changed(active: bool)
@@ -45,6 +46,7 @@ var _pouch_panel: PanelContainer
 var _pouch_lines: VBoxContainer
 var _pouch_title: Label
 var forge_panel: BioForgeForgePanel
+var codex_panel: BioForgeCodexPanel
 var base_panel: BioForgeBasePanel
 var _blueprint_bar: HBoxContainer
 var _blueprint_label: Label
@@ -161,7 +163,7 @@ func _ready() -> void:
 	_pouch_panel.anchor_right = 1.0
 	_pouch_panel.offset_left = -340.0
 	_pouch_panel.offset_right = -24.0
-	_pouch_panel.offset_top = 248.0
+	_pouch_panel.offset_top = 304.0
 	_pouch_panel.offset_bottom = 560.0
 	_pouch_panel.visible = false
 	var pouch_style := StyleBoxFlat.new()
@@ -259,10 +261,33 @@ func _ready() -> void:
 		options_requested.emit())
 	add_child(options_button)
 	_session_buttons.append(options_button)
+	# Codex seat (parity audit 2026-12-20): the scanner
+	# always promised "Added to Codex [C]"; this button
+	# and the C key are that door, touch and desktop.
+	var codex_button := Button.new()
+	codex_button.text = "CODEX [C]"
+	codex_button.icon = BioForgeHudIcons.icon(
+		"book", Color(0.45, 0.90, 1.0))
+	codex_button.expand_icon = true
+	codex_button.tooltip_text = "The Codex — life you have scanned"
+	BioForgeHudStyle.dress(codex_button, Color(0.20, 0.65, 0.85))
+	codex_button.anchor_left = 1.0
+	codex_button.anchor_right = 1.0
+	codex_button.offset_left = -184.0
+	codex_button.offset_right = -24.0
+	codex_button.offset_top = 248.0
+	codex_button.offset_bottom = 296.0
+	codex_button.add_theme_font_size_override("font_size", 18)
+	codex_button.pressed.connect(func() -> void:
+		codex_toggled.emit())
+	add_child(codex_button)
+	_session_buttons.append(codex_button)
 	forge_panel = BioForgeForgePanel.new()
 	add_child(forge_panel)
 	base_panel = BioForgeBasePanel.new()
 	add_child(base_panel)
+	codex_panel = BioForgeCodexPanel.new()
+	add_child(codex_panel)
 	# Blueprint bar (batch 5): prev/next + selected grown
 	# structure, the touch path for wheel/Up/Down cycling.
 	# Shown while the builder (or a hand-placeable glove
