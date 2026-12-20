@@ -33,6 +33,9 @@ var current_tool := "harvest_glove"
 var left_hand_item := ""
 var menu_hidden := false
 
+var color_scheme := "amber_rust"
+var _scheme: Dictionary = {}
+var _arm: Node3D
 var _root: Node3D
 var _tool_holder: Node3D
 var _tool_nodes: Dictionary = {}
@@ -53,7 +56,9 @@ func _ready() -> void:
 	_root.name = "GauntletRoot"
 	_root.position = ROOT_POS
 	add_child(_root)
-	_root.add_child(_build_arm())
+	_scheme = BioForgeSettings.scheme_row(color_scheme)
+	_arm = _build_arm()
+	_root.add_child(_arm)
 	_tool_holder = Node3D.new()
 	_root.add_child(_tool_holder)
 	for tool_id: String in TOOL_HEADS.keys():
@@ -71,6 +76,29 @@ func _ready() -> void:
 	_left_arm.position = ROOT_POS + LEFT_CARRY
 	_left_arm.visible = false
 	add_child(_left_arm)
+
+
+## Player colour scheme (Options presets): rebuild only
+## the gauntlet arm dress; tool heads keep their own
+## grown colours. Unknown ids keep the current scheme.
+func set_color_scheme(scheme_id: String) -> bool:
+	var row := BioForgeSettings.scheme_row(scheme_id)
+	if row == {}:
+		return false
+	color_scheme = scheme_id
+	_scheme = row
+	if _root != null and _arm != null:
+		_root.remove_child(_arm)
+		_arm.queue_free()
+		_arm = _build_arm()
+		_root.add_child(_arm)
+		_root.move_child(_arm, 0)
+	return true
+
+
+## Test/diagnostic read: resolved dress colour for a role.
+func scheme_color(role: String) -> String:
+	return String(_scheme.get(role, ""))
 
 
 ## Draw a tool head (web setTool). Unknown ids keep the
@@ -204,24 +232,40 @@ func use_active() -> bool:
 # Shapes: box, sphere, cylinder, cone, torus — unit
 # primitives scaled by size, the body-builder idiom.
 
-const PORCELAIN := "f8fafc"
-const CYAN := "06b6d4"
+# Dress roles, resolved through the chosen colour scheme
+# preset (shell / vein / scale / bone). Literal hex rows
+# (tool heads) pass through unchanged.
+const SHELL := "shell"
+const VEIN := "vein"
+const SCALE := "scale"
+const BONE := "bone"
 
 const ARM_ROWS := [
 	# Forearm, wrist cuff, palm, knuckle strip (web
-	# setupArmAndHands, porcelain + biolum cyan).
+	# setupArmAndHands, scheme shell + glowing veins).
 	["cylinder", Vector3(0.15, 0.45, 0.15),
-		Vector3(0.05, -0.1, 0.2), PORCELAIN, 0.0,
+		Vector3(0.05, -0.1, 0.2), SHELL, 0.0,
 		Vector3(PI / 2.3, 0, -0.25)],
 	["torus", Vector3(0.16, 0.16, 0.03),
-		Vector3(0.03, -0.04, 0.08), CYAN, 0.9,
+		Vector3(0.03, -0.04, 0.08), VEIN, 0.9,
 		Vector3(PI / 2.3, 0, 0)],
 	["box", Vector3(0.09, 0.05, 0.12),
-		Vector3(0.02, -0.01, -0.02), PORCELAIN, 0.0,
+		Vector3(0.02, -0.01, -0.02), SHELL, 0.0,
 		Vector3.ZERO],
 	["box", Vector3(0.08, 0.015, 0.02),
-		Vector3(0.02, 0.02, -0.04), CYAN, 0.9,
+		Vector3(0.02, 0.02, -0.04), VEIN, 0.9,
 		Vector3.ZERO],
+	# Cuff scales + bone rib (direction C dress): scheme
+	# scale/bone roles, so presets read at a glance.
+	["box", Vector3(0.09, 0.02, 0.07),
+		Vector3(-0.03, 0.03, 0.10), SCALE, 0.0,
+		Vector3(0.5, 0.2, -0.3)],
+	["box", Vector3(0.09, 0.02, 0.07),
+		Vector3(0.05, 0.05, 0.13), SCALE, 0.0,
+		Vector3(0.5, -0.2, 0.3)],
+	["torus", Vector3(0.17, 0.17, 0.025),
+		Vector3(0.04, -0.06, 0.14), BONE, 0.0,
+		Vector3(PI / 2.3, 0, 0)],
 ]
 
 const TOOL_HEADS := {
@@ -401,8 +445,13 @@ func _build_parts(rows: Array) -> Node3D:
 		instance.scale = row[1]
 		instance.position = row[2]
 		instance.rotation = row[5]
-		instance.material_override = _material(
-			String(row[3]), float(row[4]))
+		var dress := String(row[3])
+		var emissive := float(row[4])
+		if _scheme.has(dress):
+			if dress == VEIN:
+				emissive = float(_scheme.get("glow", emissive))
+			dress = String(_scheme[dress])
+		instance.material_override = _material(dress, emissive)
 		instance.cast_shadow = \
 			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(instance)

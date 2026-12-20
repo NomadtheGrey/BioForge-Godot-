@@ -170,6 +170,7 @@ func _ready() -> void:
 	_world.setup(BioForgeWorldGen.DEFAULT_WORLD_SEED, _player.camera())
 	_player.water_query = _world.liquid_at_world
 	_player.camera().add_child(_viewmodel)
+	_viewmodel.set_color_scheme(_settings.gauntlet_color_scheme())
 	_viewmodel.set_menu_hidden(true)
 	_sky.setup(_player.camera(), _environment.environment)
 	_sky.set_world_day_float(_world.world_day_float())
@@ -306,6 +307,10 @@ func _ready() -> void:
 			_playtest_travel(Vector2i(coords.x, -coords.y)))
 	_options_panel.closed.connect(_on_options_closed)
 	_options_panel.panels_changed.connect(_apply_panel_settings)
+	_options_panel.gauntlet_color_changed.connect(func() -> void:
+		_viewmodel.set_color_scheme(_settings.gauntlet_color_scheme())
+		_hud.set_status("Gauntlet colour — "
+			+ String(_settings.gauntlet_color_row()["label"]) + "."))
 	_options_panel.layout_reset_requested.connect(func() -> void:
 		_hud.reset_layout()
 		_hud.set_status("HUD Layout — every panel is home."))
