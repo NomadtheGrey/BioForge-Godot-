@@ -36,6 +36,7 @@ signal blueprint_selected(item_id: String)
 signal carry_cancelled
 signal save_requested
 signal options_requested
+signal live_requested(section: String)
 
 @onready var _status: Label = $Status
 @onready var _zone_label: Label = $ZoneLabel
@@ -96,6 +97,7 @@ var _stance_button: Button
 var _radar_label: Label
 var _tool_bar: HBoxContainer
 var _session_buttons: Array[Button] = []
+var _news_button: Button
 
 
 func _ready() -> void:
@@ -348,6 +350,39 @@ func _ready() -> void:
 		online_toggled.emit())
 	add_child(online_button)
 	_session_buttons.append(online_button)
+	# Live doors (parity landing): NEWS / FEEDBACK /
+	# CREDITS / DONATE down the left stack, plain words,
+	# touch-sized. NEWS carries the unread count.
+	var live_rows: Array = [
+		["news", "NEWS", Color(0.35, 0.75, 0.95),
+			"News — word from the grower"],
+		["feedback", "FEEDBACK", Color(0.65, 0.50, 0.95),
+			"Feedback — tell the grower"],
+		["credits", "CREDITS", Color(0.40, 0.85, 0.80),
+			"Credits — who grew this"],
+		["donate", "DONATE", Color(0.95, 0.50, 0.60),
+			"Donate — support BioForge"],
+	]
+	var live_y := 258.0
+	for row: Array in live_rows:
+		var live_button := Button.new()
+		live_button.text = String(row[1])
+		live_button.tooltip_text = String(row[3])
+		BioForgeHudStyle.dress(live_button, row[2])
+		live_button.offset_left = 24.0
+		live_button.offset_right = 184.0
+		live_button.offset_top = live_y
+		live_button.offset_bottom = live_y + 38.0
+		live_button.add_theme_font_size_override(
+			"font_size", 16)
+		var section := String(row[0])
+		live_button.pressed.connect(func() -> void:
+			live_requested.emit(section))
+		add_child(live_button)
+		_session_buttons.append(live_button)
+		if section == "news":
+			_news_button = live_button
+		live_y += 42.0
 	forge_panel = BioForgeForgePanel.new()
 	add_child(forge_panel)
 	base_panel = BioForgeBasePanel.new()
@@ -811,6 +846,13 @@ func set_panel_visible(panel_id: String, shown: bool) -> void:
 func set_session_visible(shown: bool) -> void:
 	for button: Button in _session_buttons:
 		button.visible = shown
+
+
+## The NEWS seat's unread dot, as a count in plain words.
+func set_news_unread(count: int) -> void:
+	if _news_button != null:
+		_news_button.text = "NEWS" if count <= 0 \
+			else "NEWS (" + str(count) + " new)"
 
 
 ## Panels main adds after _ready (start screen, options)

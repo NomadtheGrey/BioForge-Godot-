@@ -119,6 +119,13 @@ var _settings := BioForgeSettings.new()
 var _cloud := BioForgeCloudSaves.new()
 var _start_screen := BioForgeStartScreen.new()
 var _options_panel := BioForgeOptionsPanel.new()
+# Parity landing: the live doors + Playtest Kit. Main
+# owns both panels (added after the start screen so
+# they stand over it) and every action seam they call.
+var _live_panel := BioForgeLivePanel.new()
+var _playtest_panel := BioForgePlaytestPanel.new()
+var _kit_stash: Dictionary = {}
+var _kit_swapped := false
 var _meta: Dictionary = {}
 var _started := false
 var _autosave_accum := 0.0
@@ -227,11 +234,49 @@ func _ready() -> void:
 	add_child(_cloud)
 	_hud.add_child(_start_screen)
 	_hud.add_child(_options_panel)
+	_hud.add_child(_live_panel)
+	_hud.add_child(_playtest_panel)
 	_start_screen.select_save.connect(_select_save)
 	_start_screen.create_save.connect(_create_save)
 	_start_screen.delete_save.connect(_delete_save)
 	_start_screen.cloud_import.connect(_cloud_import)
 	_start_screen.options_requested.connect(_open_options)
+	_start_screen.live_requested.connect(_open_live)
+	_hud.live_requested.connect(_open_live)
+	_live_panel.closed.connect(_on_live_closed)
+	_live_panel.unread_changed.connect(func(count: int) -> void:
+		_hud.set_news_unread(count)
+		_start_screen.set_news_unread(count))
+	_hud.set_news_unread(_live_panel.unread())
+	_start_screen.set_news_unread(_live_panel.unread())
+	_playtest_panel.closed.connect(_on_live_closed)
+	_playtest_panel.kit_swap_requested.connect(
+		_toggle_debug_kit)
+	_playtest_panel.give_requested.connect(_playtest_give)
+	_playtest_panel.spawn_requested.connect(_playtest_spawn)
+	_playtest_panel.phase_requested.connect(
+		func(phase: float) -> void:
+			_sky.set_phase(phase)
+			_update_zone_label(_zone_coords))
+	_playtest_panel.shower_requested.connect(func() -> void:
+		_sky.set_phase(0.0)
+		_update_zone_label(_zone_coords)
+		_hud.set_status("Playtest — Nightfall called for "
+			+ "the shower watch. The seeded shower's sky "
+			+ "visual is a named seam, not faked."))
+	_playtest_panel.heal_requested.connect(func() -> void:
+		_player.health = BioForgePlayerController.MAX_HEALTH
+		_player.stamina = BioForgePlayerController.MAX_STAMINA
+		_hud.set_vitals(_player.health, _player.stamina)
+		_hud.set_status("Playtest — Restored: health and "
+			+ "stamina full, through the normal writers."))
+	_playtest_panel.travel_home_requested.connect(
+		func() -> void: _playtest_travel(Vector2i.ZERO))
+	_playtest_panel.travel_zone_requested.connect(
+		func(coords: Vector2i) -> void:
+			# Display coords in, engine coords out
+			# (displayZ law, world_gen.gd).
+			_playtest_travel(Vector2i(coords.x, -coords.y)))
 	_options_panel.closed.connect(_on_options_closed)
 	_options_panel.panels_changed.connect(_apply_panel_settings)
 	_hud.save_requested.connect(func() -> void:
@@ -462,8 +507,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		var key := event as InputEventKey
 		# Slice 9 session keys — never while typing in a
 		# field (the start screen owns its letters).
-		var typing := get_viewport().gui_get_focus_owner() \
-			is LineEdit
+		var focus_owner := get_viewport().gui_get_focus_owner()
+		var typing := focus_owner is LineEdit \
+			or focus_owner is TextEdit
 		if key.pressed and not key.echo and not typing \
 				and key.keycode == KEY_F5:
 			_manual_save()
@@ -500,6 +546,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key.pressed and not key.echo and not typing \
 				and key.keycode in [KEY_QUESTION, KEY_SLASH]:
 			_toggle_tutorial()
+			get_viewport().set_input_as_handled()
+		# Backquote opens the Playtest Kit (web App
+		# input layer); never while typing.
+		if key.pressed and not key.echo and not typing \
+				and key.keycode == KEY_QUOTELEFT:
+			_toggle_playtest()
 			get_viewport().set_input_as_handled()
 		# Tools 1-7 (web toolKeyMap).
 		if key.pressed and not key.echo \
@@ -544,6 +596,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 			if _hud.tutorial_panel.is_open():
 				_hud.tutorial_panel.close()
+				get_viewport().set_input_as_handled()
+			if _live_panel.is_open():
+				_live_panel.close()
+				get_viewport().set_input_as_handled()
+			if _playtest_panel.is_open():
+				_playtest_panel.close()
 				get_viewport().set_input_as_handled()
 		# Trowel arrows load fertilizer instead of walking
 		# (web); WASD still moves.
@@ -2682,6 +2740,7 @@ func _create_save(
 	var meta := BioForgeSaveSystem.create_metadata(
 		name, difficulty, seed_value, _now_ms())
 	_meta = meta
+	_clear_debug_kit()
 	_inventory = BioForgeInventory.new()
 	_tools = BioForgeTools.new()
 	_equipment = BioForgeEquipment.new()
@@ -2751,6 +2810,7 @@ func _apply_record(record: Dictionary) -> void:
 		_parked_path_for(String(_meta["id"])), coords)
 	_world.set_difficulty(
 		String(_meta["difficulty"]), coords)
+	_clear_debug_kit()
 	_inventory.from_dict(record.get("inventory", {}))
 	_tools.from_dict(record.get("tools", {}))
 	_equipment.from_dict(record.get("equipment", {}))
@@ -2881,7 +2941,10 @@ func _build_record() -> Dictionary:
 			"health": _player.health,
 			"stamina": _player.stamina,
 		},
-		"inventory": _inventory.to_dict(),
+		# Web debug-kit law: saves record the REAL pouch,
+		# never the swapped kit.
+		"inventory": {"items": _kit_stash.duplicate()} \
+			if _kit_swapped else _inventory.to_dict(),
 		"tools": _tools.to_dict(),
 		"equipment": _equipment.to_dict(),
 		"drops": _drops.to_dict(),
@@ -2933,6 +2996,113 @@ func _manual_save() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_save_now()
+
+
+# --- Live doors + Playtest Kit (parity landing) ---
+
+func _open_live(section: String) -> void:
+	var display := BioForgeWorldGen.display_coords(
+		_zone_coords)
+	var data := _world.zone_data(_zone_coords)
+	_live_panel.set_context_line(
+		String(data.get("name", "the meadow"))
+		+ " · Zone " + str(display.x) + ", "
+		+ str(display.y))
+	_live_panel.open(section)
+	_player.set_look_captured(false)
+
+
+func _on_live_closed() -> void:
+	if _started and not _live_panel.is_open() \
+			and not _playtest_panel.is_open() \
+			and not _hud.forge_panel.is_open() \
+			and not _hud.base_panel.is_open():
+		_player.controls_locked = false
+
+
+func _toggle_playtest() -> void:
+	if _playtest_panel.is_open():
+		_playtest_panel.close()
+		return
+	_playtest_panel.set_kit_swapped(_kit_swapped)
+	_playtest_panel.open()
+	_player.set_look_captured(false)
+
+
+## The pouch swap (web useDebugKit): the real pouch
+## waits in the stash; _build_record writes the stash
+## while swapped, so a debug session can never pollute
+## a save with free goods.
+func _toggle_debug_kit() -> void:
+	if not _kit_swapped:
+		_kit_stash = _inventory.counts()
+		_inventory.replace_counts(
+			BioForgeDebugKitData.KIT.duplicate())
+		_kit_swapped = true
+		_hud.set_status("Debug Kit ON — pouch swapped to "
+			+ "the full debug kit. Saves keep your real pouch.")
+	else:
+		_inventory.replace_counts(_kit_stash)
+		_clear_debug_kit()
+		_hud.set_status("Debug Kit OFF — your real pouch is back.")
+	_playtest_panel.set_kit_swapped(_kit_swapped)
+	_refresh_pouch()
+
+
+func _clear_debug_kit() -> void:
+	_kit_stash = {}
+	_kit_swapped = false
+	_playtest_panel.set_kit_swapped(false)
+
+
+## Give through the normal collect path: what fits
+## pouches, overflow falls at the player's feet.
+func _playtest_give(item_id: String, count: int) -> void:
+	if not BioForgeItemData.has_item(item_id):
+		return
+	var before := _inventory.count_of(item_id)
+	_collect(item_id, clampi(count, 1, 999),
+		_player.global_position)
+	var fitted := _inventory.count_of(item_id) - before
+	_hud.set_status("Playtest — Given: " + str(fitted)
+		+ "× " + String(BioForgeItemData.def_of(
+			item_id)["name"]) + " found your pouch.")
+
+
+## Spawn 5 m ahead, wild as any natural deal (web
+## usePlaytestKit handlePlaytestSpawn).
+func _playtest_spawn(species_id: String) -> void:
+	var forward := -_player.global_transform.basis.z
+	forward.y = 0.0
+	var at := _player.global_position \
+		+ forward.normalized() * 5.0
+	if _world.playtest_spawn(species_id, at):
+		_hud.set_status("Playtest — Spawned: "
+			+ String(BioForgeSpeciesData.fauna_def(
+				species_id)["name"])
+			+ " materializes 5 m ahead of you, wild as "
+			+ "any natural deal.")
+	else:
+		_hud.set_status("Playtest — Spawn refused: that "
+			+ "species or country isn't standing here.")
+
+
+## Travel to a zone's center (engine coords). The zone
+## ring loads around the arrival; instance state clears
+## like a doorway exit.
+func _playtest_travel(coords: Vector2i) -> void:
+	_player.instance_mode = false
+	_sky.clear_cavern_dark()
+	_sky.clear_ruin_gloom()
+	_world.ensure_zones_around(coords)
+	_player.teleport_to(
+		BioForgeWorldGen.zone_center(coords)
+			+ Vector3(0.0, 0.0, 6.0), 0.0)
+	_zone_coords = coords
+	_update_zone_label(coords)
+	var display := BioForgeWorldGen.display_coords(coords)
+	_hud.set_status("Playtest — Travelled to Zone "
+		+ str(display.x) + ", " + str(display.y) + ".")
 
 
 # --- Options (slice 9) ---

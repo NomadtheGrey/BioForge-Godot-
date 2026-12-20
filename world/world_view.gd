@@ -939,6 +939,48 @@ func spawn_creature(
 	return {}
 
 
+## Playtest Kit spawn (parity landing): one wild
+## individual at a world position, through the same
+## fauna path as a vat hatch — stamped wild, never
+## tamed, nothing debug-flagged enters the save.
+## Returns false when the species or zone is unknown.
+func playtest_spawn(species_id: String,
+		world_position: Vector3) -> bool:
+	var def := BioForgeSpeciesData.fauna_def(species_id)
+	if def.is_empty():
+		return false
+	var coords := BioForgeWorldGen.zone_coords_at(
+		world_position)
+	var record: Dictionary = _zones.get(
+		_zone_key(coords), {})
+	if record.is_empty():
+		return false
+	var center := BioForgeWorldGen.zone_center(coords)
+	var local := Vector2(
+		clampf(world_position.x - center.x, -48.0, 48.0),
+		clampf(world_position.z - center.z, -48.0, 48.0))
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var spawned := spawn_creature(record, {
+		"id": "fauna_bonus_" + species_id + "_"
+			+ str(rng.randi_range(100000, 999999)),
+		"species": species_id,
+		"name": String(def["name"]),
+		"local_position": local,
+		"target": local,
+		"rotation": rng.randf() * TAU,
+		"scale": 1.0,
+		"state": "wandering",
+		"is_tamed": false,
+		"anchor_x": local.x,
+		"anchor_z": local.y,
+		"speed": float(def.get("speed", 1.4)),
+		"health": float(def.get("health", 60)),
+		"max_health": float(def.get("health", 60)),
+	})
+	return not spawned.is_empty()
+
+
 ## THE HEARTH DOG ARRIVES (web slice 39): not found, not
 ## caught — it arrives. Heart tile in the player's zone,
 ## player settled, quiet clocks honored, no dog about in
