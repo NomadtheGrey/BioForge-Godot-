@@ -42,6 +42,7 @@ extends CharacterBody3D
 
 signal vitals_changed(health: float, stamina: float)
 signal zone_changed(coords: Vector2i)
+signal died
 
 const EYE_HEIGHT := 1.6
 const WALK_SPEED := 4.8
@@ -132,11 +133,19 @@ func spend_stamina(amount: float) -> bool:
 	return true
 
 
-## Health write with the Peaceful floor (modes batch
-## owns death; environmental harm floors at 1).
-func take_damage(amount: float) -> void:
-	health = maxf(1.0, health - amount)
+## Death arming (parity landing 3): Normal/Hostile beyond
+## the Refuge may reach 0; Peaceful/Refuge floor at 1.
+## Main writes this from the world's law each zone change.
+var death_armed := false
+
+
+## Health write; returns true when death lands (armed
+## and health reaches 0) so main can respawn at Refuge.
+func take_damage(amount: float) -> bool:
+	var floor_value := 0.0 if death_armed else 1.0
+	health = maxf(floor_value, health - amount)
 	vitals_changed.emit(health, stamina)
+	return death_armed and health <= 0.0
 
 
 func apply_touch_look(relative: Vector2) -> void:
@@ -252,8 +261,11 @@ func _physics_process(delta: float) -> void:
 	# Ember Soles: lava contact burn negated, drag stands.
 	if String(liquid.get("liquid", "")) == "lava" \
 			and depth > 0.05 and not ember_soles:
-		health = maxf(1.0, health - 12.0 * delta)
+		var floor_value := 0.0 if death_armed else 1.0
+		health = maxf(floor_value, health - 12.0 * delta)
 		vitals_changed.emit(health, stamina)
+		if death_armed and health <= 0.0:
+			died.emit()
 	var head_target := EYE_HEIGHT
 	if on_held_water:
 		# The eye stands on the surface (web setPlayerPosition);

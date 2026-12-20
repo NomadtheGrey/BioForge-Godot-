@@ -141,6 +141,7 @@ func _ready() -> void:
 	_sky.set_world_day_float(_world.world_day_float())
 	_player.vitals_changed.connect(_hud.set_vitals)
 	_player.zone_changed.connect(_on_player_zone_changed)
+	_player.died.connect(_respawn_at_refuge)
 	_hud.touch_move_changed.connect(_player.set_touch_move)
 	_hud.touch_look.connect(_player.apply_touch_look)
 	_hud.jump_requested.connect(_player.queue_jump)
@@ -247,6 +248,12 @@ func _process(delta: float) -> void:
 			+ " — " + String(birth.get("body", "")))
 		_audio.verbs.play("tame")
 	_world.pending_pen_births.clear()
+	# Bites (parity landing 3): the shield resolves at
+	# this one consumer, web shape — reflect/burst queue
+	# back into the world, death respawns at the Refuge.
+	for hit: Dictionary in _world.pending_player_hits:
+		_resolve_player_hit(hit)
+	_world.pending_player_hits.clear()
 	# Audio conductor beat (P6): snapshot at 4 Hz, only
 	# while a world is open; the shelf applies either way.
 	_audio_accum += delta
@@ -1542,6 +1549,77 @@ func _work_doorway() -> void:
 	_update_zone_label(_zone_coords)
 
 
+## One bite through the shield (web shared consumer):
+## frontal braced = 0 + stamina pay or guard break,
+## passive blunt halves, graft reflect + Spore Answer
+## counter-hit, remainder lands on health. Death (armed
+## worlds only) respawns at the Refuge, pouch untouched.
+func _resolve_player_hit(hit: Dictionary) -> void:
+	var attacker_pos: Vector2 = hit["position"]
+	var player_xz := Vector2(_player.global_position.x,
+		_player.global_position.z)
+	var delta := attacker_pos - player_xz
+	var attacker_angle := atan2(delta.x, delta.y)
+	var outcome := _equipment.resolve_strike(
+		float(hit["damage"]), attacker_angle,
+		_player.facing_angle(), String(hit["attacker_id"]),
+		func(amount: float) -> bool:
+			return _player.spend_stamina(amount))
+	for effect: Dictionary in outcome.get("effects", []):
+		if String(effect.get("kind", "")) == "hit":
+			_world.harm_creature_by_id(
+				String(effect.get("target_id", "")),
+				float(effect.get("damage", 0.0)),
+				float(effect.get("flinch", 0.0)))
+		if String(effect.get("kind", "")) == "burst":
+			var grafted := bool(effect.get("grafted", false))
+			_world.spore_burst_around(player_xz,
+				BioForgeEquipment.SPORE_RADIUS,
+				4.0 if grafted else 0.0,
+				BioForgeEquipment.SPORE_STAGGER_SECONDS)
+	var final_damage := float(outcome.get("final_damage", 0.0))
+	var species_name := String(hit["species"]).replace("_", " ")
+	if outcome.has("guard_broken"):
+		var note: Dictionary = outcome["guard_broken"]
+		_hud.set_status(String(note["title"]) + " — "
+			+ String(note["body"]))
+		_refresh_equipment()
+	if final_damage <= 0.0:
+		_hud.set_status("Blocked — the " + species_name
+			+ " breaks on your shield.")
+		_audio.verbs.play("strike_hit")
+		return
+	_hud.set_status("Bitten — the " + species_name + " lands "
+		+ str(int(round(final_damage))) + " harm.")
+	_audio.verbs.play("strike_hit")
+	if _player.take_damage(final_damage):
+		_respawn_at_refuge()
+
+
+## Death's answer (web respawnAtSpawn): wake at the
+## Refuge heart, vitals restored, pouch untouched, law
+## re-read (Refuge stands down in every world).
+func _respawn_at_refuge() -> void:
+	if not _started:
+		return
+	_player.instance_mode = false
+	_player.teleport_to(Vector3(0.0, 0.0, 6.0), 0.0)
+	_player.health = BioForgePlayerController.MAX_HEALTH
+	_player.stamina = BioForgePlayerController.MAX_STAMINA
+	_zone_coords = Vector2i.ZERO
+	_world.ensure_zones_around(Vector2i.ZERO)
+	_world.set_difficulty(_world.difficulty, Vector2i.ZERO)
+	_player.death_armed = false
+	_sky.clear_cavern_dark()
+	_sky.clear_ruin_gloom()
+	_hud.set_vitals(_player.health, _player.stamina)
+	_update_zone_label(Vector2i.ZERO)
+	_hud.set_status("Carried Home — the Refuge takes you in. "
+		+ "Your pouch is untouched; the country beyond "
+		+ "keeps its law.")
+	_save_now()
+
+
 func _on_player_zone_changed(coords: Vector2i) -> void:
 	_zone_coords = coords
 	if coords != Vector2i.ZERO:
@@ -1550,6 +1628,7 @@ func _on_player_zone_changed(coords: Vector2i) -> void:
 	# Arming re-reads at every border: the Refuge stands
 	# down, the country beyond it keeps the world's law.
 	_world.set_difficulty(_world.difficulty, coords)
+	_player.death_armed = _world.combat_armed
 	_update_zone_label(coords)
 
 
@@ -2341,6 +2420,7 @@ func _apply_record(record: Dictionary) -> void:
 ## session seats shown, every readout re-fed.
 func _begin_session() -> void:
 	_started = true
+	_player.death_armed = _world.combat_armed
 	_autosave_accum = 0.0
 	_start_screen.visible = false
 	_hud.set_session_visible(true)

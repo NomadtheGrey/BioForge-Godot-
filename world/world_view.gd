@@ -179,7 +179,8 @@ var now_override_ms: int = -1
 ## peaceful AND zone != refuge. Slice 9 wires the save's
 ## difficulty through set_difficulty(); Peaceful is the
 ## new-world default. Hunt chase/bite remain the modes
-## seam — arming today gates player-side harm whole.
+## seam closed parity landing 3: armed hunters chase
+## and bite; Peaceful keeps the regard theater.
 var combat_armed := false
 ## The world's law (slice 9): the attached save's
 ## difficulty. The host's save decides (web HOST'S LAW);
@@ -212,6 +213,10 @@ var pending_pen_births: Array = []
 ## pending_collected credits through main's pouch gain.
 var drop_source: BioForgeDroppedItems
 var pending_collected: Array = []
+## Bites waiting for main's shield resolution (parity
+## landing 3): [{species, attacker_id, damage, position}]
+## position is world XZ of the attacker for the arc read.
+var pending_player_hits: Array = []
 var _ghost_node: Node3D
 var _ghost_key := ""
 var _chime_accum := 0.0
@@ -793,6 +798,48 @@ func _step_dissolve(
 	return true
 
 
+## Shield counter-hits (parity landing 3): reflect lands
+## on the attacker by id; the Spore Answer bursts around
+## the player. Wild only — tamed creatures are never
+## counter-hit by their own person's shield.
+func harm_creature_by_id(
+	attacker_id: String, damage: float, flinch: float
+) -> bool:
+	if damage <= 0.0 and flinch <= 0.0:
+		return false
+	for record: Dictionary in active_records():
+		for creature: Dictionary in record["creatures"]:
+			if String(creature["entity"].get("id", "")) \
+					!= attacker_id:
+				continue
+			if bool(creature["entity"].get("is_tamed", false)):
+				return false
+			return harm_creature(record, creature, damage, flinch)
+	return false
+
+
+func spore_burst_around(
+	player_xz: Vector2, radius: float, damage: float,
+	flinch: float
+) -> int:
+	var struck := 0
+	for record: Dictionary in active_records():
+		var center: Vector3 = (record["node"] as Node3D).position
+		var targets: Array = []
+		for creature: Dictionary in record["creatures"]:
+			if bool(creature["entity"].get("is_tamed", false)):
+				continue
+			var local: Vector2 = creature["local_position"]
+			var world := Vector2(center.x + local.x,
+				center.z + local.y)
+			if world.distance_to(player_xz) <= radius:
+				targets.append(creature)
+		for creature: Dictionary in targets:
+			harm_creature(record, creature, damage, flinch)
+			struck += 1
+	return struck
+
+
 ## Strike harm (batch 4, web damageCreature shape):
 ## health seeds as dissolve does (DRAFT 60), flinch and
 ## provocation stamp, death drops the creature sample
@@ -1116,7 +1163,18 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> D
 	# at load; no engine scans the 3x3.
 	var directive := BioForgeSocialMotion.step(
 		creature, record["social_ctx"], position, player_local,
-		has_player, _player_speed, delta, _elapsed)
+		has_player, _player_speed, delta, _elapsed,
+		combat_armed)
+	var bite_damage := float(directive.get("player_damage", 0.0))
+	if bite_damage > 0.0 and combat_armed:
+		var node_center: Vector3 = (record["node"] as Node3D).position
+		pending_player_hits.append({
+			"species": species,
+			"attacker_id": String(entity.get("id", "")),
+			"damage": bite_damage,
+			"position": Vector2(node_center.x + position.x,
+				node_center.z + position.y),
+		})
 	creature["alert"] = bool(directive["alert"])
 	if bool(directive["engaged"]):
 		var social_target: Vector2 = _clamp_anchor(
