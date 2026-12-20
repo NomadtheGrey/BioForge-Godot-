@@ -10,14 +10,16 @@ extends PanelContainer
 ## brought down from the cloud. This panel renders and
 ## reports; save law lives in saves/save_system.gd and
 ## main owns the session. Web words verbatim where the
-## surface matches; co-op door, credits, news, and
-## feedback are their own slices, named not faked.
+## surface matches. The live doors (news, feedback,
+## credits, donate) seat in the header since the parity
+## landing; their panel is hud/live_panel.gd.
 
 signal select_save(save_id: String)
 signal create_save(name: String, difficulty: String, seed: String)
 signal delete_save(save_id: String)
 signal cloud_import(slot: String)
 signal options_requested
+signal live_requested(section: String)
 
 var _cloud: BioForgeCloudSaves
 var _saves: Array = []
@@ -33,6 +35,7 @@ var _words_edit: LineEdit
 var _cloud_entries_box: VBoxContainer
 var _show_words := false
 var _confirm_cloud_remove := ""
+var _news_button: Button
 
 
 func _ready() -> void:
@@ -57,6 +60,25 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 40)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_row.add_child(title)
+	# Live doors (parity landing): NEWS / FEEDBACK /
+	# CREDITS / DONATE in the header, web seats. NEWS
+	# carries the unread count in plain words.
+	title_row.add_theme_constant_override("separation", 8)
+	for row: Array in [
+			["news", "NEWS", Color(0.35, 0.75, 0.95)],
+			["feedback", "FEEDBACK", Color(0.65, 0.50, 0.95)],
+			["credits", "CREDITS", Color(0.40, 0.85, 0.80)],
+			["donate", "DONATE", Color(0.95, 0.50, 0.60)]]:
+		var live_button := Button.new()
+		live_button.text = String(row[1])
+		live_button.custom_minimum_size = Vector2(118, 48)
+		BioForgeHudStyle.dress(live_button, row[2])
+		var section := String(row[0])
+		live_button.pressed.connect(func() -> void:
+			live_requested.emit(section))
+		title_row.add_child(live_button)
+		if section == "news":
+			_news_button = live_button
 	var options_button := Button.new()
 	options_button.text = "OPTIONS"
 	options_button.icon = BioForgeHudIcons.icon(
@@ -91,6 +113,13 @@ func _ready() -> void:
 
 ## Main feeds the library + cloud client; refresh after
 ## every verb that changes either.
+## The NEWS seat's unread count, in plain words.
+func set_news_unread(count: int) -> void:
+	if _news_button != null:
+		_news_button.text = "NEWS" if count <= 0 \
+			else "NEWS (" + str(count) + ")"
+
+
 func refresh(saves: Array, cloud: BioForgeCloudSaves) -> void:
 	_saves = saves
 	_cloud = cloud

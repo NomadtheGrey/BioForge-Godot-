@@ -59,6 +59,15 @@ extends Node3D
 ## Parity P3, water (Adam, 2026-12-13): flat grid-look discs
 ## and ribbons over exact web dealing — BioForgeWaterField
 ## ports the landform field as math only (terrain parked).
+## Parity fidelity (2026-12-20) stands the landform up:
+## BioForgeTerrain displaces the ground mesh + heightmap
+## collision from that same field, and flora/fauna/
+## structures/water seat on ground_height_at_world.
+## Dealing, saves, and the field itself are untouched;
+## limits (2.5 m grid, no shared build datum yet) are
+## named in world/terrain.gd. Flora hazards, flora
+## persistence, and BioTunnel travel land in the same
+## pass (world/flora_hazards.gd, world/tunnel.gd).
 ## Swimmers ride their surface less the web swim depth (night
 ## rise and the plunge-duck dive cycle included); land species
 ## surface-ride deep water/brine, never lava (Adam's land-swim
@@ -179,7 +188,8 @@ var now_override_ms: int = -1
 ## peaceful AND zone != refuge. Slice 9 wires the save's
 ## difficulty through set_difficulty(); Peaceful is the
 ## new-world default. Hunt chase/bite remain the modes
-## seam — arming today gates player-side harm whole.
+## seam closed parity landing 3: armed hunters chase
+## and bite; Peaceful keeps the regard theater.
 var combat_armed := false
 ## The world's law (slice 9): the attached save's
 ## difficulty. The host's save decides (web HOST'S LAW);
@@ -212,6 +222,23 @@ var pending_pen_births: Array = []
 ## pending_collected credits through main's pouch gain.
 var drop_source: BioForgeDroppedItems
 var pending_collected: Array = []
+## Bites waiting for main's shield resolution (parity
+## landing 3): [{species, attacker_id, damage, position}]
+## position is world XZ of the attacker for the arc read.
+var pending_player_hits: Array = []
+## Asks Back office (parity landing): main owns it and
+## seats the reference here so zone builds can apply
+## saga consequences (abundance/removals/settled) to
+## the dealt lists. Null-safe: no office, no change —
+## base dealing stays byte-identical.
+var asks_back: BioForgeAsksBack
+## Flora hazard tells waiting for main (warn events):
+## [{title, body}] — the readable tell, never silent.
+var pending_flora_warnings: Array = []
+## Mouth-vine snare deadline on the sim clock: while
+## _elapsed stands under it, main holds the player at
+## BioForgeFloraHazards.SNARE_FACTOR speed (web 40%).
+var flora_snare_until := -1.0
 var _ghost_node: Node3D
 var _ghost_key := ""
 var _chime_accum := 0.0
@@ -498,8 +525,8 @@ func instance_exit_anchor() -> Dictionary:
 	if facing.length() > 0.001:
 		yaw = _player_yaw(facing.normalized())
 	return {
-		"position": Vector3(
-			center.x + clear.x, 0.0, center.z + clear.y),
+		"position": seated_world_position(
+			Vector2(center.x + clear.x, center.z + clear.y)),
 		"yaw": yaw,
 		"coords": coords,
 	}
@@ -538,8 +565,41 @@ func _snapshot_from_live(record: Dictionary, parked_at_ms: int) -> Dictionary:
 				or String(structure["type"]) \
 					== "cultivation_mound":
 			player_structures.append(structure.duplicate(true))
+	# Flora persistence (parity fidelity): only non-default
+	# plants store a clock; dissolved wild plants store a
+	# removal; player-planted flora stores whole so it
+	# re-roots. Dealt flora otherwise re-deals from seed.
+	_fold_plant_state(record)
+	var flora_state: Dictionary = {}
+	for plant: Dictionary in record.get("plants", []):
+		var entity: Dictionary = plant["entity"]
+		if bool(entity.get("is_player_planted", false)):
+			continue
+		if float(plant.get("harvest_timer", 0.0)) > 0.0 \
+				or int(plant.get("growth_stage",
+					FLORA_DEALT_STAGE)) != FLORA_DEALT_STAGE \
+				or bool(plant.get("fertilized_yield", false)) \
+				or float(plant.get("fertilizer_timer", 0.0)) > 0.0:
+			flora_state[String(entity["id"])] = {
+				"harvest_timer": float(plant["harvest_timer"]),
+				"growth_stage": int(plant["growth_stage"]),
+				"fertilized_yield": bool(
+					plant.get("fertilized_yield", false)),
+				"fertilizer_timer": float(
+					plant.get("fertilizer_timer", 0.0)),
+				"saved_at_ms": _now_ms(),
+			}
+	for removed_id: String in record.get("flora_removed", []):
+		flora_state[removed_id] = {"removed": true}
+	var planted_flora: Array = []
+	for entity: Dictionary in data.get("flora", []):
+		if bool(entity.get("is_player_planted", false)):
+			planted_flora.append(
+				BioForgeParkedSnapshots.wire_structure(entity))
 	return {
 		"coords": data["coords"],
+		"flora_state": flora_state,
+		"planted_flora": planted_flora,
 		"census": record["census"].duplicate(),
 		"fauna": fauna,
 		"parked_at_ms": parked_at_ms,
@@ -581,6 +641,29 @@ func creature_positions() -> Array[Vector3]:
 func liquid_at_world(world_position: Vector3) -> Dictionary:
 	return BioForgeWaterField.liquid_at(
 		world_seed, Vector2(world_position.x, world_position.z))
+
+
+## Exact carved ground height under a world point — the
+## one seating query (BioForgeTerrain). Surface only:
+## instances keep their flat floors and never ask.
+func ground_height_at_world(world_position: Vector3) -> float:
+	return BioForgeTerrain.height_at(
+		world_seed, world_position.x, world_position.z)
+
+
+## Ground height under a zone-local point.
+func _ground_local(coords: Vector2i, local: Vector2) -> float:
+	var center := BioForgeWorldGen.zone_center(coords)
+	return BioForgeTerrain.height_at(
+		world_seed, center.x + local.x, center.z + local.y)
+
+
+## Seat a world XZ on the ground (+lift): teleports,
+## spawns, and tunnel arrivals land on the land, not y=0.
+func seated_world_position(xz: Vector2, lift: float = 0.05) -> Vector3:
+	return Vector3(xz.x,
+		BioForgeTerrain.height_at(world_seed, xz.x, xz.y) + lift,
+		xz.y)
 
 
 ## The Player's Hand dial standing in a loaded zone:
@@ -695,6 +778,75 @@ func step_simulation(delta: float) -> void:
 		for plant: Dictionary in record["plants"]:
 			_step_plant_growth(plant, delta)
 			_place_plant(record, plant)
+		_step_flora_hazards(record, delta)
+
+
+## Flora hazards (parity fidelity): hazardous plants
+## near the player run web's pure step — warn tell,
+## snare heartbeat, ankle bite around the shield.
+## Peaceful (combat_armed false) keeps warn theater
+## only. Surface only; instances hold no hazard flora
+## in web either (cave citizens are fauna).
+func _step_flora_hazards(record: Dictionary, delta: float) -> void:
+	if not has_player:
+		return
+	var center: Vector3 = (record["node"] as Node3D).position
+	var player_local := Vector2(
+		player_position.x - center.x,
+		player_position.z - center.z)
+	for plant: Dictionary in record["plants"]:
+		var spec := BioForgeFloraHazards.spec_for(
+			String(plant["species"]))
+		if spec.is_empty():
+			continue
+		var origin: Vector3 = plant["origin"]
+		var dist := player_local.distance_to(
+			Vector2(origin.x, origin.z))
+		if dist > float(spec["radius"]) + 1.0 \
+				and float(plant["hazard_state"]["windup"]) <= 0.0:
+			continue
+		var result := BioForgeFloraHazards.step(
+			plant["hazard_state"], spec, {
+				"dt": delta, "dist": dist,
+				"pacified": _elapsed
+					< float(plant.get("pacified_until", -1.0)),
+				"armed": combat_armed,
+			})
+		plant["hazard_state"] = result["state"]
+		for event: String in result["events"]:
+			if event == "warn":
+				pending_flora_warnings.append(
+					BioForgeFloraHazards.warn_text(
+						String(plant["species"])))
+			if event == "snare":
+				flora_snare_until = maxf(flora_snare_until,
+					_elapsed
+					+ BioForgeFloraHazards.SNARE_BEAT_SECONDS)
+			if event == "bite":
+				pending_player_hits.append({
+					"species": String(plant["species"]),
+					"attacker_id": String(
+						plant["entity"].get("id", "")),
+					"damage": float(spec["bite"]),
+					"position": Vector2(
+						center.x + origin.x,
+						center.z + origin.z),
+					"bypass_shield": true,
+				})
+
+
+## Feed a mouth-vine Sweet Nectar (web pacify): slack
+## for a minute, no wind-up. Main owns the pouch spend.
+func pacify_plant(plant: Dictionary) -> void:
+	plant["pacified_until"] = _elapsed \
+		+ BioForgeFloraHazards.PACIFY_SECONDS
+	plant["hazard_state"] = BioForgeFloraHazards.rest_state()
+
+
+## True while a constrictor holds the ankle (main reads
+## this onto the player's speed factor each frame).
+func flora_snare_active() -> bool:
+	return _elapsed < flora_snare_until
 
 
 ## Clarissa's pens at 1 Hz: settle fed cycles against
@@ -793,6 +945,48 @@ func _step_dissolve(
 	return true
 
 
+## Shield counter-hits (parity landing 3): reflect lands
+## on the attacker by id; the Spore Answer bursts around
+## the player. Wild only — tamed creatures are never
+## counter-hit by their own person's shield.
+func harm_creature_by_id(
+	attacker_id: String, damage: float, flinch: float
+) -> bool:
+	if damage <= 0.0 and flinch <= 0.0:
+		return false
+	for record: Dictionary in active_records():
+		for creature: Dictionary in record["creatures"]:
+			if String(creature["entity"].get("id", "")) \
+					!= attacker_id:
+				continue
+			if bool(creature["entity"].get("is_tamed", false)):
+				return false
+			return harm_creature(record, creature, damage, flinch)
+	return false
+
+
+func spore_burst_around(
+	player_xz: Vector2, radius: float, damage: float,
+	flinch: float
+) -> int:
+	var struck := 0
+	for record: Dictionary in active_records():
+		var center: Vector3 = (record["node"] as Node3D).position
+		var targets: Array = []
+		for creature: Dictionary in record["creatures"]:
+			if bool(creature["entity"].get("is_tamed", false)):
+				continue
+			var local: Vector2 = creature["local_position"]
+			var world := Vector2(center.x + local.x,
+				center.z + local.y)
+			if world.distance_to(player_xz) <= radius:
+				targets.append(creature)
+		for creature: Dictionary in targets:
+			harm_creature(record, creature, damage, flinch)
+			struck += 1
+	return struck
+
+
 ## Strike harm (batch 4, web damageCreature shape):
 ## health seeds as dissolve does (DRAFT 60), flinch and
 ## provocation stamp, death drops the creature sample
@@ -828,7 +1022,8 @@ func queue_death_drops(
 ) -> void:
 	var center: Vector3 = (record["node"] as Node3D).position
 	var local: Vector2 = creature["local_position"]
-	var at := center + Vector3(local.x, 0.0, local.y)
+	var at := center + Vector3(local.x,
+		_creature_ground_y(record, creature), local.y)
 	pending_drops.append({
 		"item_id": "sample_" + String(creature["species"]),
 		"count": 1, "position": at,
@@ -890,6 +1085,48 @@ func spawn_creature(
 				== String(entity["id"]):
 			return creature
 	return {}
+
+
+## Playtest Kit spawn (parity landing): one wild
+## individual at a world position, through the same
+## fauna path as a vat hatch — stamped wild, never
+## tamed, nothing debug-flagged enters the save.
+## Returns false when the species or zone is unknown.
+func playtest_spawn(species_id: String,
+		world_position: Vector3) -> bool:
+	var def := BioForgeSpeciesData.fauna_def(species_id)
+	if def.is_empty():
+		return false
+	var coords := BioForgeWorldGen.zone_coords_at(
+		world_position)
+	var record: Dictionary = _zones.get(
+		_zone_key(coords), {})
+	if record.is_empty():
+		return false
+	var center := BioForgeWorldGen.zone_center(coords)
+	var local := Vector2(
+		clampf(world_position.x - center.x, -48.0, 48.0),
+		clampf(world_position.z - center.z, -48.0, 48.0))
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var spawned := spawn_creature(record, {
+		"id": "fauna_bonus_" + species_id + "_"
+			+ str(rng.randi_range(100000, 999999)),
+		"species": species_id,
+		"name": String(def["name"]),
+		"local_position": local,
+		"target": local,
+		"rotation": rng.randf() * TAU,
+		"scale": 1.0,
+		"state": "wandering",
+		"is_tamed": false,
+		"anchor_x": local.x,
+		"anchor_z": local.y,
+		"speed": float(def.get("speed", 1.4)),
+		"health": float(def.get("health", 60)),
+		"max_health": float(def.get("health", 60)),
+	})
+	return not spawned.is_empty()
 
 
 ## THE HEARTH DOG ARRIVES (web slice 39): not found, not
@@ -1116,7 +1353,18 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> D
 	# at load; no engine scans the 3x3.
 	var directive := BioForgeSocialMotion.step(
 		creature, record["social_ctx"], position, player_local,
-		has_player, _player_speed, delta, _elapsed)
+		has_player, _player_speed, delta, _elapsed,
+		combat_armed)
+	var bite_damage := float(directive.get("player_damage", 0.0))
+	if bite_damage > 0.0 and combat_armed:
+		var node_center: Vector3 = (record["node"] as Node3D).position
+		pending_player_hits.append({
+			"species": species,
+			"attacker_id": String(entity.get("id", "")),
+			"damage": bite_damage,
+			"position": Vector2(node_center.x + position.x,
+				node_center.z + position.y),
+		})
 	creature["alert"] = bool(directive["alert"])
 	if bool(directive["engaged"]):
 		var social_target: Vector2 = _clamp_anchor(
@@ -1141,7 +1389,9 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> D
 			pending_drops.append({
 				"item_id": drop_item, "count": 1,
 				"position": node_center + Vector3(
-					drop_local.x, 0.0, drop_local.y)})
+					drop_local.x,
+					_creature_ground_y(record, creature),
+					drop_local.y)})
 		_place_creature(record, creature, moving)
 		return directive
 
@@ -1284,6 +1534,26 @@ func _growth_scale(entity: Dictionary) -> float:
 ## Writes one creature's instance transforms into its zone
 ## buckets. Bodied species (slice 5) place their extracted web
 ## parts; the rest keep the placeholder dress below.
+## Ground height under a creature, cached per 0.5 m cell
+## like the liquid lookup (the field math is not free at
+## 503 creatures a frame). Instances stand on their flat
+## floor. Water ride overrides this line, web order.
+func _creature_ground_y(
+	record: Dictionary, creature: Dictionary
+) -> float:
+	if bool(record["data"].get("instance", false)):
+		return 0.0
+	var local_position: Vector2 = creature["local_position"]
+	var cell := Vector2i(
+		floori(local_position.x * 2.0),
+		floori(local_position.y * 2.0))
+	if creature.get("ground_cell", Vector2i(99999, 99999)) != cell:
+		creature["ground_y"] = _ground_local(
+			record["data"]["coords"], local_position)
+		creature["ground_cell"] = cell
+	return float(creature["ground_y"])
+
+
 func _place_creature(record: Dictionary, creature: Dictionary, _moving: bool) -> void:
 	var part_slots: Array = creature["part_slots"]
 	if not part_slots.is_empty():
@@ -1295,7 +1565,7 @@ func _place_creature(record: Dictionary, creature: Dictionary, _moving: bool) ->
 	var body_scale: Vector3 = def["body_scale"]
 	var scale_factor: float = entity["scale"] * _growth_scale(entity)
 	var local_position: Vector2 = creature["local_position"]
-	var bob := 0.0
+	var bob := _creature_ground_y(record, creature)
 	var water_lift := _water_lift(record, creature, 0.0)
 	if water_lift > -900.0:
 		bob = water_lift
@@ -1346,12 +1616,15 @@ func _place_bodied(record: Dictionary, creature: Dictionary, _moving: bool) -> v
 	var phase: float = creature["phase"]
 	var scale_factor: float = entity["scale"] * _growth_scale(entity)
 
-	var lift := 0.0
+	# The ground line is the landform now; flight altitude
+	# and the puff hop ride above it, water overrides it.
+	var ground_y := _creature_ground_y(record, creature)
+	var lift := ground_y
 	var altitude: float = body["altitude"]
 	if altitude > 0.0:
-		lift = altitude + sin(_elapsed * float(body["bob_rate"]) + phase) * float(body["bob_height"])
+		lift = ground_y + altitude + sin(_elapsed * float(body["bob_rate"]) + phase) * float(body["bob_height"])
 	if species == "soft_puff" or species == "rime_puff":
-		lift = absf(sin(_elapsed * 6.0 + phase)) * 0.25
+		lift = ground_y + absf(sin(_elapsed * 6.0 + phase)) * 0.25
 	# Water ride (P3) overrides the ground line, web order:
 	# swim spec, then land-swim; the puff hop stays ashore.
 	var water_lift := _water_lift(record, creature, altitude)
@@ -1364,9 +1637,15 @@ func _place_bodied(record: Dictionary, creature: Dictionary, _moving: bool) -> v
 	var life := Basis(Vector3.UP, float(creature["heading"]))
 	life = life * Basis(Vector3.BACK, wiggle.z)
 	life = life.scaled(Vector3.ONE * scale_factor)
+	# Altitude/bob scale with the body (web); the ground
+	# line does not — a big creature still stands ON the
+	# land, not scaled into it. Water ride is absolute.
+	var origin_y := lift
+	if water_lift <= -900.0:
+		origin_y = ground_y + (lift - ground_y) * scale_factor
 	var origin := Vector3(
 		local_position.x + wiggle.x,
-		lift * scale_factor,
+		origin_y,
 		local_position.y + wiggle.y)
 
 	var flap := 0.0
@@ -1536,12 +1815,12 @@ func _water_lift(
 			ride_depth = swim_depth + (
 				float(BioForgeSpeciesData.SWIM_NIGHT_RISE[species])
 				- swim_depth) * night_factor
-		return float(liquid["surface_y"]) - ride_depth + bob
+		return float(liquid["water_y"]) - ride_depth + bob
 	# Land swim: no swim spec, no flight, water over the legs.
 	if String(liquid["liquid"]) == "lava":
 		return -999.0
 	if float(liquid["depth"]) >= 0.45:
-		return float(liquid["surface_y"]) - 0.28 + bob
+		return float(liquid["water_y"]) - 0.28 + bob
 	return -999.0
 
 
@@ -1564,6 +1843,7 @@ func _build_zone(coords: Vector2i) -> void:
 	var settled: Array = []
 	var removed_structures: Array = []
 	var parked := _parked.snapshot(coords, data)
+	var first_visit := parked.is_empty()
 	if parked.is_empty():
 		# First visit: the dealt cast stands, and the zone joins
 		# the parked record so its future absence has a clock.
@@ -1633,6 +1913,26 @@ func _build_zone(coords: Vector2i) -> void:
 				replaced = true
 		if not replaced:
 			data["structures"].append(structure)
+	# Flora persistence (parity fidelity): planted flora
+	# re-roots, dissolved wild flora stays gone, harvest
+	# clocks resume with absence regrowth already spent.
+	# Runs before Asks Back so planted flora is present
+	# for the saga sparing law to see.
+	var flora_removed: Array = []
+	_apply_parked_flora(data, parked_now, flora_removed)
+	# Asks Back consequences (web applyConsequences):
+	# one read-side apply after the One Law and the
+	# structure merge, before nodes build. A fresh roll
+	# scales abundance; a lived-in zone only loses
+	# removed species and gains its settled names —
+	# scaling it would double-count the player. The
+	# player's own (tamed/planted) are always spared.
+	if asks_back != null:
+		var applied := asks_back.apply_consequences(
+			data["fauna"], data["flora"], coords,
+			"generate" if first_visit else "load")
+		data["fauna"] = applied["fauna"]
+		data["flora"] = applied["flora"]
 	var zone_node := Node3D.new()
 	zone_node.name = "Zone_" + str(coords.x) + "_" + str(coords.y)
 	zone_node.position = BioForgeWorldGen.zone_center(coords)
@@ -1658,6 +1958,7 @@ func _build_zone(coords: Vector2i) -> void:
 		"structure_nodes": structures_built["nodes"],
 		"structure_body": structures_built["body"],
 		"removed_structures": removed_structures,
+		"flora_removed": flora_removed,
 		"census": census,
 		"prey_rose_at_ms": prey_rose_at_ms,
 		"removed": removed,
@@ -1668,6 +1969,68 @@ func _build_zone(coords: Vector2i) -> void:
 		_place_creature(record, creature, false)
 	for plant: Dictionary in record["plants"]:
 		_place_plant(record, plant)
+
+
+## Stamp parked flora truth onto a freshly dealt zone:
+## planted entities append (never duplicated), removed
+## ids erase, harvest clocks decay by the absence since
+## they were stamped (fertilizer boost spends first).
+func _apply_parked_flora(
+	data: Dictionary, parked_now: Dictionary,
+	flora_removed: Array
+) -> void:
+	var flora_state: Dictionary = parked_now.get("flora_state", {})
+	var present: Dictionary = {}
+	for entity: Dictionary in data.get("flora", []):
+		present[String(entity["id"])] = true
+	for entity: Dictionary in parked_now.get("planted_flora", []):
+		if not present.has(String(entity["id"])):
+			data["flora"].append(entity)
+			present[String(entity["id"])] = true
+	var kept: Array = []
+	for entity: Dictionary in data.get("flora", []):
+		var plant_id := String(entity["id"])
+		var state: Dictionary = flora_state.get(plant_id, {})
+		if bool(state.get("removed", false)):
+			flora_removed.append(plant_id)
+			continue
+		if not state.is_empty():
+			var absence_s := maxf(0.0,
+				float(_now_ms() - int(state.get(
+					"saved_at_ms", _now_ms()))) / 1000.0)
+			var fert := maxf(0.0, float(
+				state.get("fertilizer_timer", 0.0)) - absence_s)
+			var boosted := minf(absence_s, float(
+				state.get("fertilizer_timer", 0.0)))
+			var timer := maxf(0.0, float(
+				state.get("harvest_timer", 0.0))
+				- absence_s
+				- boosted * (FERTILIZED_GROWTH_MULT - 1.0))
+			entity["harvest_timer"] = timer
+			entity["fertilizer_timer"] = fert
+			entity["fertilized_growth"] = fert > 0.0
+			entity["fertilized_yield"] = bool(
+				state.get("fertilized_yield", false))
+			var stage := 5
+			if timer > 0.0:
+				stage = mini(4, int(floor(
+					(1.0 - timer
+						/ BioForgeHarvest.MATURE_SECONDS)
+					* 5.0)))
+			entity["growth_stage"] = stage
+		kept.append(entity)
+	data["flora"] = kept
+
+
+## A dissolved wild plant stays dissolved (flora
+## persistence): note the removal and park at once, so
+## a quit never resurrects it.
+func note_flora_removed(record: Dictionary, plant_id: String) -> void:
+	var removed: Array = record.get("flora_removed", [])
+	if plant_id not in removed:
+		removed.append(plant_id)
+	record["flora_removed"] = removed
+	park_record_now(record)
 
 
 ## Adjacent parked zones as law donors. A loaded neighbor donates
@@ -1734,19 +2097,25 @@ func _rebuild_fauna(record: Dictionary) -> void:
 ## box for level-1 floors. Walk-over kinds get no body.
 func _build_structures(parent: Node3D, data: Dictionary) -> Dictionary:
 	var structures: Array = data.get("structures", [])
+	var coords: Vector2i = data["coords"]
 	var entries: Array = []
 	for structure: Dictionary in structures:
 		var pos: Vector2 = structure["local_position"]
+		# Seat on the landform (parity fidelity): each piece
+		# stands on its own ground, story levels above it.
+		# Web's shared flat datum for connected builds is a
+		# named follow-up (world/terrain.gd limits).
 		entries.append({
 			"parts": BioForgeStructures.parts_for(structure),
 			"origin": Vector3(pos.x,
-				float(structure.get("level", 0))
+				_ground_local(coords, pos)
+					+ float(structure.get("level", 0))
 					* BioForgeStructures.STORY_HEIGHT, pos.y),
 			"life": Basis(Vector3.UP, float(structure["rotation"])),
 			"structure": structure,
 		})
 	var built := _build_part_entries(parent, entries)
-	var solids := _build_structure_solids(parent, structures)
+	var solids := _build_structure_solids(parent, structures, coords)
 	return {
 		"buckets": built["buckets"], "dynamic": built["dynamic"],
 		"door_solids": solids["door_solids"],
@@ -1822,7 +2191,7 @@ func _build_part_entries(parent: Node3D, entries: Array) -> Dictionary:
 ## honest to the silhouettes (gate pillars 3.1 m, wall pane
 ## 2.4 m); the web disc/box footprints govern the plan view.
 func _build_structure_solids(
-	parent: Node3D, structures: Array
+	parent: Node3D, structures: Array, coords: Vector2i
 ) -> Dictionary:
 	var body := StaticBody3D.new()
 	body.name = "StructureBody"
@@ -1831,7 +2200,8 @@ func _build_structure_solids(
 	for structure: Dictionary in structures:
 		var pos: Vector2 = structure["local_position"]
 		var level := int(structure.get("level", 0))
-		var base_y := float(level) * BioForgeStructures.STORY_HEIGHT
+		var base_y := _ground_local(coords, pos) \
+			+ float(level) * BioForgeStructures.STORY_HEIGHT
 		var radius := BioForgeStructures.obstacle_radius(structure)
 		if radius >= 0.0:
 			var collision := CollisionShape3D.new()
@@ -1890,7 +2260,11 @@ func _step_structures(record: Dictionary, _delta: float) -> void:
 		if flag == "iris_l" or flag == "iris_r":
 			if not seen_doors.has(structure["id"]):
 				seen_doors[structure["id"]] = true
-				var story := roundi(player_position.y
+				var door_ground := _ground_local(
+					record["data"]["coords"],
+					structure["local_position"])
+				var story := roundi((player_position.y
+						- door_ground)
 					/ BioForgeStructures.STORY_HEIGHT)
 				var near := player_local.distance_to(
 					structure["local_position"]) \
@@ -1985,33 +2359,34 @@ func _step_structures(record: Dictionary, _delta: float) -> void:
 		node.disabled = float(door["structure"]["door_open"]) > 0.65
 
 
-## Painted ground, web shape (threeEngine paintTerrainColors):
-## four quadrant base colors under the zone's biome tint, path
-## lightened toward the center. The web displaces this plane
-## with its landform field; Godot zones are flat until landforms
-## land, so only the paint crosses for now. Blend strengths are
-## DRAFT until Adam's pin pass.
+## The landform standing up (parity fidelity): displaced
+## heightfield mesh + heightmap collision from the carved
+## field, quadrant paint under the biome tint (web
+## paintTerrainColors). Mesh and collision share the one
+## 2.5 m grid (BioForgeTerrain); seating queries stay
+## exact. Flora stays non-solid (web law).
 func _build_ground(parent: Node3D, data: Dictionary) -> void:
+	var coords: Vector2i = data["coords"]
 	var ground := MeshInstance3D.new()
 	ground.name = "Ground"
-	ground.mesh = _ground_mesh(data["ground_color"])
+	ground.mesh = BioForgeTerrain.ground_mesh(
+		world_seed, coords, data["ground_color"])
 	ground.material_override = _ground_material()
 	parent.add_child(ground)
 
-	# Slice 3 collision is plain and honest: one flat ground body
-	# per zone, top surface at y=0. Flora stays non-solid.
 	var body := StaticBody3D.new()
 	body.name = "GroundBody"
 	var collision := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(BioForgeWorldGen.ZONE_SIZE, 1.0, BioForgeWorldGen.ZONE_SIZE)
-	collision.shape = shape
-	collision.position.y = -0.5
+	collision.shape = BioForgeTerrain.ground_shape(
+		world_seed, coords)
+	var cell := BioForgeTerrain.ground_collision_scale()
+	collision.scale = Vector3(cell, 1.0, cell)
 	body.add_child(collision)
 	parent.add_child(body)
 
 	# Low corner posts make the 100 m zone grid legible without
-	# pretending to be a fence or a wall.
+	# pretending to be a fence or a wall. They seat on the
+	# land like everything else now.
 	var posts: Array[Dictionary] = []
 	for corner: Vector2 in [
 		Vector2(-49.0, -49.0), Vector2(49.0, -49.0),
@@ -2020,41 +2395,37 @@ func _build_ground(parent: Node3D, data: Dictionary) -> void:
 		posts.append({
 			"local_position": corner, "rotation": 0.0,
 			"scale": 1.0, "color": Color(0.45, 0.34, 0.22),
+			"origin_y": _ground_local(coords, corner) + 0.7,
 		})
 	parent.add_child(_multi_mesh("cylinder", posts, 0.7, Vector3(0.4, 1.4, 0.4)))
 
 
-## Flat water (P3): pond discs + wet river ribbons at the
-## field's flat render heights, liquid dress from web
-## waterMaterial (lava emissive, so the glow bloom takes it).
-## A darker basin disc/ribbon at ground level suggests the
-## carve the flat phase does not cut (DRAFT). River segments
-## render in the zone holding their midpoint, so neighbors
-## never double-draw a ribbon; dry segments are gullies and
-## draw nothing, as web.
+## Water in its bowls (P3 dealing, parity-fidelity seat):
+## pond discs + wet river ribbons at the field's absolute
+## water_y, inside the basins/channels the landform
+## carves — the flat phase's basin suggestion discs are
+## gone, the carve is real now. Liquid dress from web
+## waterMaterial (lava emissive, so the glow bloom takes
+## it). River segments render in the zone holding their
+## midpoint, so neighbors never double-draw a ribbon;
+## dry segments are gullies and draw nothing, as web.
+## A ribbon is one flat quad at the segment's water_y;
+## the channel floor falls along the segment, so a long
+## segment's ends can sit proud/sunk against the banks
+## (named limit; web drapes per-vertex).
 func _build_water(parent: Node3D, data: Dictionary, coords: Vector2i) -> void:
 	var center := BioForgeWorldGen.zone_center(coords)
-	var basin_items: Array[Dictionary] = []
 	var disc_items := {"water": [], "brine": [], "lava": []}
 	for pond: Dictionary in data.get("ponds", []):
 		var local := Vector2(
 			float(pond["cx"]) - center.x, float(pond["cz"]) - center.z)
 		var radius := float(pond["radius"])
-		basin_items.append({
-			"origin": Vector3(local.x, 0.06, local.y), "rotation": 0.0,
-			"scale": Vector3(radius * 2.16, 0.04, radius * 2.16),
-			"color": _basin_color(String(pond["liquid"])),
-		})
 		disc_items[String(pond["liquid"])].append({
-			"origin": Vector3(local.x, float(pond["surface_y"]), local.y),
+			"origin": Vector3(local.x, float(pond["water_y"]), local.y),
 			"rotation": 0.0,
 			"scale": Vector3(radius * 2.0, 0.04, radius * 2.0),
 			"color": Color.WHITE,
 		})
-	if not basin_items.is_empty():
-		var basin := _bucket_mesh("disc", basin_items)
-		basin.material_override = _water_material("basin")
-		parent.add_child(basin)
 	for liquid: String in disc_items.keys():
 		if disc_items[liquid].is_empty():
 			continue
@@ -2065,7 +2436,6 @@ func _build_water(parent: Node3D, data: Dictionary, coords: Vector2i) -> void:
 	# same way), quads 4 m wide at each segment's render height.
 	var ribbon_verts := {"water": PackedVector3Array(),
 		"brine": PackedVector3Array(), "lava": PackedVector3Array()}
-	var basin_verts := PackedVector3Array()
 	for seg: Dictionary in data.get("rivers", []):
 		if not bool(seg["wet"]):
 			continue
@@ -2074,25 +2444,14 @@ func _build_water(parent: Node3D, data: Dictionary, coords: Vector2i) -> void:
 			(float(seg["z1"]) + float(seg["z2"])) / 2.0 - center.z)
 		if absf(mid.x) > 50.0 or absf(mid.y) > 50.0:
 			continue
-		_append_ribbon(basin_verts, seg, center, 2.8, 0.02)
 		_append_ribbon(ribbon_verts[String(seg["liquid"])], seg,
 			center, BioForgeWaterField.CHANNEL_HALF_WIDTH,
-			float(seg["surface_y"]))
-	if not basin_verts.is_empty():
-		parent.add_child(_ribbon_node(basin_verts, _water_material("basin")))
+			float(seg["water_y"]))
 	for liquid: String in ribbon_verts.keys():
 		if ribbon_verts[liquid].is_empty():
 			continue
 		parent.add_child(_ribbon_node(
 			ribbon_verts[liquid], _water_material(liquid)))
-
-
-func _basin_color(liquid: String) -> Color:
-	if liquid == "lava":
-		return Color(0.2, 0.07, 0.04, 0.6)
-	if liquid == "brine":
-		return Color(0.35, 0.45, 0.4, 0.6)
-	return Color(0.08, 0.14, 0.2, 0.45)
 
 
 func _append_ribbon(
@@ -2212,16 +2571,19 @@ func _build_flora(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 				buckets[key].set_instance_custom_data(slot_index, emissive)
 			part_slots.append([key, slot_index, part])
 		var pos: Vector2 = entity["local_position"]
-		# Pond flora fruits in the water, not on the bank: seat
-		# the origin in the liquid (flat-phase adaptation).
+		# Seat on the landform (parity fidelity); pond flora
+		# fruits in the water, not on the bank: origin rides
+		# just under the absolute surface. Instances keep
+		# their flat floor at the record offset.
 		var origin_y := 0.0
 		var center := BioForgeWorldGen.zone_center(coords)
 		var liquid: Dictionary = {}
 		if not bool(data.get("instance", false)):
+			origin_y = _ground_local(coords, pos)
 			liquid = BioForgeWaterField.liquid_at(world_seed, Vector2(
 				center.x + pos.x, center.z + pos.y))
 		if not liquid.is_empty() and bool(entity["def"].get("pond", false)):
-			origin_y = clampf(float(liquid["surface_y"]) - 0.2, 0.0, 0.75)
+			origin_y = float(liquid["water_y"]) - 0.2
 		plants.append({
 			"entity": entity,
 			"species": species,
@@ -2249,6 +2611,8 @@ func _build_flora(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 			"mature": BioForgeFloraLife.puffbell_mature(
 				world_seed, coords, String(entity["id"])),
 			"part_slots": part_slots,
+			"hazard_state": BioForgeFloraHazards.rest_state(),
+			"pacified_until": -1.0,
 		})
 	return {"plants": plants, "buckets": buckets, "nodes": nodes}
 
@@ -2491,49 +2855,14 @@ func _multi_mesh(
 	for item: Dictionary in items:
 		var local_position: Vector2 = item["local_position"]
 		authored.append({
-			"origin": Vector3(local_position.x, y_offset, local_position.y),
+			"origin": Vector3(local_position.x,
+				float(item.get("origin_y", y_offset)),
+				local_position.y),
 			"rotation": float(item["rotation"]),
 			"scale": base_scale * float(item["scale"]),
 			"color": item["color"],
 		})
 	return _bucket_mesh(mesh_key, authored)
-
-
-## Subdivided ground plane with painted vertex colors (see
-## _build_ground). Built per zone: the tint is the zone's own.
-func _ground_mesh(tint: Color) -> ArrayMesh:
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(BioForgeWorldGen.ZONE_SIZE, BioForgeWorldGen.ZONE_SIZE)
-	plane.subdivide_width = 40
-	plane.subdivide_depth = 40
-	var arrays := plane.get_mesh_arrays()
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var colors := PackedColorArray()
-	colors.resize(vertices.size())
-	# Web quadrant bases (paintTerrainColors), DRAFT blend.
-	var quadrants := {
-		"nw": Color.html("1e122b"), "ne": Color.html("0e2c2c"),
-		"sw": Color.html("2a1a08"), "se": Color.html("191838"),
-	}
-	var path_color := Color.html("273549")
-	for index in range(vertices.size()):
-		var vertex := vertices[index]
-		var base: Color = quadrants["se"]
-		if vertex.x <= 0.0 and vertex.z <= 0.0:
-			base = quadrants["nw"]
-		if vertex.x > 0.0 and vertex.z <= 0.0:
-			base = quadrants["ne"]
-		if vertex.x <= 0.0 and vertex.z > 0.0:
-			base = quadrants["sw"]
-		var color := base.lerp(tint, 0.85) # DRAFT tint strength
-		var dist := Vector2(vertex.x, vertex.z).length()
-		if dist < 12.0:
-			color = color.lerp(path_color, ((12.0 - dist) / 12.0) * 0.4)
-		colors[index] = color
-	arrays[Mesh.ARRAY_COLOR] = colors
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
 
 
 func _ground_material() -> StandardMaterial3D:
@@ -2683,6 +3012,12 @@ func instance_depth() -> int:
 
 func instance_kind() -> String:
 	return String(_instance.get("kind", ""))
+
+
+## The standing instance's identity (ruin/cavern id),
+## for survey space keys and ruin signal ledgers.
+func instance_id() -> String:
+	return String(_instance.get("instance_id", ""))
 
 
 ## HUD name of the standing instance: cavern stratum, or
@@ -2920,6 +3255,10 @@ func harvest_plant(target: Dictionary, phase: float) -> Dictionary:
 	plant["growth_stage"] = 0
 	plant["fertilized_yield"] = false
 	plant["scale_factor"] = float(plant["base_scale"]) * 0.45
+	# The regrowth clock persists from this moment
+	# (flora persistence), not from the next unload.
+	if target.has("record"):
+		park_record_now(target["record"])
 	return {
 		"ok": true, "title": "Harvest Successful",
 		"collected": collected, "species": species,
@@ -2991,6 +3330,49 @@ func rebuild_structures(record: Dictionary) -> void:
 	record["structure_body"] = built["body"]
 
 
+## A one-shot structure is taken (ruin heart/cache):
+## erase it from the record and rebuild the buckets.
+## Ruin records rebuild with their scenery entry, or
+## the shell would vanish with the prize; feature
+## lights stay (a taken heart's glow lingering until
+## re-entry is the honest, cheap remainder).
+func consume_structure(record: Dictionary,
+		structure: Dictionary) -> void:
+	var structures: Array = record["data"].get(
+		"structures", [])
+	for i in range(structures.size() - 1, -1, -1):
+		if String(structures[i]["id"]) \
+				== String(structure["id"]):
+			structures.remove_at(i)
+	record["data"]["structures"] = structures
+	if not record.has("ruin"):
+		rebuild_structures(record)
+		return
+	for node: Node in record.get("structure_nodes", []):
+		(record["node"] as Node3D).remove_child(node)
+		node.queue_free()
+	var ruin: Dictionary = record["ruin"]
+	var entries: Array = [{
+		"parts": BioForgeRuinInterior.scenery_parts(ruin),
+		"origin": Vector3.ZERO, "life": Basis.IDENTITY,
+		"structure": {"id": "ruin_scenery_"
+			+ String(ruin["zone_id"])},
+	}]
+	for kept: Dictionary in structures:
+		var pos: Vector2 = kept["local_position"]
+		entries.append({
+			"parts": BioForgeStructures.parts_for(kept),
+			"origin": Vector3(pos.x, 0.0, pos.y),
+			"life": Basis(Vector3.UP,
+				float(kept["rotation"])),
+			"structure": kept,
+		})
+	var built := _build_part_entries(record["node"], entries)
+	record["structure_buckets"] = built["buckets"]
+	record["structure_dynamic"] = built["dynamic"]
+	record["structure_nodes"] = built["nodes"]
+
+
 ## Park one live record now (a placement or transfer just
 ## changed its player building): snapshot + save, so a
 ## quit never eats a grown base.
@@ -3034,6 +3416,79 @@ func count_structures_everywhere(type: String) -> int:
 				total += 1
 	total += _parked.count_parked_structures(type, loaded_keys)
 	return total
+
+
+## Every BioTunnel mouth in the known world (web
+## findTunnelMouths): loaded zones live, parked zones
+## through snapshots, never double-counted.
+func tunnel_mouths() -> Array:
+	var loaded: Array = []
+	var loaded_keys := {}
+	for record: Dictionary in _zones.values():
+		var coords: Vector2i = record["data"]["coords"]
+		loaded_keys[_zone_key(coords)] = true
+		loaded.append({
+			"coords": coords,
+			"structures": record["data"].get("structures", []),
+		})
+	var parked := _parked.parked_structures(
+		BioForgeTunnel.MOUTH_TYPE, loaded_keys)
+	return BioForgeTunnel.find_mouths(loaded, parked)
+
+
+## Step through a BioTunnel mouth (parity fidelity):
+## pairing derived at the moment of travel. Dormant
+## mouth refuses with the teaching; whole pair delivers
+## to clear ground beside the far mouth, seated on the
+## landform, facing away from the throat. The far zone
+## loads first so its structures can vouch for the
+## landing (placement law). Returns {ok, spawn, yaw,
+## coords, title, body}; main writes the teleport.
+func travel_through_tunnel(
+	structure: Dictionary, from_coords: Vector2i
+) -> Dictionary:
+	var mouths := tunnel_mouths()
+	var pair := BioForgeTunnel.pair_for(
+		mouths, String(structure.get("id", "")))
+	if pair.is_empty():
+		return {
+			"ok": false, "title": "The Tunnel Sleeps",
+			"body": "One mouth alone is a throat to nowhere. "
+				+ "Grow the pair and set the other end down "
+				+ "where the tunnel should lead — then step "
+				+ "through.",
+		}
+	var dest_coords: Vector2i = pair["coords"]
+	ensure_zones_around(dest_coords)
+	var dest_center := BioForgeWorldGen.zone_center(dest_coords)
+	var mouth_local: Vector2 = pair["local_position"]
+	var structures: Array = []
+	var dest_record: Dictionary = _zones.get(
+		_zone_key(dest_coords), {})
+	if not dest_record.is_empty():
+		structures = dest_record["data"].get("structures", [])
+	# Land beside the far mouth, not inside it: clear
+	# ground asked against the destination's own pieces.
+	var clear := BioForgeStructures.find_clear_ground(
+		mouth_local, structures, 0, 1.6, 20.0)
+	if clear.x > 9000.0:
+		clear = mouth_local + Vector2(0.0, 2.2)
+	var facing := clear - mouth_local
+	var yaw := 0.0
+	if facing.length() > 0.001:
+		yaw = _player_yaw(facing.normalized())
+	return {
+		"ok": true, "surface": true,
+		"spawn": seated_world_position(Vector2(
+			dest_center.x + clear.x,
+			dest_center.z + clear.y)),
+		"yaw": yaw, "coords": dest_coords,
+		"title": "Through the BioTunnel",
+		"body": "The membrane takes you, the throat "
+			+ "contracts once, and the far mouth lets you "
+			+ "out into different country. One organism, "
+			+ "two mouths — the road is alive.",
+	}
 
 
 ## Placement ghost (batch 5): the blueprint's own parts,
@@ -3305,7 +3760,8 @@ func _exit_to_surface(title: String, body: String) -> Dictionary:
 		yaw = _player_yaw(facing.normalized())
 	return {
 		"ok": true, "surface": true, "depth": 0,
-		"spawn": Vector3(center.x + clear.x, 0.0, center.z + clear.y),
+		"spawn": seated_world_position(
+			Vector2(center.x + clear.x, center.z + clear.y)),
 		"yaw": yaw, "title": title, "body": body,
 	}
 
@@ -3768,3 +4224,103 @@ func _build_ruin_lights(node: Node3D, structures: Array) -> void:
 		light.light_energy = 1.6
 		light.position = Vector3(pos.x, float(spec[2]), pos.y)
 		node.add_child(light)
+
+
+## --- Shared co-op remote appliers (parity landing 6).
+## Each mirrors the local mutation it answers: find by
+## id in the loaded record, mutate, rebuild, park.
+## Unloaded zones write through the parked store, so
+## the fact is waiting when the zone deals.
+
+func apply_remote_structure(coords: Vector2i,
+		wire: Dictionary) -> bool:
+	var structure := BioForgeParkedSnapshots \
+		.unwire_structure(wire)
+	if structure.is_empty():
+		return false
+	var record: Dictionary = _zones.get(
+		_zone_key(coords), {})
+	if record.is_empty():
+		append_parked_player_structure(coords, structure)
+		return true
+	var structures: Array = record["data"]["structures"]
+	for i: int in structures.size():
+		if String(structures[i].get("id", "")) == String(
+				structure["id"]):
+			structures[i] = structure
+			rebuild_structures(record)
+			park_record_now(record)
+			return true
+	structures.append(structure)
+	rebuild_structures(record)
+	park_record_now(record)
+	return true
+
+
+func apply_remote_structure_removed(coords: Vector2i,
+		structure_id: String,
+		player_placed: bool) -> bool:
+	var record: Dictionary = _zones.get(
+		_zone_key(coords), {})
+	if record.is_empty():
+		_parked.remove_parked_structure(
+			coords, structure_id, player_placed)
+		return true
+	var structures: Array = record["data"]["structures"]
+	for i: int in structures.size():
+		if String(structures[i].get("id", "")) \
+				== structure_id:
+			var gone: Dictionary = structures[i]
+			structures.remove_at(i)
+			if not player_placed:
+				mark_structure_removed(record, gone)
+			rebuild_structures(record)
+			park_record_now(record)
+			return true
+	if not player_placed:
+		mark_structure_removed(record,
+			{"id": structure_id})
+		park_record_now(record)
+	return false
+
+
+func apply_remote_harvest(coords: Vector2i,
+		plant_id: String) -> bool:
+	var record: Dictionary = _zones.get(
+		_zone_key(coords), {})
+	if record.is_empty():
+		return false
+	for plant: Dictionary in record.get("plants", []):
+		if String(plant["entity"].get("id", "")) \
+				== plant_id:
+			plant["harvest_timer"] = \
+				BioForgeHarvest.MATURE_SECONDS
+			plant["growth_stage"] = 0
+			plant["fertilized_yield"] = false
+			plant["scale_factor"] = float(
+				plant["base_scale"]) * 0.45
+			rebuild_flora(record)
+			park_record_now(record)
+			return true
+	return false
+
+
+func apply_remote_tame(fauna_id: String,
+		custom_name: String, tamed_by: String) -> bool:
+	for record: Dictionary in _zones.values():
+		for creature: Dictionary in record.get(
+				"creatures", []):
+			var entity: Dictionary = creature["entity"]
+			if String(entity.get("id", "")) == fauna_id:
+				entity["is_tamed"] = true
+				entity["custom_name"] = custom_name
+				entity["tamed_by"] = tamed_by
+				entity["command"] = "follow"
+				park_record_now(record)
+				return true
+	return _parked.update_parked_fauna(fauna_id, {
+		"is_tamed": true,
+		"custom_name": custom_name,
+		"tamed_by": tamed_by,
+		"command": "follow",
+	})

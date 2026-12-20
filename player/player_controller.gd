@@ -42,6 +42,7 @@ extends CharacterBody3D
 
 signal vitals_changed(health: float, stamina: float)
 signal zone_changed(coords: Vector2i)
+signal died
 
 const EYE_HEIGHT := 1.6
 const WALK_SPEED := 4.8
@@ -81,6 +82,10 @@ var ember_soles := false
 var spore_tax := false
 var marsh_drag := false
 var shield_raised := false
+## Mouth-vine snare (parity fidelity): main writes
+## BioForgeFloraHazards.SNARE_FACTOR while a constrictor
+## holds the ankle, 1.0 otherwise (web 40% hold).
+var snare_factor := 1.0
 ## Last liquid read, for main's stance hint + tests.
 var liquid_now: Dictionary = {}
 var on_held_water := false
@@ -95,6 +100,11 @@ var _jump_queued := false
 
 
 func _ready() -> void:
+	# Landform walking (parity fidelity): snap down
+	# slopes instead of launching off every crest, and
+	# treat the field's steep faces as walls, not floors.
+	floor_snap_length = 0.6
+	floor_max_angle = deg_to_rad(50.0)
 	_register_input_actions()
 	_head.position.y = EYE_HEIGHT
 	current_zone = BioForgeWorldGen.zone_coords_at(global_position)
@@ -132,11 +142,19 @@ func spend_stamina(amount: float) -> bool:
 	return true
 
 
-## Health write with the Peaceful floor (modes batch
-## owns death; environmental harm floors at 1).
-func take_damage(amount: float) -> void:
-	health = maxf(1.0, health - amount)
+## Death arming (parity landing 3): Normal/Hostile beyond
+## the Refuge may reach 0; Peaceful/Refuge floor at 1.
+## Main writes this from the world's law each zone change.
+var death_armed := false
+
+
+## Health write; returns true when death lands (armed
+## and health reaches 0) so main can respawn at Refuge.
+func take_damage(amount: float) -> bool:
+	var floor_value := 0.0 if death_armed else 1.0
+	health = maxf(floor_value, health - amount)
 	vitals_changed.emit(health, stamina)
+	return death_armed and health <= 0.0
 
 
 func apply_touch_look(relative: Vector2) -> void:
@@ -249,19 +267,27 @@ func _physics_process(delta: float) -> void:
 		speed *= BioForgeEquipment.MARSH_DRAG
 	if shield_raised:
 		speed *= BioForgeEquipment.SHIELD_BRACED_SLOW
+	speed *= snare_factor
 	# Ember Soles: lava contact burn negated, drag stands.
 	if String(liquid.get("liquid", "")) == "lava" \
 			and depth > 0.05 and not ember_soles:
-		health = maxf(1.0, health - 12.0 * delta)
+		var floor_value := 0.0 if death_armed else 1.0
+		health = maxf(floor_value, health - 12.0 * delta)
 		vitals_changed.emit(health, stamina)
+		if death_armed and health <= 0.0:
+			died.emit()
 	var head_target := EYE_HEIGHT
 	if on_held_water:
-		# The eye stands on the surface (web setPlayerPosition);
-		# the body stays on the flat grid until carving.
-		head_target = float(liquid["surface_y"]) + EYE_HEIGHT
+		# The eye stands on the surface (web
+		# setPlayerPosition): body rides the carved bowl
+		# floor, eye lifts to water_y + eye height.
+		head_target = float(liquid["water_y"]) \
+			- global_position.y + EYE_HEIGHT
 	if not on_held_water and depth > 0.05:
-		head_target = clampf(
-			float(liquid["surface_y"]) + EYE_HEIGHT - depth, 0.4, EYE_HEIGHT)
+		# Wading sinks the eye toward the surface as the
+		# bowl deepens (DRAFT curve on web's shape).
+		head_target = EYE_HEIGHT - clampf(
+			(depth - 0.3) * 0.9, 0.0, EYE_HEIGHT - 0.4)
 	_head_y = lerpf(_head_y, head_target, minf(1.0, delta * 6.0))
 	_head.position.y = _head_y
 	var direction := (global_transform.basis * Vector3(input_vector.x, 0.0, input_vector.y))

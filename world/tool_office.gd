@@ -44,8 +44,13 @@ func nearest_tool_target(
 	for record: Dictionary in world.active_records():
 		var center: Vector3 = (record["node"] as Node3D).position
 		if tool_id in ["bio_scanner", "planter_trowel",
-				"solvent_sprayer"]:
+				"solvent_sprayer", "taming_lure"]:
 			for plant: Dictionary in record["plants"]:
+				# The lure's only flora verb is feeding a
+				# mouth-vine slack (web pacify door).
+				if tool_id == "taming_lure" and String(
+						plant["species"]) != "mouth_vine":
+					continue
 				var origin: Vector3 = plant["origin"]
 				var world := center + origin
 				var dist := Vector2(player_pos.x, player_pos.z) \
@@ -127,7 +132,7 @@ func _tool_label(tool_id: String, name: String) -> String:
 		"bio_scanner": "E — Scan ",
 		"planter_trowel": "E — Fertilize ",
 		"solvent_sprayer": "E — Dissolve ",
-		"taming_lure": "E — Offer to ",
+		"taming_lure": "E — Feed Sweet Nectar to ",
 	}
 	return String(verbs.get(tool_id, "E — ")) + name
 
@@ -205,6 +210,8 @@ func plant_seed_at(
 	}
 	record["data"]["flora"].append(entity)
 	world.rebuild_flora(record)
+	if kind == "surface":
+		world.park_record_now(record)
 	return {"ok": true, "species": species, "entity": entity}
 
 
@@ -255,8 +262,18 @@ func dissolve_plant(target: Dictionary) -> Dictionary:
 	if not propagule.is_empty() \
 			and not BioForgeItemData.def_of(propagule).is_empty():
 		collected[propagule] = int(collected.get(propagule, 0)) + 1
+	var dissolved_id := String(plant["entity"].get("id", ""))
+	var was_planted := bool(
+		plant["entity"].get("is_player_planted", false))
 	record["data"]["flora"].erase(plant["entity"])
 	world.rebuild_flora(record)
+	# Flora persistence: a dissolved wild plant stays
+	# dissolved across unload/restart; a planted one
+	# simply stops re-rooting once parked without it.
+	if was_planted:
+		world.park_record_now(record)
+	if not was_planted and not dissolved_id.is_empty():
+		world.note_flora_removed(record, dissolved_id)
 	var lines: Array = []
 	for item_id: String in collected.keys():
 		lines.append([item_id, int(collected[item_id])])

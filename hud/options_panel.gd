@@ -15,6 +15,8 @@ extends PanelContainer
 
 signal closed
 signal panels_changed
+signal layout_reset_requested
+signal show_all_requested
 
 var _settings: BioForgeSettings
 var _rows_box: VBoxContainer
@@ -131,6 +133,34 @@ func _rebuild() -> void:
 			panels_changed.emit()
 			_rebuild())
 		row.add_child(toggle)
+	# Layout undo seats (HUD finish): drag offsets and
+	# close badges both come home from here — obvious
+	# buttons, touch and mouse the same verb.
+	var layout_row := HBoxContainer.new()
+	layout_row.add_theme_constant_override("separation", 10)
+	_rows_box.add_child(layout_row)
+	var reset_button := Button.new()
+	reset_button.text = "Reset HUD positions"
+	reset_button.tooltip_text = "Every dragged panel goes home"
+	reset_button.custom_minimum_size = Vector2(220, 48)
+	BioForgeHudStyle.dress(reset_button, Color(0.35, 0.70, 0.95))
+	reset_button.pressed.connect(func() -> void:
+		layout_reset_requested.emit())
+	layout_row.add_child(reset_button)
+	var show_all_button := Button.new()
+	show_all_button.text = "Show all panels"
+	show_all_button.tooltip_text = "Bring back every hidden panel"
+	show_all_button.custom_minimum_size = Vector2(200, 48)
+	BioForgeHudStyle.dress(show_all_button, Color(0.25, 0.85, 0.50))
+	show_all_button.pressed.connect(func() -> void:
+		show_all_requested.emit()
+		panels_changed.emit()
+		_rebuild())
+	layout_row.add_child(show_all_button)
+	_rows_box.add_child(_blurb(
+		"Drag any panel by its ✥ grip; hide it with its ×. "
+		+ "Positions are remembered on this device, "
+		+ "separately for wide and tall screens."))
 	# SOUND — the mix shelf. One row per channel: name,
 	# blurb, slider, switch. Master folds over all.
 	_section_heading("SOUND")

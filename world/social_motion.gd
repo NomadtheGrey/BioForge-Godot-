@@ -137,7 +137,7 @@ const HUSK_SPENT_SECONDS := 45.0
 static func step(
 	creature: Dictionary, ctx: Dictionary, position: Vector2,
 	player_local: Vector2, has_player: bool, player_speed: float,
-	delta: float, sim_clock: float
+	delta: float, sim_clock: float, armed: bool = false
 ) -> Dictionary:
 	var entity: Dictionary = creature["entity"]
 	var species := String(creature["species"])
@@ -156,7 +156,7 @@ static func step(
 	# hunt spec, so the offices never fight the regard.
 	if float(creature["alert_range"]) > 0.0:
 		return _hunter_step(creature, ctx, position, player_local,
-			has_player, dist, delta, directive)
+			has_player, dist, delta, directive, armed)
 	if species == "gladhand" or species == "threshold_hound" \
 			or species == "taster":
 		return _staff_step(entity, species, ctx, position,
@@ -172,12 +172,13 @@ static func step(
 			directive)
 	if species == "fall_hawk":
 		return _hawk_step(entity, ctx, position, player_local,
-			has_player, dist, delta, directive)
+			has_player, dist, delta, directive, armed)
 	if species == "gloom_skitter":
 		return _skitter_step(creature, position, player_local,
 			has_player, dist, delta, directive)
 	if species == "spore_husk":
-		return _husk_step(entity, position, dist, delta, directive)
+		return _husk_step(entity, position, dist, delta, directive,
+			armed)
 	return directive
 
 
@@ -189,7 +190,7 @@ static func step(
 static func _hunter_step(
 	creature: Dictionary, ctx: Dictionary, position: Vector2,
 	player_local: Vector2, has_player: bool, dist: float,
-	delta: float, directive: Dictionary
+	delta: float, directive: Dictionary, armed: bool = false
 ) -> Dictionary:
 	var entity: Dictionary = creature["entity"]
 	var species := String(creature["species"])
@@ -205,7 +206,15 @@ static func _hunter_step(
 		and dist <= aggro * wild_aggro
 	var hush_latched := species == "hush_hound" and was_alert \
 		and not heart_clear
-	var alert := has_player and not heart_clear \
+	# Provoked-only giants (web slice 32): proximity never
+	# alerts them; the provocation clock does. Broth-gentle
+	# hatchlings read the same way back in the wild.
+	var hunt_def := BioForgeSpeciesInteractionData.def_of(species)
+	var provoked := not (bool(hunt_def.get(
+		"hunt_provoked_only", false))
+		or bool(entity.get("broth_gentle", false))) \
+		or float(entity.get("provoked_timer", 0.0)) > 0.0
+	var alert := has_player and provoked and not heart_clear \
 		and (dist <= aggro or latched or hush_latched)
 	# The stare: lodestone stops and faces for 2 s before
 	# the encounter commits; past 2.2x aggro unalerted, the
@@ -220,14 +229,37 @@ static func _hunter_step(
 				creature["stare_committed"] = true
 	creature["alert"] = alert
 	directive["alert"] = alert
+	# Bite clock ticks whether or not the hunt stands.
+	entity["bite_timer"] = maxf(0.0,
+		float(entity.get("bite_timer", 0.0)) - delta)
 	if not alert:
 		return directive
 	directive["engaged"] = true
 	directive["face_player"] = true
-	if species == "hush_hound":
-		# Pursuit: target the player at web's attacking
-		# multiplier. Arrival 0.4 in the view stops it at
-		# the player's feet; the bite is batch 3.
+	# The stare gate: lodestone holds the Peaceful move
+	# until its 2 s commit, at every difficulty.
+	var stare_gate := species == "lodestone_hound" \
+		and not bool(creature["stare_committed"])
+	if armed and not stare_gate:
+		# THE HUNT (web slice 5): chase at the attacking
+		# multiplier; inside bite range, bite on the table
+		# cooldown for table damage (wild stamp scales it).
+		# Main resolves the shield at the bite site.
+		directive["attacking"] = true
+		directive["target"] = player_local
+		directive["speed_mult"] = PURSUIT_MULT
+		var bite_range := float(hunt_def.get(
+			"hunt_bite_range", 0.0))
+		if dist <= bite_range \
+				and float(entity["bite_timer"]) <= 0.0:
+			directive["player_damage"] = roundf(
+				float(hunt_def.get("hunt_damage", 0.0))
+				* float(entity.get("wild_dmg", 1.0)))
+			entity["bite_timer"] = float(hunt_def.get(
+				"hunt_bite_cooldown", 1.5))
+		return directive
+	if species == "hush_hound" and not armed:
+		# Peaceful pursuit theater: it comes, it does not bite.
 		directive["target"] = player_local
 		directive["speed_mult"] = PURSUIT_MULT
 		return directive
@@ -514,7 +546,7 @@ static func _sentinel_step(
 static func _hawk_step(
 	entity: Dictionary, ctx: Dictionary, position: Vector2,
 	player_local: Vector2, has_player: bool, dist: float,
-	delta: float, directive: Dictionary
+	delta: float, directive: Dictionary, armed: bool = false
 ) -> Dictionary:
 	directive["engaged"] = true
 	if not bool(entity.get("has_route", false)):
@@ -560,8 +592,15 @@ static func _hawk_step(
 			state = "climbing"
 			entity["social_timer"] = 0.0
 		if state == "stooping" and dist <= HAWK_STOOP_REACH:
-			# Talons land only where difficulty arms them
-			# (batch 3); the climb-out is unconditional.
+			# Talons land only where difficulty arms them;
+			# the climb-out is unconditional. Web stoop bite
+			# feeds the same shield consumer as the bite line.
+			if armed:
+				var hawk_def := BioForgeSpeciesInteractionData \
+					.def_of("fall_hawk")
+				directive["player_damage"] = float(
+					hawk_def.get("hunt_damage", 11.0))
+				directive["attacking"] = true
 			state = "climbing"
 			entity["social_timer"] = 0.0
 	if entered == "climbing":
@@ -629,7 +668,7 @@ static func _skitter_step(
 ## spent is 45 s of harmless deflation.
 static func _husk_step(
 	entity: Dictionary, position: Vector2, dist: float,
-	delta: float, directive: Dictionary
+	delta: float, directive: Dictionary, armed: bool = false
 ) -> Dictionary:
 	directive["engaged"] = true
 	directive["hold"] = true
@@ -646,8 +685,11 @@ static func _husk_step(
 		if state == "swelling" \
 				and float(entity["social_timer"]) \
 					>= HUSK_SWELL_SECONDS:
-			# Burst: harm (armed modes) + husk_spore drop
-			# (items) are seams; the cycle is the motion.
+			# Burst: armed harm inside burst range (web
+			# husk 12); the husk_spore drop rides sheds.
+			if armed and dist <= HUSK_BURST_RANGE:
+				directive["player_damage"] = 12.0
+				directive["attacking"] = true
 			state = "spent"
 			entity["social_timer"] = 0.0
 	if entered == "spent" \
