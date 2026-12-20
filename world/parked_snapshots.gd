@@ -459,3 +459,74 @@ func count_parked_structures(
 					and String(entry.get("type", "")) == type:
 				total += 1
 	return total
+
+
+## Wire form of one structure for co-op sync: the
+## same JSON-safe shape parked snapshots store.
+static func wire_structure(
+		structure: Dictionary) -> Dictionary:
+	return _serialize_structure(structure)
+
+
+static func unwire_structure(
+		raw: Dictionary) -> Dictionary:
+	return _deserialize_structure(raw)
+
+
+## Co-op removal into an unloaded zone: drop the
+## player structure if parked there, and remember a
+## dealt structure's id so the deal cannot resurrect
+## it when the zone loads.
+func remove_parked_structure(coords: Vector2i,
+		structure_id: String,
+		player_placed: bool) -> void:
+	var key := _key(coords)
+	var raw: Variant = zones.get(key, {})
+	var zone: Dictionary = {}
+	if raw is Dictionary:
+		zone = raw.duplicate(true)
+	if zone.is_empty():
+		zone = {
+			"coords": [coords.x, coords.y], "census": {},
+			"fauna": [], "parked_at_ms": 0,
+			"prey_rose_at_ms": 0, "removed": [],
+			"settled": [], "variant": "",
+			"player_structures": [],
+			"removed_structures": [],
+		}
+	if player_placed:
+		var kept: Array = []
+		for entry: Variant in zone.get(
+				"player_structures", []):
+			if entry is Dictionary and String(
+					entry.get("id", "")) == structure_id:
+				continue
+			kept.append(entry)
+		zone["player_structures"] = kept
+	else:
+		var removed: Array = zone.get(
+			"removed_structures", [])
+		if structure_id not in removed:
+			removed.append(structure_id)
+		zone["removed_structures"] = removed
+	zones[key] = zone
+	save()
+
+
+## Co-op fauna fact into parked country (a tame in a
+## zone this client has not loaded): update the
+## parked entity in place when it is known there.
+func update_parked_fauna(fauna_id: String,
+		fields: Dictionary) -> bool:
+	for key: String in zones.keys():
+		var zone: Variant = zones[key]
+		if not zone is Dictionary:
+			continue
+		for entity: Variant in zone.get("fauna", []):
+			if entity is Dictionary and String(
+					entity.get("id", "")) == fauna_id:
+				for field: String in fields.keys():
+					entity[field] = fields[field]
+				save()
+				return true
+	return false

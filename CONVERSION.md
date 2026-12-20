@@ -843,6 +843,12 @@ tracker home over repo copy, local over Drive mirrors.
   spit-pod pressure, rucksack fiber flesh, storage-pod
   ribs, biotunnel throat, deep tunnel significance).
   No new promises; no mechanics claimed that don't exist.
+- SUPPLY WATCH (Adam, 2026-12-15): Field Synthesizer
+  prismatic_core:1 — review the cost if the core proves
+  a pain in play. Source correction: prism_cluster is
+  cave-only (rare_mineral, 12 per level-1 cave, wild-only
+  harvest 1, 2 fertilized); Garden Colossus kill-loot 2
+  is the violent door. Cave expedition, not flora trip.
 - Stretches remaining, named: briar/thorn and membrane
   vocabulary still wants new items (Adam's pin pending) —
   names Briar Fence/Gate/Barb, Bitterthorn Ward, Holding
@@ -857,60 +863,299 @@ tracker home over repo copy, local over Drive mirrors.
   core paid, tiers), deleted before push.
 - Web recipes unchanged — divergence grows by these lines.
 
-## Gauntlet icons + button dress (2026-12-18, Adam's catch)
-- Adam: "I noticed we lost our gauntlet icons in Godot.
-  And the buttons need help." Diagnosis: web HUD.tsx
-  tiles wear emoji faces (sparkles/magnifier/sprout/
-  droplet/honey/crane/dagger-or-target, lock when the
-  module is ungrafted) in per-tool colours on glass
-  tiles; the Godot bar shipped bare text ("1 GLOVE")
-  in the engine's default grey theme, as did every
-  other button. Icon names survived as item data;
-  faces never landed.
-- hud/hud_icons.gd: the web faces redrawn as drawn
-  shapes into cached ImageTextures (Godot's default
-  font has no colour emoji — text emoji would box).
-  30 faces: 7 tools + lock, Left Hand shield/lantern/
-  hand, quick-nav backpack/hammer/save/gear, touch
-  move/jump/brace/use, chevrons, and panel seeds
-  (play/dice/trash/cloud/download/close/check/book/
-  volume/helmet/boots/leaf/box).
-- Tool tiles: face + "1 GLOVE" caption, web colours
-  and descriptor words as tooltips, lock face +
-  locked tooltip on ungrafted slots, active tile lit
-  in its tool colour, slot 7 wears target/dagger by
-  drawn kind (main passes it). Left Hand tile wears
-  shield/lantern/hand face by held kind.
-- hud/hud_style.gd: one glass Theme for every button
-  in the HUD and its panels (forge/base/options/
-  start inherit on entry, including rebuilt rows),
-  plus labels, LineEdit/TextEdit, sliders, scrollbars,
-  separators, PanelContainer, ProgressBar, tooltips —
-  the gray-plain sweep. Accent dress per verb (forge
-  cyan, pouch emerald, brace rose...). Floating labels
-  (prompt/readout/blueprint/carry/radar) get glass
-  backing; radar backing hides when empty. Pouch rows
-  and forge recipe/tab buttons wear item-coloured
-  faces; options toggles check/volume vs close;
-  start screen play/dice/cloud/trash faces.
-- Verified: Godot 4.8 import clean 0 script errors;
-  throwaway driven test PASS (every face paints,
-  cache identity, lock/target/sprout tile faces,
-  locked tooltip, theme coverage, forge panel themed),
-  deleted before push; boot 300 frames exit 0;
-  Xvfb screenshot proof eyeballed (tiles, locks,
-  Left Hand shield, quick-nav, pouch rows) — caught
-  and fixed empty radar glass, Left Hand caption
-  squeezing its face out, pouch panel overlapping
-  session seats. Proof images local:
-  ~/workspace/bioforge-godot/hud-proof.png +
-  hud-icons-proof.png (contact sheet).
-- Misses: faces are drawn approximations, not the
-  web emoji/lucide art; descriptor is tooltip-only
-  (web hover/flash panel not ported); consumable
-  count badges on tiles not ported; GUI on Adam's
-  laptop unclicked. Itch copy remains the October
-  web build (stale reminder stands).
+## Modeling language proof: gauntlet hand-shell (2026-12-15)
+- Adam's middle-ground ruling: primitives + textures, headless
+  Blender, no sticks-and-wires; local melted GLB not salvageable.
+  His plan: free hand model, enlarge/duplicate/overlay shell,
+  chop fingertips (canonical open caps), procedural texture,
+  normal-map ridges.
+- Built: base "Realistic Hand" by J-Toastie, CC-BY 3.0, Poly
+  Pizza; shell inflated along normals, per-finger fingertip
+  chops (all five tips protrude), cuff cone, bone wrist ribs,
+  cuff scale plates, procedural bark/carapace + green emissive
+  vein seams. 15,425 polys. Crash-dummy fallback not needed.
+- Home: ~/workspace/blender-proof/gauntlet-hand/ (README with
+  license, renders clay+textured, .blend, .glb, build script).
+- Verdict: language works — clean form, parts-as-modules real.
+  Gaps vs canonical: too glove-thin (needs chunk/knuckle
+  plates), seams spiderweb not crevice glow, ribs too clean,
+  plates too subtle, no vine/pods. GLB flat colors only —
+  procedural needs bake pass before Godot. Adam's eye next;
+  no repo push (proof only).
+- v2 texture pass (2026-12-15 evening, Adam: "veiny planty
+  texture map"): form untouched, CarapaceBark rebuilt —
+  noise-warped voronoi raised vine bands + tendrils, patch-
+  gated (spiderweb gone), near-black bark + olive mottling,
+  glow pooling in vine troughs + AO crevices. Renders
+  gauntlet-textured-v2-{hero,top,side}.png, script
+  texture_v2.py, gauntlet-proof-v2.blend. Verdict: planty,
+  vines still relief not lashing, plates subtle, chunk pass
+  separate. Bake-to-UV-maps now the bottleneck for Godot;
+  bake after chunk or bake twice.
+- v3 vascular branching (2026-12-15 evening, Adam: v2
+  "really good, wrong direction"; wrist = trunk, branches
+  fan along back of hand, more branchifying toward
+  fingers, vein x plant vascularity; refinement: trunk is
+  bigger veins squished together at wrist like a real
+  wrist): branches are geometry — 144 tapered tube curves,
+  bundle of 7+thumb veins compressed over bone ribs
+  fanning to fingers, recursive twigs denser distally,
+  surface-projected, palm bare; shell texture back to
+  skin (no fake relief), wet vine material + glow pools
+  sunk under junctions. Renders gauntlet-textured-v3-
+  {hero,top,side}.png, script vascular_v3.py,
+  gauntlet-proof-v3.blend, README v3. Verdict: vascular
+  read lands; still glove-thin, veins lie on shell not
+  lashing it, ribs/plates unchanged. Adam's eye next;
+  chunk pass + curve-to-mesh/bake after.
+- Forge station proof (2026-12-15 evening, Adam: "If you
+  think you can name the parts let him have at it"):
+  ~/workspace/blender-proof/forge-station/ — 4 supports,
+  rib arcs + spine, carapace worktop, cinder heart sac,
+  vine lashing branchifying to heart, resin/fiber, root
+  tangle base. Adam correction mid-build: structure is
+  pale ROOTWOOD not bone (grown clean_bone never that
+  big); small clean bone accents only (pegs, heart-neck
+  frame, bird-bone scale). Recipe-vs-art tension noted
+  in README for Adam (clean_bone:2 vs rootwood unpaid),
+  recipes unchanged. 59,384 polys; renders hero/front/
+  rear/top. Misses: grain barely reads, heart pinecone-
+  yellow, worktop table-not-anvil. Bake + decimate after
+  Adam's verdict. No repo push.
+- Forge material pass (2026-12-15 late, Adam: "really
+  good... good texturing... organic. Maybe materials"):
+  materials_v2.py, forge-mat-{hero,front,rear,top}.png,
+  forge-station-materials.blend/.glb. Rootwood grain +
+  bark patches (stops reading bone), deep amber lobed
+  heart, carapace scale pattern + worn center, vine =
+  gauntlet VascularVine verbatim (shared family proof),
+  resin transmission/attenuation. Form untouched. Bake
+  still owed (world-space procedural + AO + transmission
+  don't export); bake after form pass or twice.
+- Iris door proof (2026-12-16, Adam's go; concept
+  iris-door-concept-v1.webp veiny membrane): parts build
+  ~/workspace/blender-proof/iris-door/ — rootwood posts,
+  11 petal blades, veiny membrane closed+open renders,
+  tendons, resin rim, glow pools; 26,961 polys. Misses:
+  petals starburst not iris-overlap, membrane sac too
+  solid, veins mint-bright. Godot open = membrane group
+  scale + petal rotate on door_open. Bake owed. No push.
+- Iris door v2 (2026-12-16, Adam's redesign): membrane two
+  halves parting "like a plant cell", supports thickened flush
+  (no gap), petal bases wedged at seam covering/protecting iris
+  closed, tips raise away + halves part/gather open; veins
+  subtle not mint. 29,384 polys, renders iris-v2-* in
+  ~/workspace/blender-proof/iris-door/. Misses: open petals
+  oversized starburst, closed petals plump scales not blades.
+  Godot: door_open drives halves part/gather + petal raise.
+  Bake owed. No push, Adam's eye next.
+- Iris door v3 (2026-12-16, Adam): petals oversized FINE, not
+  slimmed. Cat's-eye opening — halves pinned top/bottom/rim,
+  slit widens via shape key, no translation. Vein tubes removed,
+  veins by texturing later; membrane plain, UVs ready.
+  13,816 polys, renders iris-v3-* closed/half/open. Godot:
+  door_open -> morph/blend-shape + petal raise. No push.
+- Iris door v4 (2026-12-16, Adam): TWO-PHASE opening — petals
+  unfurl door_open 0..0.5, iris widens 0.5..1 (smoothstep each).
+  Halves CONTRACT/shrink toward pinned rim to open; EXPAND and
+  overlap at center when closed (sealed read, v3 looked open).
+  Renders iris-v4-* closed/petals-unfurled/half/open. Godot: one
+  morph + petal rotation, phase remap in code. No push.
+- Iris door v5 (2026-12-16, Adam): supports fattened ALL AROUND,
+  interior curve fitted to oval (SupportHousing inner edge = oval
+  circumference, no interior gap any angle); petals attached to
+  yellowish resin ring centerline (reference/attachment, ring
+  retained even if hidden). Two-phase/cat's-eye/sealed kept.
+  14,392 polys, renders iris-v5-* closed/petals-unfurled/open/side.
+  Misses: housing broad frame/cushion read, side slab. No push.
+- Iris door v6 (2026-12-16, Adam): ring visible fine; housing
+  becomes a RING — SupportHousing slab replaced by torus-like
+  SupportRing swept around oval (tube radial 0.30/depth 0.36,
+  inner tangent = oval exactly, interior curve exact/snug),
+  supports shifted back merging into ring, resin ring nested
+  visible inside ring front, petals on resin ring. Balanced-
+  on-end accepted, grounding fix later (Adam). Two-phase/
+  sealed/cat's-eye kept. 16,120 polys, renders iris-v6-*
+  closed/petals-unfurled/open/side. Misses: side profile post-
+  dominated, ring hides behind petals when open. No push.
+- Iris door v7 (2026-12-16, Adam): outer rectangular bits OUT —
+  side posts, knobs, lashing, bone pegs, top/base roots removed;
+  kept SupportRing, resin ring, petals, membrane, two-phase/
+  sealed/cat's-eye. Grounding deferred (ring balances on end).
+  11,184 polys, renders iris-v7-* closed/unfurled/open/side.
+  Detail: ~/workspace/blender-proof/iris-door/README.md. No push.
+- Iris base pedestal (2026-12-16, Adam's exact equations):
+  Elliptical Truncated Parabolic Pedestal standalone in
+  ~/workspace/blender-proof/iris-door/base/ — R=1.65, H=3.40,
+  Y_cut=0.45, s_z=0.55 (DRAFT), a_top=1.05, ring sunk 0.18 into
+  top, 2,880 polys, rootwood. Renders base-* alone + seated
+  closed/open/side. Grounding deferred item now has its base;
+  Adam's eye next. Detail: base/README.md. No push.
+- BioForge Slider Bench LIVE (2026-12-16): Space
+  `bioforge-slider-bench`, separate slider set/tab per piece
+  (Adam: keep them separate), pedestal first with his exact
+  equations + bark/gnarl/knot/vein/glow/pulse dials, metrics,
+  JSON + Blender Python export; iris/gauntlet/forge tabs queued.
+  Adopted from Adam's Gemini pedestal_viewer.html (choking).
+  Pins from the same sitting: pulse travels by BRANCH DEPTH,
+  not height (Adam: "Branch depth is better than height.
+  Would be more realistic"); veins must truly branch
+  (trunk→twig), Gemini's wandering stems don't; portal +
+  pedestal fuse as one organism — shared organic dials, veins
+  crossing the seam, root-flare grip, smooth-union blend with
+  a fusion dial (proposed, Adam: "ya, well, that'll work").
+  Verified 2026-12-16: bench as built does NOT yet do true
+  branching or depth pulse — veins are two-scale ridged noise,
+  pulse by normalized height (builder started before the pin).
+  Upgrade path: recursive/space-colonization network in
+  material space, depth attribute, shader phase by depth,
+  existing slider names/exports preserved.
+- Fused iris ring + pedestal proof BUILT 2026-12-16; Adam's
+  verdict same day: torus didn't truly blend into pedestal and
+  veins read glued onto the outside, not under the bark skin —
+  algorithm didn't translate 1:1. Welded, not grown as one:
+  Adam's Slider Bench params DRAFT (R=2.1, H=8, Y_cut=0.95,
+  s_z=0.55 — 4.2x2.31 m footprint, 0.95 m tall; Adam noted he
+  hadn't clocked the scale, sliders are for cheap mistakes).
+  One continuous skin (join + voxel remesh + relax, smooth-union
+  style, no seam), bark/gnarl/knot grown after fusion, 40 true
+  branching veins / 7 trunks rooted in pedestal splitting into
+  ring, pulse-by-branch-depth as static depth colour (animated
+  surge = shader later), petals + cat's-eye two-phase kept.
+  57,080 polys, renders + GLB in
+  ~/workspace/blender-proof/iris-door/fused/. Misses: bark too
+  regular (corrugated ring, pleated skirt), vein twigs pale
+  mint/stick-straight/front-only, vertex colour only, bake owed.
+  No push. Bench depth upgrade + iris-tab sliders still queued.
+- Weird Iris Blender add-on BUILT + delivered 2026-12-16
+  (Adam: sliders in Blender instead of chucking numbers at it;
+  "make_weird_iris_portal.py ... dork with it"; then "slap on
+  whatever it needs to be a plug-in"): installable zip
+  ~/workspace/blender-proof/iris-door/slider-script/bioforge-weird-iris-portal-addon.zip
+  (single module, Blender 4.2+, accordion N-panel "Weird Iris"
+  tab: Pedestal+Ring / Bark, Gnarl+Veins / Door+Pulse; shape
+  sliders rebuild live, organic on Grow Organic Skin,
+  door_open/glow/pulse live; defaults = Adam's bench numbers;
+  also runs as plain script). Fused pedestal+ring+root-grip as
+  one skin (voxel-remesh smooth union, Fusion = fillet fatness,
+  not analytic SDF), branching veins as carved under-skin
+  channels, pulse by branch depth (Blender-only; pulse_phase
+  attribute ready for Godot shader). Tested headless Blender
+  4.2.23: install/enable/disable/re-enable/build/slider
+  rebuild/grow/render clean. Adam installed it on his laptop
+  2026-12-16 and iterated same day to v1.4.0: v1.1 portal
+  width + petal/membrane controls + per-section materials,
+  v1.2 live auto-regrow + veins climbing pedestal→ring,
+  v1.3 petals both faces + visible pulse, v1.4 vein tubes
+  stripped — veins baked into material attributes, pulse by
+  branch depth through the texture (Adam's correction).
+  Adam on v1.4 renders 2026-12-16: "I don't know how you
+  made those awesome colors, but they are pretty." v1.4
+  install/slider verdict pending as of 2026-12-16 16:07 EST.
+  Detail: slider-script/README.md.
+  Adam's header-library idea same sitting: shared
+  bioforge_growth.py machinery (SDF shapes, smooth-union,
+  bark/gnarl, under-skin veins, accordion panel builder) so
+  other pieces are short make_weird_*.py scripts — portal
+  proves machinery first, library extraction step two,
+  unpinned. Lesson (Adam): instrument first, numbers second —
+  sliders where the geometry lives. No push.
+- Weird Gauntlet Blender add-on BUILT + delivered
+  2026-12-16 (Adam's notes while poking Iris: hand toggle,
+  finger cutoff, vein toggles, leaf-like scales), iterated
+  same sitting to v1.1.0 on his notes: "Veins from wrist"
+  count selection (1–16, default 7, first dial in Veins
+  panel) + "Vein wander (windy)" — veins windy/wandery/
+  branchy like roots or real veins, root-walk network,
+  under-skin material, no tubes, pulse by branch depth.
+  CC-BY hand embedded (J-Toastie), scales cuff-only,
+  headless-tested Blender 4.2.23, install-over zip
+  ~/workspace/blender-proof/gauntlet-hand/slider-script/bioforge-weird-gauntlet-addon.zip.
+  v1.1 install/slider verdict pending as of 2026-12-16
+  16:41 EST. Detail: gauntlet-hand/slider-script/README.md.
+  No push.
+- Model file hygiene (Adam asked 2026-12-16, cleanup done
+  same sitting): Drive **BioForge / Models / Iris Portal**
+  and **Gauntlet** — one folder per piece, script/addon
+  zip/.blend/exports/renders together, exports dated/
+  versioned, .blend is source and GLB regenerates,
+  Documents is a landing pad only, move don't copy.
+  Adam's exported Iris.blend moved out of Documents and
+  renamed iris-portal-2026-12-16-adam.blend in Models/Iris
+  Portal; both addon zips filed beside their pieces
+  (gauntlet zip refreshed to v1.1, size-verified against
+  local 2026-12-16).
+- Evening addons 2026-12-16 (Adam-directed, all headless-tested
+  Blender 4.2.23, install-over zips, no GitHub push): Weird
+  Overgrowth (vine/moss script, grows on any model) and Weird
+  Forge addons built and iterated (forge heart → split carapace
+  chamber v1.2); shared materials component made snap-on, then
+  Adam's runtime version: materials folder with preference
+  folder picker (not hard-coded), search preference →
+  `~/BioForge Materials` → embedded fallback, recipe JSON
+  dropped in folder appears without zip rebuild, smart GUI
+  attach scans tagged pieces and shows only present components.
+  Retrofitted lean zips: Iris v1.6.0, Gauntlet v1.4.0,
+  Overgrowth v1.3.0, Forge v1.4.0 — install/slider verdicts
+  pending as of 2026-12-16 evening. Detail:
+  ~/workspace/blender-proof/bioforge-materials/README.md.
+- Weird Homestead 2026-12-16: Adam pinned homestead pieces at
+  1 m, concept art first. Seven concepts generated
+  (~/workspace/blender-proof/homestead/concepts/INDEX.md);
+  Adam liked root floor + briar fence, others (chitin-glass
+  wall, corner post, door frame, roof, hero dusk mood) he
+  will think about — no model work on those until he says.
+  Floor + fence sliders built same evening as Homestead
+  v1.1.0: exact 1.000 m footprint, tiled patch proof, 1.7 m
+  human + grid toggles, runtime materials from birth, vine
+  growth via Overgrowth internally. Misses: low-poly vs
+  concept gnarl, weave grid-regular, vein lightning tubes
+  not in-material yet. Verdict pending as of 2026-12-16.
+  Detail: ~/workspace/blender-proof/homestead/slider-script/README.md.
+- Modeling/tools 2026-12-17: BioForge_Tools repo created by
+  Adam; five Weird addons + Genre Reroll 0.3 + materials/growth
+  libraries staged main 4c78a1f (release zips by hand via
+  GitHub Releases). Object tagging (bf_component/bf_feel/
+  bf_recipe) retrofitted across addons; Godot feel_office
+  prototype pushed 6fad1b7 (particles/pulse from tags, F9
+  sliders); lazy-load fix + README pushed 134ea73 with the
+  house iris (2026-12-17). Iris-in-
+  Godot proof passed (tagged GLB extras → metadata → feel
+  office, 7abb350); baked GLB + torch proof c7845bb (7.76 MB
+  vs 4.81 unbaked; torch reads best, daylight washes pale,
+  petals magenta-glossy). HOUSE IRIS (Adam 2026-12-17): door
+  is for player's house — flat threshold, no tree-trunk
+  pedestal to climb; pedestal saved for Departure portal.
+  Web frame 2.24 m across, centre 1.2 m. Iris v1.8 House Door
+  Preset, one animated baked GLB 7.36 MB; v1.9 curl sign
+  flipped outward around ring, more curl (tools 72900eb).
+  Adam: snail feet livable for now; petals swing+curl, do not
+  truly unfurl. One-petal unfurl practice built 2026-12-17
+  (~/workspace/blender-proof/petal-unfurl/, zip delivered):
+  roll front base→tip, tip hook releases last, sliders
+  tightness/speed/final curl; miss closed coil sausage
+  front-on. Iris application flips it (flat shield closed →
+  roll back over ring): Adam approved 2026-12-17 ~14:15 EST,
+  ending ~3/4 furled (tip ~270° over ring, scroll visible,
+  slider-tunable), veins/pulse carried through the coil.
+  Build in flight as of 2026-12-17 14:20 EST.
+
+## Merge 2026-12-18 — wip → main (PR #2, main c13d741)
+
+- Adam's word 2026-12-18 ~08:27 EST ("Ok please do so", after
+  trusting Marlowe to call WIP ready). Delta verified before
+  merge: main e8c5d63 → wip 5f908ba, 6 commits (1432769 Godot
+  4.8 stamp, 8e21943 recipe obvious fixes, 631332d+b755b62
+  clean bone production/spending, 99dbd27 stretch pass, 5f908ba
+  gauntlet icons + glass button dress), 14 files +1194/-88.
+- Pre-merge tests on wip tree: Godot 4.8 headless --import
+  exit 0, boot 300 frames exit 0, zero errors.
+- PR #2 merged, main c13d741; origin tree verified identical
+  to wip tree (3fc2977). Wip and main now same content; next
+  landings stage on wip again. Web untouched; itch copy still
+  October web build — stale, refresh at next jump worth
+  shipping (Adam deferred itch as "too incremental"
+  2026-12-14).
 
 ## Parity audit + Codex door (2026-12-20)
 - Audit: ~/workspace/bioforge-godot/parity-audit-2026-12-20.md
@@ -927,3 +1172,69 @@ tracker home over repo copy, local over Drive mirrors.
   empty state teaches scanner path. Driven test PASS, boot
   clean. Field-note lore remains the quests seam. Wip only;
   merge on Adam's word. Itch still October web build, stale.
+
+## Parity landings 1-5 (2026-12-20, wip only)
+Sequence: tutorial → minimap → modes harm → quests core →
+multiplayer presence. Each discrete, driven-tested, boot
+300 clean, origin hash-verified. Merge only on Adam's word.
+1. Tutorial `8098d3b`: 13-step walk, gates never trap,
+   HOW [?] help/controls/game info, optional save field.
+   Miss: no HUD target highlighting.
+2. Minimap `c77f62f`: radar 25/40 m + zone survey, flora
+   toggle, tiered Prismatic pings, home rim arrow, hover.
+   Miss: cave-exit arrow, biome survey wash, touch inspect.
+3. Modes harm `72d0a73`: armed chase/bite table values,
+   provoked-only giants, hawk talons, husk burst, shield
+   reflect/Spore Answer, death respawn Refuge pouch whole.
+   Miss: flora hazards (snap-trap/mouth-vine), duels vs
+   explorers (multiplayer seam).
+4. Quests core `5a656c8`: 26-quest making chain chapters
+   1-3, Q log, tracker card + dismiss/rest, latch +
+   silent veteran adoption, gather mirrors Godot recipes.
+   Miss: Ask the World, Departure roads, scar choice.
+5. Multiplayer presence `9c20100`: WebSocket host/join by
+   address, avatars + name plates, host law announced,
+   NOMAD LAW callsign guard, two-peer loopback PASS
+   (tests/presence_test.tscn). Miss: shared world/entity/
+   structure/inventory/quest sync, relay room codes, NAT.
+Itch copy still October web build — stale.
+
+## Shared co-op port (2026-12-20, LOCAL — push approval declined)
+Adam's word: proceed shared co-op. Built + verified locally
+in repo working tree; the wip push approval card was
+DECLINED, so nothing landed at origin and no retry was
+made. Origin still main c13d741 / wip 9c20100. Merge
+still only on Adam's explicit word, after a push he
+approves.
+- Relay: existing Cloudflare DO reused, same account —
+  bioforge-relay Worker, BioForgeRoom DO per room code,
+  source relay/ in web repo. GET / 200 verified.
+  multiplayer/RELAY.md documents it in Godot repo.
+- Transport: presence.gd rewritten to web envelope
+  protocol over WebSocketPeer, room codes (6-char web
+  charset), seat colors, reconnect 3 s, NOMAD LAW kept.
+  Panel: callsign + room code + room chat.
+- World sync: host answers newcomer with world_sync
+  (targetId-addressed) carrying seed, difficulty, phase,
+  zone, host position, parked country. Guest adopts via
+  adopt_world into coop_guest parked file, saves
+  suppressed while visiting, Leave re-applies own save.
+- Live sync: build_placed/removed, flora_harvested,
+  fauna_tamed, day_night heartbeat (host, 10 s), chat,
+  player_hit through shield consumer. Remote appliers
+  in world_view + parked store for unloaded zones.
+- Verified: import exit 0, boot 300 exit 0, two-peer
+  presence PASS (law+chat+avatar), coop sync PASS
+  (build/flora/fauna/day_night/player_hit), parked wire
+  round-trip asserts. Two-peer proof used
+  tests/relay_standin.py loopback (VM egress proxy
+  breaks Godot direct wss TLS); live relay GUI proof
+  owed on Adam's laptop.
+- Misses: entity state beyond place/remove (storage
+  contents, planter, upgrades) not synced; flora
+  harvest in unloaded zone not overlaid; zone_request/
+  snapshot + tunnel_pair routed but not answered
+  (deterministic deal + parked sync covers surface);
+  striker cannot yet target peer avatars (player_hit
+  receive-only); drops/inventory/quests stay personal
+  (web law); GUI unclicked. Itch still October, stale.

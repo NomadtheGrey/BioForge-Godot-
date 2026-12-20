@@ -3826,3 +3826,102 @@ func _build_ruin_lights(node: Node3D, structures: Array) -> void:
 		light.light_energy = 1.6
 		light.position = Vector3(pos.x, float(spec[2]), pos.y)
 		node.add_child(light)
+
+
+## --- Shared co-op remote appliers (parity landing 6).
+## Each mirrors the local mutation it answers: find by
+## id in the loaded record, mutate, rebuild, park.
+## Unloaded zones write through the parked store, so
+## the fact is waiting when the zone deals.
+
+func apply_remote_structure(coords: Vector2i,
+		wire: Dictionary) -> bool:
+	var structure := BioForgeParkedSnapshots \
+		.unwire_structure(wire)
+	if structure.is_empty():
+		return false
+	var record: Dictionary = _zones.get(
+		_zone_key(coords), {})
+	if record.is_empty():
+		append_parked_player_structure(coords, structure)
+		return true
+	var structures: Array = record["data"]["structures"]
+	for i: int in structures.size():
+		if String(structures[i].get("id", "")) == String(
+				structure["id"]):
+			structures[i] = structure
+			rebuild_structures(record)
+			park_record_now(record)
+			return true
+	structures.append(structure)
+	rebuild_structures(record)
+	park_record_now(record)
+	return true
+
+
+func apply_remote_structure_removed(coords: Vector2i,
+		structure_id: String,
+		player_placed: bool) -> bool:
+	var record: Dictionary = _zones.get(
+		_zone_key(coords), {})
+	if record.is_empty():
+		_parked.remove_parked_structure(
+			coords, structure_id, player_placed)
+		return true
+	var structures: Array = record["data"]["structures"]
+	for i: int in structures.size():
+		if String(structures[i].get("id", "")) \
+				== structure_id:
+			var gone: Dictionary = structures[i]
+			structures.remove_at(i)
+			if not player_placed:
+				mark_structure_removed(record, gone)
+			rebuild_structures(record)
+			park_record_now(record)
+			return true
+	if not player_placed:
+		mark_structure_removed(record,
+			{"id": structure_id})
+		park_record_now(record)
+	return false
+
+
+func apply_remote_harvest(coords: Vector2i,
+		plant_id: String) -> bool:
+	var record: Dictionary = _zones.get(
+		_zone_key(coords), {})
+	if record.is_empty():
+		return false
+	for plant: Dictionary in record.get("plants", []):
+		if String(plant["entity"].get("id", "")) \
+				== plant_id:
+			plant["harvest_timer"] = \
+				BioForgeHarvest.MATURE_SECONDS
+			plant["growth_stage"] = 0
+			plant["fertilized_yield"] = false
+			plant["scale_factor"] = float(
+				plant["base_scale"]) * 0.45
+			rebuild_flora(record)
+			return true
+	return false
+
+
+func apply_remote_tame(fauna_id: String,
+		custom_name: String, tamed_by: String) -> bool:
+	for record: Dictionary in _zones.values():
+		for creature: Dictionary in record.get(
+				"creatures", []):
+			var entity: Dictionary = creature["entity"]
+			if String(entity.get("id", "")) == fauna_id:
+				entity["is_tamed"] = true
+				entity["custom_name"] = custom_name
+				entity["tamed_by"] = tamed_by
+				entity["command"] = "follow"
+				park_record_now(record)
+				return true
+	return _parked.update_parked_fauna(fauna_id, {
+		"is_tamed": true,
+		"custom_name": custom_name,
+		"tamed_by": tamed_by,
+		"command": "follow",
+	})

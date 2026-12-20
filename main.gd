@@ -133,6 +133,12 @@ var _minimap_accum := 0.0
 var _quests := BioForgeQuestOffice.new()
 var _quest_accum := 0.0
 var _presence := BioForgePresence.new()
+# Shared co-op guest state: while visiting a host's
+# world, saves are suppressed and the guest's own
+# record is re-applied on leave, untouched.
+var _guest_session := false
+var _own_save_id := ""
+var _coop_accum := 0.0
 
 
 func _ready() -> void:
@@ -161,6 +167,13 @@ func _ready() -> void:
 	_hud.multiplayer_panel.host_requested.connect(_on_host_requested)
 	_hud.multiplayer_panel.join_requested.connect(_on_join_requested)
 	_hud.multiplayer_panel.leave_requested.connect(_on_leave_requested)
+	_hud.multiplayer_panel.chat_submitted.connect(_on_chat_submitted)
+	_presence.peer_joined.connect(_on_peer_joined)
+	_presence.chat_received.connect(_on_chat_received)
+	_presence.world_sync_received.connect(_on_world_sync)
+	_presence.sync_event.connect(_on_sync_event)
+	_presence.player_hit_received.connect(
+		_on_player_hit_received)
 	_hud.multiplayer_panel.closed.connect(_on_quest_closed)
 	_presence.status_changed.connect(_on_presence_status)
 	_presence.host_law.connect(_on_host_law)
@@ -255,6 +268,15 @@ func _process(delta: float) -> void:
 		_hud.set_minimap(_minimap_snapshot())
 	_presence.local_position = _player.global_position
 	_presence.local_yaw = _player.facing_angle()
+	_presence.local_tool = _tools.active_tool
+	_presence.local_zone = "zone:" + str(_zone_coords.x) \
+		+ "," + str(_zone_coords.y)
+	_coop_accum += delta
+	if _coop_accum >= 10.0:
+		_coop_accum = 0.0
+		if _presence.connected and _presence.is_host:
+			_presence.broadcast("day_night",
+				{"value": _sky.phase})
 	_quest_accum += delta
 	if _started and _quest_accum >= 1.0:
 		_quest_accum = 0.0
@@ -873,6 +895,12 @@ func _place_blueprint() -> void:
 		_facing(), _builder_special)
 	if bool(result.get("ok", false)):
 		_audio.verbs.play("build_place")
+		var coords: Vector2i = result["record"]["data"]["coords"]
+		_coop_broadcast("build_placed", {
+			"structure": BioForgeParkedSnapshots
+				.wire_structure(result["structure"]),
+			"zoneCoords": [coords.x, coords.y],
+		})
 	_hud.set_status(String(result.get("title", "")) + " — "
 		+ String(result.get("body", "")))
 	_refresh_pouch()
@@ -884,6 +912,14 @@ func _put_down_carry() -> void:
 		_aim_point(), _facing())
 	if bool(result.get("ok", false)):
 		_audio.verbs.play("build_place")
+		if result.has("structure") and result.has("record"):
+			var coords: Vector2i = \
+				result["record"]["data"]["coords"]
+			_coop_broadcast("build_placed", {
+				"structure": BioForgeParkedSnapshots
+					.wire_structure(result["structure"]),
+				"zoneCoords": [coords.x, coords.y],
+			})
 	_hud.set_status(String(result.get("title", "")) + " — "
 		+ String(result.get("body", "")))
 	_refresh_carry()
@@ -1090,8 +1126,22 @@ func _on_base_footer(action_id: String) -> void:
 ## Solvent on a structure: reclaim ledger through the
 ## pouch, overflow at the feet (web law).
 func _dissolve_target_structure() -> void:
+	var gone: Dictionary = _tool_target.get("structure", {})
+	var gone_record: Dictionary = _tool_target.get(
+		"record", {})
 	var result := _world.base_office.dissolve_structure(
 		_tool_target)
+	if bool(result.get("ok", false)) \
+			and not gone.is_empty() \
+			and not gone_record.is_empty():
+		var coords: Vector2i = \
+			gone_record["data"]["coords"]
+		_coop_broadcast("build_removed", {
+			"id": String(gone.get("id", "")),
+			"playerPlaced": bool(
+				gone.get("player_placed", false)),
+			"zoneCoords": [coords.x, coords.y],
+		})
 	_tool_target = {}
 	_hud.set_prompt("")
 	if not bool(result.get("ok", false)):
@@ -1150,8 +1200,20 @@ func _work_interact() -> void:
 		return
 	if _harvest_target.is_empty():
 		return
+	var harvested_id := String(_harvest_target.get(
+		"plant", {}).get("entity", {}).get("id", ""))
+	var harvested_coords: Vector2i = _harvest_target.get(
+		"record", {}).get("data", {}).get(
+		"coords", _zone_coords)
 	var result := _world.harvest_plant(_harvest_target, _sky.phase)
 	_harvest_target = {}
+	if bool(result.get("ok", false)) \
+			and not harvested_id.is_empty():
+		_coop_broadcast("flora_harvested", {
+			"floraId": harvested_id,
+			"zoneCoords": [harvested_coords.x,
+				harvested_coords.y],
+		})
 	_hud.set_prompt("")
 	if result.is_empty():
 		return
@@ -1309,6 +1371,8 @@ func _work_lure() -> void:
 		_hud.set_status("Taming Lure — No creature in reach. "
 			+ "Bring the offering to the animal, not the air.")
 		return
+	var tame_entity: Dictionary = _tool_target.get(
+		"creature", {}).get("entity", {})
 	var result := _world.companion_office.offer(
 		_tool_target, _inventory)
 	_refresh_pouch()
@@ -1340,6 +1404,12 @@ func _work_lure() -> void:
 			"Companion Domesticated!",
 			"Apex Guardian Tamed!", "Tenancy Agreed"]:
 		_audio.verbs.play("tame")
+		_coop_broadcast("fauna_tamed", {
+			"faunaId": String(tame_entity.get("id", "")),
+			"customName": String(
+				tame_entity.get("custom_name", "")),
+			"tamedBy": _presence.local_name,
+		})
 	_hud.set_status(String(result["title"]) + " — "
 		+ String(result["body"]))
 
@@ -1806,9 +1876,9 @@ func _on_quest_show_hud(show: bool) -> void:
 	_refresh_quests(false)
 
 
-## Online presence (parity landing 5). Host law is
-## announced, never silently adopted: the joiner's
-## world stays theirs until shared-world sync lands.
+## Shared co-op (parity landing 6): room codes over
+## the web relay. The host's world is the shared
+## world; guests adopt it from world_sync.
 func _toggle_online() -> void:
 	if _hud.multiplayer_panel.is_open():
 		_hud.multiplayer_panel.close()
@@ -1826,39 +1896,196 @@ func _on_host_law(seed_text: String,
 		difficulty: String) -> void:
 	var law := "Host law — seed " + seed_text \
 		+ ", difficulty " + difficulty \
-		+ ". The host's save decides difficulty for " \
-		+ "everyone once the shared world lands."
+		+ ". The host's save decides for everyone."
 	_hud.multiplayer_panel.set_law(law)
 	_hud.set_status(law)
 
 
 func _on_host_requested(peer_name: String,
-		port: int) -> void:
+		room_code: String) -> void:
+	if _meta.is_empty():
+		_hud.multiplayer_panel.set_status(
+			"Pick or grow a world first — the host's "
+			+ "world is the shared world.")
+		return
 	_presence.local_name = peer_name.strip_edges()
-	var refusal := _presence.host(port,
-		String(_meta.get("world_seed", "unseeded")),
+	var refusal := _presence.host_room(room_code,
+		String(_meta.get("world_seed", "")),
 		String(_meta.get("difficulty", "peaceful")))
 	if not refusal.is_empty():
 		_hud.multiplayer_panel.set_status(refusal)
 		return
+	_hud.multiplayer_panel.set_room_code(
+		_presence.room_code)
 	_hud.multiplayer_panel.set_law(
-		"You are the host — your seed and difficulty "
-		+ "are the law joiners hear.")
+		"You are the host of room " + _presence.room_code
+		+ " — your seed and difficulty are the law.")
 
 
 func _on_join_requested(peer_name: String,
-		address: String, port: int) -> void:
+		room_code: String) -> void:
+	if _meta.is_empty():
+		_hud.multiplayer_panel.set_status(
+			"Pick or grow a world first — your save "
+			+ "waits untouched while you visit.")
+		return
 	_presence.local_name = peer_name.strip_edges()
-	var refusal := _presence.join(address, port)
+	var refusal := _presence.join_room(room_code)
 	if not refusal.is_empty():
 		_hud.multiplayer_panel.set_status(refusal)
 
 
 func _on_leave_requested() -> void:
 	_presence.leave()
+	if _guest_session:
+		_guest_session = false
+		if not _own_save_id.is_empty():
+			_select_save(_own_save_id)
+		_own_save_id = ""
 	_hud.multiplayer_panel.set_status(
 		"Offline. Solo naming and solo country, whole.")
 	_hud.multiplayer_panel.set_law("")
+
+
+## Host answers a newcomer with the shared world.
+func _on_peer_joined(peer_id: String,
+		_peer_name: String) -> void:
+	if not _presence.is_host:
+		return
+	_presence.broadcast("world_sync", {
+		"targetId": peer_id,
+		"worldSeed": String(_meta.get("world_seed", "")),
+		"difficulty": String(
+			_meta.get("difficulty", "peaceful")),
+		"dayNightCycle": _sky.phase,
+		"zone": [_zone_coords.x, _zone_coords.y],
+		"hostPosition": [
+			_player.global_position.x,
+			_player.global_position.y,
+			_player.global_position.z],
+		"parked": _world.export_parked(),
+	})
+
+
+func _on_chat_submitted(text: String) -> void:
+	if not _presence.connected:
+		_hud.multiplayer_panel.set_status(
+			"Join a room before chatting.")
+		return
+	_presence.send_chat(text)
+	_hud.multiplayer_panel.append_chat(
+		_presence.local_name, text,
+		_presence.player_color)
+
+
+func _on_chat_received(sender_name: String, text: String,
+		color: String) -> void:
+	_hud.multiplayer_panel.append_chat(
+		sender_name, text, color)
+	_hud.set_status(sender_name + ": " + text)
+
+
+## Guest adoption: the host's seed deals the same
+## country, the host's parked store carries their
+## buildings and settled fauna, host difficulty is
+## law. The guest's own save is never written while
+## visiting (save suppression in _save_now).
+func _on_world_sync(payload: Dictionary) -> void:
+	if _presence.is_host:
+		return
+	var seed_text := String(payload.get("worldSeed", ""))
+	if seed_text.is_empty():
+		return
+	if not _guest_session:
+		_own_save_id = String(_meta.get("id", ""))
+	_guest_session = true
+	var zone_raw: Variant = payload.get("zone", [0, 0])
+	var coords := Vector2i.ZERO
+	if zone_raw is Array and zone_raw.size() >= 2:
+		coords = Vector2i(int(zone_raw[0]),
+			int(zone_raw[1]))
+	_zone_coords = coords
+	_world.adopt_world(seed_text,
+		payload.get("parked", {}),
+		"user://coop_guest.parked.json", coords)
+	_world.set_difficulty(String(
+		payload.get("difficulty", "peaceful")), coords)
+	_player.death_armed = _world.combat_armed
+	_sky.set_phase(float(
+		payload.get("dayNightCycle", _sky.phase)))
+	_sky.set_world_day_float(_world.world_day_float())
+	var host_pos: Variant = payload.get(
+		"hostPosition", [])
+	if host_pos is Array and host_pos.size() >= 3:
+		_player.instance_mode = false
+		_player.teleport_to(Vector3(
+			float(host_pos[0]) + 2.0,
+			float(host_pos[1]),
+			float(host_pos[2]) + 2.0), 0.0)
+	_update_zone_label(coords)
+	_refresh_pouch()
+	_refresh_tools()
+	_hud.set_status("Shared world — you stand in the "
+		+ "host's country now. Your own save waits "
+		+ "untouched; Leave takes you home.")
+
+
+## Live shared facts from the room. Each applies
+## through the world's remote appliers; the sender
+## already applied it locally (relay never echoes).
+func _on_sync_event(type: String, payload: Dictionary,
+		_sender_name: String) -> void:
+	match type:
+		"build_placed":
+			_world.apply_remote_structure(
+				_payload_coords(payload),
+				payload.get("structure", {}))
+		"build_removed":
+			_world.apply_remote_structure_removed(
+				_payload_coords(payload),
+				String(payload.get("id", "")),
+				bool(payload.get("playerPlaced", true)))
+		"flora_harvested":
+			_world.apply_remote_harvest(
+				_payload_coords(payload),
+				String(payload.get("floraId", "")))
+		"fauna_tamed":
+			_world.apply_remote_tame(
+				String(payload.get("faunaId", "")),
+				String(payload.get("customName", "")),
+				String(payload.get("tamedBy", "")))
+		"day_night":
+			if not _presence.is_host:
+				_sky.set_phase(float(
+					payload.get("value", _sky.phase)))
+
+
+func _payload_coords(payload: Dictionary) -> Vector2i:
+	var raw: Variant = payload.get("zoneCoords", [0, 0])
+	if raw is Array and raw.size() >= 2:
+		return Vector2i(int(raw[0]), int(raw[1]))
+	return _zone_coords
+
+
+func _coop_broadcast(type: String,
+		payload: Dictionary) -> void:
+	if _presence.connected:
+		_presence.broadcast(type, payload)
+
+
+## Hostile co-op: a strike addressed to me resolves
+## through the same shield consumer as a bite.
+func _on_player_hit_received(sender_name: String,
+		damage: float, x: float, z: float) -> void:
+	if String(_meta.get("difficulty", "peaceful")) \
+			== "peaceful" and not _guest_session:
+		return
+	_world.pending_player_hits.append({
+		"species": sender_name,
+		"attacker_id": "",
+		"damage": damage,
+		"position": Vector2(x, z),
+	})
 
 
 func _open_forge() -> void:
@@ -2672,7 +2899,7 @@ func _build_record() -> Dictionary:
 ## Fire-and-forget by law — the local save is the master
 ## and never waits on, or fails for, the mirror.
 func _save_now() -> void:
-	if _meta.is_empty():
+	if _meta.is_empty() or _guest_session:
 		return
 	var record := _build_record()
 	if not _saves.store_record(record):
@@ -2687,6 +2914,11 @@ func _save_now() -> void:
 
 
 func _manual_save() -> void:
+	if _guest_session:
+		_hud.set_status("Visiting — the host's world "
+			+ "saves on the host's machine; yours waits "
+			+ "untouched at home.")
+		return
 	if _meta.is_empty():
 		_hud.set_status("Nothing to Save — Pick or start " \
 			+ "a world first; then it autosaves as you play.")
