@@ -200,3 +200,34 @@ static func steam_state(entity_id: String, anim_time: float) -> Dictionary:
 		"opacity": 0.38 * sin(PI * p),
 		"venting": p > 0.0,
 	}
+
+
+# Gait cycle (2026-12-20, Adam: animated models where we
+# have them): web bodies are mostly legless grown blobs,
+# so gait is whole-body stride life — bob, pitch, roll —
+# scaled by ground speed, still at rest. Render-only,
+# never simulated position. Numbers DRAFT.
+const GAIT_FULL_SPEED := 2.2 # m/s where stride reads full
+const GAIT_BOB_M := 0.045
+const GAIT_PITCH_RAD := 0.05
+const GAIT_ROLL_RAD := 0.04
+
+
+## Stride state for one creature: {bob m, pitch rad,
+## roll rad, amount 0..1}. Frequency follows speed so
+## feet-less bodies still read as walking, not floating;
+## phase per creature keeps a herd out of lockstep.
+static func gait_state(
+	speed: float, elapsed: float, phase: float
+) -> Dictionary:
+	var amount := clampf(speed / GAIT_FULL_SPEED, 0.0, 1.0)
+	if amount <= 0.001:
+		return {"bob": 0.0, "pitch": 0.0, "roll": 0.0,
+			"amount": 0.0}
+	var stride := elapsed * (2.0 + speed * 2.4) + phase
+	return {
+		"bob": absf(sin(stride)) * GAIT_BOB_M * amount,
+		"pitch": sin(stride * 2.0) * GAIT_PITCH_RAD * amount,
+		"roll": sin(stride) * GAIT_ROLL_RAD * amount,
+		"amount": amount,
+	}

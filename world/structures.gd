@@ -1145,6 +1145,14 @@ static func part(
 ## anchor-relative world offset, so the view must not yaw them.
 static func parts_for(structure: Dictionary) -> Array[Dictionary]:
 	var type := String(structure["type"])
+	# Keeper-model drop-in (2026-12-20): modeled kinds
+	# wear their GLB (world/model_dropin.gd spawns it);
+	# primitive dress stands down so the two never stack.
+	# Placement ghost reads parts too, so a modeled kind
+	# ghosts empty until the ghost learns models — named
+	# miss, collision/footprint unchanged.
+	if BioForgeModelLibrary.has_model(type):
+		return []
 	# Data-table dispatch (Law 7 draft): one row per kind,
 	# no switch over the census. Player-grown rows landed
 	# batch 5; world/instance rows are P5's.
