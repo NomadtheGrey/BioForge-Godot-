@@ -24,6 +24,7 @@ signal interact_requested
 signal forge_toggled
 signal codex_toggled
 signal tutorial_toggled
+signal quest_toggled
 signal pouch_toggled(open: bool)
 signal tool_selected(index: int)
 signal left_hand_tapped
@@ -51,6 +52,7 @@ var forge_panel: BioForgeForgePanel
 var codex_panel: BioForgeCodexPanel
 var tutorial_panel: BioForgeTutorialPanel
 var minimap_panel: BioForgeMinimapPanel
+var quest_panel: BioForgeQuestPanel
 var base_panel: BioForgeBasePanel
 var _blueprint_bar: HBoxContainer
 var _blueprint_label: Label
@@ -306,6 +308,25 @@ func _ready() -> void:
 		tutorial_toggled.emit())
 	add_child(how_button)
 	_session_buttons.append(how_button)
+	# Quest seat (parity landing 4): Q log + tracker.
+	var quest_button := Button.new()
+	quest_button.text = "QUESTS [Q]"
+	quest_button.icon = BioForgeHudIcons.icon(
+		"book", Color(1.0, 0.85, 0.45))
+	quest_button.expand_icon = true
+	quest_button.tooltip_text = "Quests — the making chain"
+	BioForgeHudStyle.dress(quest_button, Color(0.85, 0.60, 0.20))
+	quest_button.anchor_left = 1.0
+	quest_button.anchor_right = 1.0
+	quest_button.offset_left = -184.0
+	quest_button.offset_right = -24.0
+	quest_button.offset_top = 360.0
+	quest_button.offset_bottom = 408.0
+	quest_button.add_theme_font_size_override("font_size", 18)
+	quest_button.pressed.connect(func() -> void:
+		quest_toggled.emit())
+	add_child(quest_button)
+	_session_buttons.append(quest_button)
 	forge_panel = BioForgeForgePanel.new()
 	add_child(forge_panel)
 	base_panel = BioForgeBasePanel.new()
@@ -316,6 +337,9 @@ func _ready() -> void:
 	add_child(tutorial_panel)
 	minimap_panel = BioForgeMinimapPanel.new()
 	add_child(minimap_panel)
+	quest_panel = BioForgeQuestPanel.new()
+	add_child(quest_panel)
+	add_child(quest_panel.tracker_card())
 	# Blueprint bar (batch 5): prev/next + selected grown
 	# structure, the touch path for wheel/Up/Down cycling.
 	# Shown while the builder (or a hand-placeable glove

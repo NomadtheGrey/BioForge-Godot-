@@ -130,6 +130,8 @@ var _door_seen: Dictionary = {}
 # optional save field (no version bump, ever).
 var _tutorial_state: Dictionary = {}
 var _minimap_accum := 0.0
+var _quests := BioForgeQuestOffice.new()
+var _quest_accum := 0.0
 
 
 func _ready() -> void:
@@ -149,6 +151,11 @@ func _ready() -> void:
 	_hud.forge_toggled.connect(_toggle_forge)
 	_hud.codex_toggled.connect(_toggle_codex)
 	_hud.tutorial_toggled.connect(_toggle_tutorial)
+	_hud.quest_toggled.connect(_toggle_quests)
+	_hud.quest_panel.track_requested.connect(_on_quest_track)
+	_hud.quest_panel.dismiss_requested.connect(_on_quest_dismiss)
+	_hud.quest_panel.show_hud_changed.connect(_on_quest_show_hud)
+	_hud.quest_panel.closed.connect(_on_quest_closed)
 	_hud.pouch_toggled.connect(func(open: bool) -> void:
 		if open:
 			_hud.tutorial_panel.note_fact("openPouch"))
@@ -180,6 +187,7 @@ func _ready() -> void:
 	_refresh_equipment()
 	_refresh_pouch()
 	_refresh_tools()
+	_refresh_quests(false)
 	_hud.set_vitals(_player.health, _player.stamina)
 	_hud.set_status("Parity P6: sound. Pick a world, or start a new one.")
 	add_child(_audio)
@@ -232,6 +240,10 @@ func _process(delta: float) -> void:
 	if _started and _minimap_accum >= 0.25:
 		_minimap_accum = 0.0
 		_hud.set_minimap(_minimap_snapshot())
+	_quest_accum += delta
+	if _started and _quest_accum >= 1.0:
+		_quest_accum = 0.0
+		_refresh_quests(true)
 	# Chime warnings the world queued (batch 5; P6
 	# gives them voice — bone chime on Plants, sentinel
 	# bell in the individual's glass voice).
@@ -432,6 +444,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		if key.pressed and not key.echo and key.keycode == KEY_I:
 			_hud.toggle_pouch()
+			get_viewport().set_input_as_handled()
+		if key.pressed and not key.echo and not typing \
+				and key.keycode == KEY_Q:
+			_toggle_quests()
 			get_viewport().set_input_as_handled()
 		if key.pressed and not key.echo and key.keycode == KEY_B:
 			_toggle_forge()
@@ -1717,6 +1733,64 @@ func _toggle_tutorial() -> void:
 	_player.set_look_captured(false)
 
 
+## Quests (parity landing 4): Q log, tracker card,
+## latch-on-craft with the web's completion words.
+## Old saves adopt silently — no toast parade.
+func _quest_owned_extra() -> Array:
+	var extra: Array = []
+	if not _equipment.held_item_id.is_empty():
+		extra.append(_equipment.held_item_id)
+	return extra
+
+
+func _refresh_quests(notify: bool) -> void:
+	var counts := _inventory.counts()
+	var extra := _quest_owned_extra()
+	var newly := _quests.evaluate(counts, extra)
+	if notify:
+		for def: Dictionary in newly:
+			_hud.set_status("Mini-Quest Complete — "
+				+ String(def["title"])
+				+ " — nicely done. Press Q for the "
+				+ "quest list and what comes next.")
+			_audio.verbs.play("strike_hit")
+	_hud.quest_panel.refresh(
+		_quests.views(counts, extra),
+		_quests.tracked(counts, extra), _quests.show_hud)
+
+
+func _toggle_quests() -> void:
+	if _hud.quest_panel.is_open():
+		_hud.quest_panel.close()
+		return
+	_refresh_quests(false)
+	_hud.quest_panel.open()
+	_hud.tutorial_panel.note_fact("openQuests")
+	_player.set_look_captured(false)
+
+
+func _on_quest_closed() -> void:
+	if _started and not _hud.forge_panel.is_open():
+		_player.set_look_captured(true)
+
+
+func _on_quest_track(quest_id: String) -> void:
+	_quests.track(quest_id)
+	_refresh_quests(false)
+
+
+func _on_quest_dismiss(quest_id: String) -> void:
+	_quests.dismiss(quest_id)
+	_refresh_quests(false)
+	_hud.set_status("Tracker resting — track it again "
+		+ "from the quest log [Q] to wake it.")
+
+
+func _on_quest_show_hud(show: bool) -> void:
+	_quests.show_hud = show
+	_refresh_quests(false)
+
+
 func _open_forge() -> void:
 	_hud.forge_panel.refresh(
 		_forge, _inventory,
@@ -2329,6 +2403,7 @@ func _create_save(
 	_sky.set_phase(BioForgeSky.FRESH_PHASE)
 	_tutorial_state = {}
 	_hud.tutorial_panel.from_dict({}, true)
+	_quests = BioForgeQuestOffice.new()
 	_begin_session()
 	_hud.tutorial_panel.open_steps()
 	_player.set_look_captured(false)
@@ -2408,6 +2483,13 @@ func _apply_record(record: Dictionary) -> void:
 	_sky.set_world_day_float(_world.world_day_float())
 	_tutorial_state = record.get("tutorial", {})
 	_hud.tutorial_panel.from_dict(_tutorial_state, false)
+	_quests = BioForgeQuestOffice.new()
+	if record.has("quests"):
+		_quests.from_dict(record["quests"])
+	# Silent adoption either way: earned quests latch
+	# without a toast parade (web useQuests law).
+	_quests.evaluate(_inventory.counts(),
+		_quest_owned_extra())
 	_begin_session()
 	if not bool(_tutorial_state.get("done", false)) \
 			and not bool(_tutorial_state.get("skipped", false)) \
@@ -2510,6 +2592,7 @@ func _build_record() -> Dictionary:
 		"current_zone": [coords.x, coords.y],
 		"parked": _world.export_parked(),
 		"tutorial": _tutorial_state,
+		"quests": _quests.to_dict(),
 	}
 
 
