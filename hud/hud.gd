@@ -25,6 +25,7 @@ signal forge_toggled
 signal codex_toggled
 signal tutorial_toggled
 signal quest_toggled
+signal online_toggled
 signal pouch_toggled(open: bool)
 signal tool_selected(index: int)
 signal left_hand_tapped
@@ -53,6 +54,7 @@ var codex_panel: BioForgeCodexPanel
 var tutorial_panel: BioForgeTutorialPanel
 var minimap_panel: BioForgeMinimapPanel
 var quest_panel: BioForgeQuestPanel
+var multiplayer_panel: BioForgeMultiplayerPanel
 var base_panel: BioForgeBasePanel
 var _blueprint_bar: HBoxContainer
 var _blueprint_label: Label
@@ -327,6 +329,25 @@ func _ready() -> void:
 		quest_toggled.emit())
 	add_child(quest_button)
 	_session_buttons.append(quest_button)
+	# Online seat (parity landing 5): presence host/join.
+	var online_button := Button.new()
+	online_button.text = "ONLINE"
+	online_button.icon = BioForgeHudIcons.icon(
+		"book", Color(0.55, 0.95, 1.0))
+	online_button.expand_icon = true
+	online_button.tooltip_text = "Online — host or join, presence"
+	BioForgeHudStyle.dress(online_button, Color(0.25, 0.55, 0.90))
+	online_button.anchor_left = 1.0
+	online_button.anchor_right = 1.0
+	online_button.offset_left = -184.0
+	online_button.offset_right = -24.0
+	online_button.offset_top = 416.0
+	online_button.offset_bottom = 464.0
+	online_button.add_theme_font_size_override("font_size", 18)
+	online_button.pressed.connect(func() -> void:
+		online_toggled.emit())
+	add_child(online_button)
+	_session_buttons.append(online_button)
 	forge_panel = BioForgeForgePanel.new()
 	add_child(forge_panel)
 	base_panel = BioForgeBasePanel.new()
@@ -340,6 +361,8 @@ func _ready() -> void:
 	quest_panel = BioForgeQuestPanel.new()
 	add_child(quest_panel)
 	add_child(quest_panel.tracker_card())
+	multiplayer_panel = BioForgeMultiplayerPanel.new()
+	add_child(multiplayer_panel)
 	# Blueprint bar (batch 5): prev/next + selected grown
 	# structure, the touch path for wheel/Up/Down cycling.
 	# Shown while the builder (or a hand-placeable glove

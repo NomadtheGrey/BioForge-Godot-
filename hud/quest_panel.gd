@@ -76,7 +76,7 @@ func _ready() -> void:
 	_tracker.anchor_right = 1.0
 	_tracker.offset_left = -330.0
 	_tracker.offset_right = -24.0
-	_tracker.offset_top = 420.0
+	_tracker.offset_top = 480.0
 	_tracker.visible = false
 	var tcol := VBoxContainer.new()
 	_tracker.add_child(tcol)

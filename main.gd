@@ -132,6 +132,7 @@ var _tutorial_state: Dictionary = {}
 var _minimap_accum := 0.0
 var _quests := BioForgeQuestOffice.new()
 var _quest_accum := 0.0
+var _presence := BioForgePresence.new()
 
 
 func _ready() -> void:
@@ -156,6 +157,18 @@ func _ready() -> void:
 	_hud.quest_panel.dismiss_requested.connect(_on_quest_dismiss)
 	_hud.quest_panel.show_hud_changed.connect(_on_quest_show_hud)
 	_hud.quest_panel.closed.connect(_on_quest_closed)
+	_hud.online_toggled.connect(_toggle_online)
+	_hud.multiplayer_panel.host_requested.connect(_on_host_requested)
+	_hud.multiplayer_panel.join_requested.connect(_on_join_requested)
+	_hud.multiplayer_panel.leave_requested.connect(_on_leave_requested)
+	_hud.multiplayer_panel.closed.connect(_on_quest_closed)
+	_presence.status_changed.connect(_on_presence_status)
+	_presence.host_law.connect(_on_host_law)
+	_presence.peer_seen.connect(func(peer_name: String) -> void:
+		_hud.set_status(peer_name + " is here — presence shared."))
+	_presence.peer_gone.connect(func(peer_name: String) -> void:
+		_hud.set_status(peer_name + " left."))
+	add_child(_presence)
 	_hud.pouch_toggled.connect(func(open: bool) -> void:
 		if open:
 			_hud.tutorial_panel.note_fact("openPouch"))
@@ -240,6 +253,8 @@ func _process(delta: float) -> void:
 	if _started and _minimap_accum >= 0.25:
 		_minimap_accum = 0.0
 		_hud.set_minimap(_minimap_snapshot())
+	_presence.local_position = _player.global_position
+	_presence.local_yaw = _player.facing_angle()
 	_quest_accum += delta
 	if _started and _quest_accum >= 1.0:
 		_quest_accum = 0.0
@@ -1789,6 +1804,61 @@ func _on_quest_dismiss(quest_id: String) -> void:
 func _on_quest_show_hud(show: bool) -> void:
 	_quests.show_hud = show
 	_refresh_quests(false)
+
+
+## Online presence (parity landing 5). Host law is
+## announced, never silently adopted: the joiner's
+## world stays theirs until shared-world sync lands.
+func _toggle_online() -> void:
+	if _hud.multiplayer_panel.is_open():
+		_hud.multiplayer_panel.close()
+		return
+	_hud.multiplayer_panel.open()
+	_player.set_look_captured(false)
+
+
+func _on_presence_status(text: String) -> void:
+	_hud.multiplayer_panel.set_status(text)
+	_hud.set_status(text)
+
+
+func _on_host_law(seed_text: String,
+		difficulty: String) -> void:
+	var law := "Host law — seed " + seed_text \
+		+ ", difficulty " + difficulty \
+		+ ". The host's save decides difficulty for " \
+		+ "everyone once the shared world lands."
+	_hud.multiplayer_panel.set_law(law)
+	_hud.set_status(law)
+
+
+func _on_host_requested(peer_name: String,
+		port: int) -> void:
+	_presence.local_name = peer_name.strip_edges()
+	var refusal := _presence.host(port,
+		String(_meta.get("world_seed", "unseeded")),
+		String(_meta.get("difficulty", "peaceful")))
+	if not refusal.is_empty():
+		_hud.multiplayer_panel.set_status(refusal)
+		return
+	_hud.multiplayer_panel.set_law(
+		"You are the host — your seed and difficulty "
+		+ "are the law joiners hear.")
+
+
+func _on_join_requested(peer_name: String,
+		address: String, port: int) -> void:
+	_presence.local_name = peer_name.strip_edges()
+	var refusal := _presence.join(address, port)
+	if not refusal.is_empty():
+		_hud.multiplayer_panel.set_status(refusal)
+
+
+func _on_leave_requested() -> void:
+	_presence.leave()
+	_hud.multiplayer_panel.set_status(
+		"Offline. Solo naming and solo country, whole.")
+	_hud.multiplayer_panel.set_law("")
 
 
 func _open_forge() -> void:
