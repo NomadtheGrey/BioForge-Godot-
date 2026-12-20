@@ -1238,3 +1238,35 @@ approves.
   striker cannot yet target peer avatars (player_hit
   receive-only); drops/inventory/quests stay personal
   (web law); GUI unclicked. Itch still October, stale.
+
+## Parity finish landings (2026-12-20, wip only)
+Adam: "Ok let's finish what we can for the parity end."
+Four discrete landings after shared co-op `3063777`, each
+driven-tested, boot 300 clean, origin hash-verified.
+Merge only on Adam's explicit word; main still c13d741.
+1. Live surfaces `da14c67`: NEWS feed/archive + unread,
+   feedback mail door, credits, donate, backquote Playtest
+   Kit (debug kit/give/spawn/world/travel/vitals/broadcast,
+   fingerprint code lock, code never stored). Test 39/39.
+   Miss: web has no EmailJS IDs committed, so mailto/copy
+   is the live feedback door; shower visual not rendered.
+2. Asks Back + Departure `d81a600`: saga generator/
+   Director/latch/consequences, 11 fates/4 families,
+   discovery seal, Follow/Answer/Honor/Confront roads,
+   scar motive latch. Test 83/83. Miss: ruin loot one-shot
+   per entry (interiors regenerate), co-op saga state local.
+3. HUD finish `29b8734`: consumable badges, descriptor
+   hover/focus/flash, drag grips + device-local layout,
+   small-screen chips, zone-label overlap fixed. Test 43/43.
+   Miss: layout device-local (web also rides save), tier
+   line fixed Tier 1, GUI unclicked.
+4. Fidelity `d4092b0`: carved terrain mesh+collision with
+   everything seated, first-person gauntlet/tool/Left Hand
+   viewmodel, flora persistence + hazards, BioTunnel
+   pairing/travel. Test 57/57. Miss: no shared build datum,
+   river ribbons flat per segment, viewmodel dress simplified.
+Remaining: Adam GUI bug-test on laptop, perf (deferred by
+Adam 2026-12-14), field-note lore prose, co-op entity state
+beyond place/remove, live-relay GUI proof. Itch copy still
+October web build — stale, Godot not ready to ship there
+(Adam 2026-12-20).
