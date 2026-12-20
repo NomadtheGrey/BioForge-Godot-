@@ -28,10 +28,14 @@ const MODELS := {
 	# 3.19 x 2.86 m footprint, 2.86 tall; forge obstacle
 	# radius 1.15, primitive dress was plinth diameter
 	# 2.0 — scale 0.62 seats it ~1.98 wide, 1.77 tall.
+	# Game GLB decimated 2.70 MB -> 0.46 MB (ratio 0.12),
+	# gzip+b64 split under the connector push cap.
 	"bio_forge_station": {
 		"files": [
-			"res://assets/models/weird-forge.glb.b64.1",
-			"res://assets/models/weird-forge.glb.b64.2",
+			"res://assets/models/weird-forge.glb.gz.b64.1",
+			"res://assets/models/weird-forge.glb.gz.b64.2",
+			"res://assets/models/weird-forge.glb.gz.b64.3",
+			"res://assets/models/weird-forge.glb.gz.b64.4",
 		],
 		"scale": 0.62,
 		"yaw": 0.0,
@@ -62,6 +66,17 @@ static func instantiate(structure_type: String) -> Node3D:
 	var s := float(MODELS[structure_type]["scale"])
 	node.scale = Vector3.ONE * s
 	node.rotation.y = float(MODELS[structure_type]["yaw"])
+	# Decimated game GLB lost the baked chamber light in
+	# re-export; the library seats its own pulse light
+	# (authored units, rides the node scale).
+	if bool(MODELS[structure_type].get("pulse", false)):
+		var light := OmniLight3D.new()
+		light.name = "Forge_ChamberLight"
+		light.position = Vector3(0.0, 1.8, 0.0)
+		light.light_color = Color(1.0, 0.55, 0.25)
+		light.light_energy = 1.6
+		light.omni_range = 4.0
+		node.add_child(light)
 	return node
 
 
@@ -72,7 +87,14 @@ static func _load_template(files: Array) -> Node3D:
 			push_warning("model library: missing " + path)
 			return null
 		text += FileAccess.get_file_as_string(path).strip_edges()
-	var bytes := Marshalls.base64_to_raw(text)
+	var packed := Marshalls.base64_to_raw(text)
+	# Game-weight GLB rides gzip+b64 (decimated forge);
+	# plain b64 still accepted when not gzipped.
+	var bytes := packed
+	if packed.size() > 2 and packed[0] == 0x1f \
+			and packed[1] == 0x8b:
+		bytes = packed.decompress_dynamic(
+			-1, FileAccess.COMPRESSION_GZIP)
 	if bytes.is_empty():
 		push_warning("model library: empty decode")
 		return null
