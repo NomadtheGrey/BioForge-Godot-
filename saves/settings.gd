@@ -58,6 +58,14 @@ const HUD_PANELS: Array = [
 		"blurb": "Status messages under the zone name."},
 	{"id": "controls", "label": "Controls Card",
 		"blurb": "The glanceable everyday-keys line (bottom)."},
+	{"id": "session", "label": "Session Bar",
+		"blurb": "Save, options, codex, how-to, quests, and online seats (right column)."},
+	{"id": "quicknav", "label": "Quick Nav",
+		"blurb": "Pouch and Bio-Forge buttons (right column)."},
+	{"id": "tracker", "label": "Mini-Quest Tracker",
+		"blurb": "The little quest card that follows your tracked quest."},
+	{"id": "radar", "label": "Radar / Minimap",
+		"blurb": "The tactical minimap. Appears only while the Prismatic Field Radar is installed."},
 	{"id": "hotbar", "label": "Tool Hotbar & Left Hand",
 		"blurb": "The 1–7 tool slots and the Left Hand instrument slot."},
 	{"id": "reticle", "label": "Center Reticle",
@@ -189,4 +197,11 @@ func panel_hidden(panel_id: String) -> bool:
 
 func set_panel_hidden(panel_id: String, hidden: bool) -> void:
 	_panels_hidden[panel_id] = hidden
+	save_settings()
+
+
+## Options screen: bring every panel back at once
+## (web showAll — the close badges' undo).
+func show_all_panels() -> void:
+	_panels_hidden = {}
 	save_settings()

@@ -110,6 +110,21 @@ func tracker_card() -> PanelContainer:
 	return _tracker
 
 
+## HUD chips/drag read the tracker's want, not its
+## visibility (the HUD folds it to a chip on small
+## screens; the quest state itself never folds).
+func tracker_wanted() -> bool:
+	return not _tracker_id.is_empty()
+
+
+func tracker_title_text() -> String:
+	return _tracker_title.text.trim_prefix("◆ ")
+
+
+func tracker_body_text() -> String:
+	return _tracker_body.text
+
+
 func is_open() -> bool:
 	return visible
 

@@ -298,6 +298,14 @@ func _ready() -> void:
 			_playtest_travel(Vector2i(coords.x, -coords.y)))
 	_options_panel.closed.connect(_on_options_closed)
 	_options_panel.panels_changed.connect(_apply_panel_settings)
+	_options_panel.layout_reset_requested.connect(func() -> void:
+		_hud.reset_layout()
+		_hud.set_status("HUD Layout — every panel is home."))
+	_options_panel.show_all_requested.connect(func() -> void:
+		_settings.show_all_panels())
+	_hud.panel_hide_requested.connect(func(panel_id: String) -> void:
+		_settings.set_panel_hidden(panel_id, true)
+		_apply_panel_settings())
 	_hud.save_requested.connect(func() -> void:
 		_manual_save())
 	_hud.options_requested.connect(_open_options)
@@ -1504,7 +1512,69 @@ func _refresh_tools() -> void:
 	var drawn := _equipment.drawn_weapon(_inventory)
 	_hud.set_tools(active_index, unlocked_indices, readout,
 		not drawn.is_empty()
-		and String(drawn.get("kind", "")) == "ranged")
+		and String(drawn.get("kind", "")) == "ranged",
+		_hud_tool_info(drawn))
+
+
+## Descriptor + badge facts for the HUD (web HUD.tsx
+## tileBadgeCount / descriptorExtra / tier line), read
+## from live pouch counts at refresh time: anything a
+## tool SPENDS shows how many are left — seed on the
+## trowel, nectar on the lure, blueprint on the builder
+## (and the glove while a hand-placeable is selected).
+func _hud_tool_info(drawn: Dictionary) -> Dictionary:
+	var blueprint := _world.base_office.selected_blueprint
+	var blueprint_name := String(BioForgeItemData
+		.def_of(blueprint).get("name", blueprint))
+	var blueprint_count := _inventory.count_of(blueprint)
+	var seed_id := _tools.loaded_seed(_inventory)
+	var seed_name := String(BioForgeItemData.def_of(seed_id)
+		.get("name", seed_id)) if not seed_id.is_empty() \
+		else "no planting stock"
+	var fertilizer_name := String(BioForgeItemData
+		.def_of(_tools.selected_fertilizer_id)
+		.get("name", _tools.selected_fertilizer_id))
+	var badges := {
+		2: _inventory.count_of(seed_id) \
+			if not seed_id.is_empty() else 0,
+		4: _inventory.count_of("sweet_nectar"),
+		5: blueprint_count,
+	}
+	var extras := {
+		2: "Selected Planting: " + seed_name + " — ×" \
+			+ str(badges[2]) + " · Loaded Fertilizer: " \
+			+ fertilizer_name + " — ×" + str(_inventory
+				.count_of(_tools.selected_fertilizer_id)),
+		4: "Bait: Sweet Nectar ×" \
+			+ str(_inventory.count_of("sweet_nectar")) \
+			+ " · Carapace Scale ×" \
+			+ str(_inventory.count_of("carapace_scale")),
+		5: "Selected Blueprint: " + blueprint_name \
+			+ " — ×" + str(blueprint_count) + " in pouch",
+	}
+	if _world.base_office.is_hand_placeable(blueprint):
+		badges[0] = blueprint_count
+		extras[0] = "Selected Blueprint: " + blueprint_name \
+			+ " — ×" + str(blueprint_count) \
+			+ " in pouch · Click the ground to set it " \
+			+ "down by hand"
+	var tiers := {}
+	for index in range(BioForgeTools.SLOTS.size()):
+		var module_id := String(BioForgeTools.SLOTS[index][2])
+		if not module_id.is_empty() \
+				and _inventory.has(module_id):
+			tiers[index] = "Gauntlet module · Tier 1"
+	var info := {"badges": badges, "extras": extras,
+		"tiers": tiers}
+	if not drawn.is_empty():
+		var weapon_name := String(BioForgeItemData
+			.def_of(String(drawn["item_id"]))
+			.get("name", drawn["item_id"]))
+		info["striker_label"] = weapon_name
+		info["striker_desc"] = "In hand: " + weapon_name \
+			+ " (" + String(drawn["kind"]) \
+			+ ") — tap 7 or scroll to swap the draw"
+	return info
 
 
 ## Work the active non-glove tool on its target. Scanner
@@ -2703,10 +2773,38 @@ func _refresh_equipment() -> void:
 			tile += " · BRACED"
 		if _equipment.guard_broken():
 			tile += " · GUARD BROKEN"
-	_hud.set_left_hand(tile,
-		not _equipment.held_shield().is_empty(),
+	# Descriptor words + badge + graft/lodestone dots
+	# (web handDescriptor): the hand speaks through the
+	# same readout as the tools.
+	var shield_held := not _equipment.held_shield().is_empty()
+	var hand_descriptor := \
+		"Click or Ctrl+wheel to cycle the hand — the " \
+		+ "lantern and grown shields ride here"
+	if shield_held:
+		var graft := _equipment.graft_of(held)
+		hand_descriptor = ""
+		if not graft.is_empty():
+			hand_descriptor += BioForgeEquipment.GRAFT_NAME \
+				+ " graft · "
+		if _equipment.lodestone_of(held):
+			hand_descriptor += BioForgeEquipment.LODESTONE_NAME \
+				+ " set · "
+		hand_descriptor += ("BRACED — the wall is up" \
+			if _equipment.raised else
+			"Lowered — worn blunting is live") \
+			+ " · hold right-mouse to raise · click or " \
+			+ "Ctrl+wheel to cycle the hand"
+	elif not held.is_empty():
+		hand_descriptor = \
+			"Click or Ctrl+wheel to cycle the hand"
+	_hud.set_left_hand(tile, shield_held,
 		"lantern" if held == BioForgeEquipment.LANTERN_ITEM
-		else "")
+		else "",
+		_inventory.count_of(held) + 1 \
+			if not held.is_empty() else -1,
+		hand_descriptor,
+		shield_held and not _equipment.graft_of(held).is_empty(),
+		shield_held and _equipment.lodestone_of(held))
 	_hud.set_radar("")
 	_hud.set_minimap(_minimap_snapshot())
 	_refresh_glyph_markers()
