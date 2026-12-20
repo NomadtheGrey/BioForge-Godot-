@@ -17,6 +17,7 @@ config/features=PackedStringArray("4.8", "GL Compatibility")
 [autoload]
 
 ModelDropin="*res://world/model_dropin.gd"
+GaitDropin="*res://world/gait_dropin.gd"
 
 [display]
 

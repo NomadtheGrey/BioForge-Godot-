@@ -11,8 +11,14 @@ extends Node3D
 ## When world_view next splits, fold this into
 ## _build_part_entries and retire the watcher.
 ##
-## Life is Godot-driven (shipped GLBs have no baked
-## animation): step_model pulses the forge chamber.
+## Life: step_model pulses the forge chamber and scrubs
+## baked pod_open / door_open clips. Proximity state is
+## driven here because modeled kinds' primitive parts
+## stand down, and world_view's iris life pass rides
+## those parts — door law mirrors it exactly (2.5 m
+## trigger, 0.15 lerp, passable above 0.65 via the
+## existing door solids); pod opens at 2.2 m, 0.12 lerp
+## (DRAFT numbers, Adam's pin pass).
 ## Rebuilds/zone loads are absorbed by keying nodes to
 ## structure id + coords and pruning vanished ones.
 
@@ -55,6 +61,8 @@ func _process(delta: float) -> void:
 				add_child(model)
 				_spawned[key] = {
 					"node": model, "structure": structure}
+			_drive_state(view, structure,
+				(_spawned[key]["node"] as Node3D).position)
 			BioForgeModelLibrary.step_model(
 				_spawned[key]["node"], structure, _elapsed)
 	for key: String in _spawned.keys():
@@ -63,6 +71,34 @@ func _process(delta: float) -> void:
 			if is_instance_valid(node):
 				node.queue_free()
 			_spawned.erase(key)
+
+
+## Authoritative open-state from player proximity.
+## door_open is the same field world_view/solids/main
+## already read; pod_open is its storage sibling
+## (transient, never saved — parked snapshots reset
+## door_open the same way).
+func _drive_state(
+	view: BioForgeWorldView, structure: Dictionary,
+	world_pos: Vector3
+) -> void:
+	var type := String(structure.get("type", ""))
+	var spec: Array = {
+		"iris_slit_door": ["door_open",
+			BioForgeStructures.IRIS_DOOR_TRIGGER_RADIUS, 0.15],
+		"storage_pod": ["pod_open", 2.2, 0.12],
+	}.get(type, [])
+	if spec.is_empty():
+		return
+	var near := view.has_player and Vector2(
+		view.player_position.x - world_pos.x,
+		view.player_position.z - world_pos.z).length() \
+		< float(spec[1])
+	var target := 1.0 if near else 0.0
+	var key := String(spec[0])
+	structure[key] = float(structure.get(key, 0.0)) \
+		+ (target - float(structure.get(key, 0.0))) \
+		* float(spec[2])
 
 
 func _find_view() -> BioForgeWorldView:

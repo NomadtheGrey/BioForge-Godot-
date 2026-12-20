@@ -2,13 +2,16 @@ class_name BioForgeModelLibrary
 extends RefCounted
 ## Animated-model drop-in registry (2026-12-20).
 ##
-## Keeper models from BioForge_Tools assets/ replace the
-## web-primitive dress where we have them. Shipped GLBs
-## carry no baked animation (animations: [] in forge,
-## gauntlet, goggles — inventoried 2026-12-20); life is
-## Godot-driven from authoritative state, same idiom as
-## iris doors: forge chamber pulse here, door_open for
-## iris when its bake lands, pod_open for storage.
+## Keeper models from BioForge_Tools replace the
+## web-primitive dress where we have them. Forge/gauntlet/
+## goggles GLBs carry no baked animation (inventoried
+## 2026-12-20); storage pod and iris door now DO: pod_open
+## (lid hinge + sac shape key, keyframed in the addon) and
+## door_open (petal furl + membrane slit shape keys, baked
+## 0..1 at export). Baked clips are scrubbed, never played
+## free: authoritative state (door_open / pod_open, driven
+## by proximity in model_dropin) sets the pose, so pause,
+## co-op and save law stay single-sourced.
 ##
 ## Models ride the repo as .glb.b64 text (the GitHub
 ## connector is UTF-8 only; split parts for the body
@@ -40,6 +43,54 @@ const MODELS := {
 		"scale": 0.62,
 		"yaw": 0.0,
 		"pulse": true,
+	},
+	# Weird Storage Pod #4 (woven nest + clam shell +
+	# stomach sac). Authored 1.07 x 1.04 m, 1.14 tall;
+	# primitive pod ~1.08 wide. Scale 1.15 DRAFT, tier
+	# swell [1, 1.22, 1.45] mirrors primitive dress.
+	# pod_open clip: lid hinge + sac mouth morph.
+	"storage_pod": {
+		"files": [
+			"res://assets/models/weird-storage-pod.glb.gz.b64.1",
+			"res://assets/models/weird-storage-pod.glb.gz.b64.2",
+			"res://assets/models/weird-storage-pod.glb.gz.b64.3",
+			"res://assets/models/weird-storage-pod.glb.gz.b64.4",
+		],
+		"scale": 1.15,
+		"yaw": 0.0,
+		"anim_state": "pod_open",
+		"tier_scale": true,
+	},
+	# House Iris Door (2.5 m wall standard): authored
+	# 2.30 wide x 2.46 tall x 1.07 deep, floor origin.
+	# Scale 0.95 DRAFT seats it in the 2.1 m door box.
+	# Skin decimated 134k -> 5k tris at export; petal/
+	# membrane morphs carry door_open (30 weight clips,
+	# scrubbed together).
+	"iris_slit_door": {
+		"files": [
+			"res://assets/models/weird-iris-door.glb.gz.b64.1",
+			"res://assets/models/weird-iris-door.glb.gz.b64.2",
+			"res://assets/models/weird-iris-door.glb.gz.b64.3",
+			"res://assets/models/weird-iris-door.glb.gz.b64.4",
+			"res://assets/models/weird-iris-door.glb.gz.b64.5",
+			"res://assets/models/weird-iris-door.glb.gz.b64.6",
+			"res://assets/models/weird-iris-door.glb.gz.b64.7",
+			"res://assets/models/weird-iris-door.glb.gz.b64.8",
+			"res://assets/models/weird-iris-door.glb.gz.b64.9",
+			"res://assets/models/weird-iris-door.glb.gz.b64.10",
+			"res://assets/models/weird-iris-door.glb.gz.b64.11",
+			"res://assets/models/weird-iris-door.glb.gz.b64.12",
+			"res://assets/models/weird-iris-door.glb.gz.b64.13",
+			"res://assets/models/weird-iris-door.glb.gz.b64.14",
+			"res://assets/models/weird-iris-door.glb.gz.b64.15",
+			"res://assets/models/weird-iris-door.glb.gz.b64.16",
+			"res://assets/models/weird-iris-door.glb.gz.b64.17",
+			"res://assets/models/weird-iris-door.glb.gz.b64.18",
+		],
+		"scale": 0.95,
+		"yaw": 0.0,
+		"anim_state": "door_open",
 	},
 }
 
@@ -77,6 +128,11 @@ static func instantiate(structure_type: String) -> Node3D:
 		light.light_energy = 1.6
 		light.omni_range = 4.0
 		node.add_child(light)
+	# Baked clips scrub from state; never autoplay.
+	var player := node.find_child(
+		"AnimationPlayer", true, false) as AnimationPlayer
+	if player != null:
+		node.set_meta("anim_player", player)
 	return node
 
 
@@ -106,9 +162,11 @@ static func _load_template(files: Array) -> Node3D:
 	return doc.generate_scene(state) as Node3D
 
 
-## Forge life: chamber light + whole-piece breathing,
-## phase per structure id. Driven from _step_structures
-## so pause/menu law matches every other grown organ.
+## Model life, driven from model_dropin so pause/menu
+## law matches every other grown organ. Forge: chamber
+## pulse + breathing. Animated kinds: scrub every baked
+## clip to the authoritative 0..1 state (door_open /
+## pod_open); tier swell for storage mirrors primitives.
 static func step_model(
 	node: Node3D, structure: Dictionary, elapsed: float
 ) -> void:
@@ -116,6 +174,17 @@ static func step_model(
 		return
 	var row: Dictionary = MODELS.get(
 		String(structure.get("type", "")), {})
+	if row.is_empty():
+		return
+	if bool(row.get("tier_scale", false)):
+		var tier := clampi(int(BioForgeStorage
+			.contents_of(structure).get("tier", 1)), 1, 3)
+		var swell: float = [1.0, 1.22, 1.45][tier - 1]
+		node.scale = Vector3.ONE * float(row["scale"]) * swell
+	var state_key := String(row.get("anim_state", ""))
+	if not state_key.is_empty():
+		scrub(node, clampf(
+			float(structure.get(state_key, 0.0)), 0.0, 1.0))
 	if not bool(row.get("pulse", false)):
 		return
 	var phase := BioForgeStructures.phase_for_id(
@@ -128,3 +197,37 @@ static func step_model(
 	if light != null:
 		light.light_energy = 1.6 + 0.7 * (
 			0.5 + 0.5 * sin(elapsed * 2.2 + phase * TAU))
+
+
+## Pose every baked clip at t01 of its length. Export
+## emits one clip per animated object (petals, membrane,
+## lid, sac); scrubbing all keeps the overlapping timers
+## the addons authored. Returns clips posed (test seam).
+static func scrub(node: Node3D, t01: float) -> int:
+	var player: AnimationPlayer = node.get_meta(
+		"anim_player", null)
+	if player == null:
+		player = node.find_child(
+			"AnimationPlayer", true, false) as AnimationPlayer
+		if player == null:
+			return 0
+		node.set_meta("anim_player", player)
+	var posed := 0
+	for anim_name: StringName in player.get_animation_list():
+		var anim := player.get_animation(anim_name)
+		if anim == null or anim.length <= 0.0:
+			continue
+		player.play(anim_name)
+		player.seek(t01 * anim.length, true)
+		player.pause()
+		posed += 1
+	return posed
+
+
+## Test seam: baked clip names on a model node.
+static func animation_names(node: Node3D) -> Array:
+	var player := node.find_child(
+		"AnimationPlayer", true, false) as AnimationPlayer
+	if player == null:
+		return []
+	return Array(player.get_animation_list())

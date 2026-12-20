@@ -49,6 +49,13 @@ var _raise_t := 0.0
 var _left_key := ""
 var _sway := Vector2.ZERO
 var _materials: Dictionary = {}
+# Gauntlet vein pulse (2026-12-20): the scheme vein
+# material breathes on the heart double-thump; base
+# glow is the preset's, pulse rides on top. Numbers
+# DRAFT until Adam's pin pass.
+var _vein_material: StandardMaterial3D
+var _vein_base_glow := 0.9
+var _pulse_value := 0.0
 
 
 func _ready() -> void:
@@ -197,6 +204,7 @@ func step(
 		if _use_time >= 1.0:
 			_use_time = -1.0
 	_root.position = pos
+	_step_pulse()
 	if _hologram != null and current_tool == "builder":
 		_hologram.rotation.y += delta * 2.0
 		_hologram.rotation.x += delta * 1.5
@@ -224,6 +232,32 @@ func raise_amount() -> float:
 
 func use_active() -> bool:
 	return _use_time >= 0.0
+
+
+## Vein pulse: heart double-thump (structures law,
+## 1.1 s period) swelling vein emission; a use thrust
+## flashes it brighter, then it settles.
+func _step_pulse() -> void:
+	_pulse_value = BioForgeStructures.pulse_heartbeat(
+		_idle_time * 0.5, 1.1, 0.0)
+	if _vein_material == null:
+		return
+	var flash := 0.0
+	if _use_time >= 0.0 and _use_time < 1.0:
+		flash = sin(_use_time * PI) * 0.8
+	_vein_material.emission_energy_multiplier = \
+		_vein_base_glow * (0.7 + 0.6 * _pulse_value + flash)
+
+
+## Test seams: pulse phase value and live vein emission.
+func pulse_value() -> float:
+	return _pulse_value
+
+
+func vein_emission() -> float:
+	if _vein_material == null:
+		return 0.0
+	return _vein_material.emission_energy_multiplier
 
 
 # ---- Dress: part rows -------------------------------------
@@ -452,6 +486,9 @@ func _build_parts(rows: Array) -> Node3D:
 				emissive = float(_scheme.get("glow", emissive))
 			dress = String(_scheme[dress])
 		instance.material_override = _material(dress, emissive)
+		if String(row[3]) == VEIN:
+			_vein_material = instance.material_override
+			_vein_base_glow = emissive
 		instance.cast_shadow = \
 			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(instance)

@@ -25,8 +25,8 @@ func _ready() -> void:
 func _run() -> void:
 	_check("forge registered",
 		BioForgeModelLibrary.has_model("bio_forge_station"))
-	_check("storage not yet modeled",
-		not BioForgeModelLibrary.has_model("storage_pod"))
+	_check("storage modeled",
+		BioForgeModelLibrary.has_model("storage_pod"))
 	var model := BioForgeModelLibrary.instantiate(
 		"bio_forge_station")
 	_check("forge GLB loads", model != null)
