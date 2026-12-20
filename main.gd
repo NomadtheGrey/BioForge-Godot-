@@ -129,6 +129,7 @@ var _door_seen: Dictionary = {}
 # Parity landing 1: tutorial state, persisted as an
 # optional save field (no version bump, ever).
 var _tutorial_state: Dictionary = {}
+var _minimap_accum := 0.0
 
 
 func _ready() -> void:
@@ -224,6 +225,12 @@ func _process(delta: float) -> void:
 	if _prompt_accum >= 0.1:
 		_prompt_accum = 0.0
 		_poll_prompt()
+	# Minimap follows the feet at 4 Hz (web continuous;
+	# snapshot is nearby-filtered, so this stays cheap).
+	_minimap_accum += delta
+	if _started and _minimap_accum >= 0.25:
+		_minimap_accum = 0.0
+		_hud.set_minimap(_minimap_snapshot())
 	# Chime warnings the world queued (batch 5; P6
 	# gives them voice — bone chime on Plants, sentinel
 	# bell in the individual's glass voice).
@@ -1828,7 +1835,8 @@ func _refresh_equipment() -> void:
 		not _equipment.held_shield().is_empty(),
 		"lantern" if held == BioForgeEquipment.LANTERN_ITEM
 		else "")
-	_hud.set_radar(_radar_text())
+	_hud.set_radar("")
+	_hud.set_minimap(_minimap_snapshot())
 	_refresh_glyph_markers()
 	_update_stance_hint()
 
@@ -1880,6 +1888,90 @@ func _radar_text() -> String:
 		return "Radar — no ping in reach"
 	return "Radar — " + best_label + " · " \
 		+ str(int(round(best_dist))) + " m"
+
+
+## Minimap snapshot (parity landing 2, web Minimap.tsx):
+## every loaded record's structures/fauna/flora in world
+## XZ, tiered radar pings (tier 1 places, tier 2 rare
+## lives by name), home/facing for the rim + arrow. The
+## panel only draws; main owns the facts.
+func _minimap_snapshot() -> Dictionary:
+	if not _started:
+		return {}
+	var tier := _equipment.radar_tier(_inventory)
+	var ping_labels := {
+		"cave_mouth": ["Cave Mouth", Color(0.66, 0.33, 0.97)],
+		"ruin_landmark": ["Precursor Ruin",
+			Color(0.96, 0.62, 0.04)],
+		"cave_descent": ["Cave Descent",
+			Color(0.49, 0.23, 0.93)],
+		"vine_shaft": ["Vine Shaft — the way up",
+			Color(0.20, 0.83, 0.60)],
+	}
+	var player_xz := Vector2(_player.global_position.x,
+		_player.global_position.z)
+	var structures: Array = []
+	var fauna: Array = []
+	var flora: Array = []
+	var pings: Array = []
+	for record: Dictionary in _world.active_records():
+		var center: Vector3 = (record["node"] as Node3D).position
+		for structure: Dictionary in record["data"] \
+				.get("structures", []):
+			var pos: Vector2 = structure["local_position"]
+			var wx := center.x + pos.x
+			var wz := center.z + pos.y
+			var type := String(structure["type"])
+			if player_xz.distance_to(Vector2(wx, wz)) <= 70.0:
+				structures.append({"x": wx, "z": wz,
+					"label": type.replace("_", " ").capitalize()})
+			if tier >= 1 and ping_labels.has(type):
+				var row: Array = ping_labels[type]
+				pings.append({"x": wx, "z": wz,
+					"label": String(row[0]),
+					"color": row[1]})
+		for creature: Dictionary in record["creatures"]:
+			var local: Vector2 = creature["local_position"]
+			var species := String(creature["species"])
+			var wx := center.x + local.x
+			var wz := center.z + local.y
+			if player_xz.distance_to(Vector2(wx, wz)) <= 70.0:
+				fauna.append({"x": wx, "z": wz,
+					"label": species.replace("_", " ").capitalize(),
+					"tamed": bool(creature["entity"]
+						.get("is_tamed", false))})
+			if tier >= 2 and species == "chitin_stalker":
+				pings.append({"x": wx, "z": wz,
+					"label": "Chitin Stalker",
+					"color": Color(0.93, 0.28, 0.60)})
+		for plant: Dictionary in record.get("plants", []):
+			var origin: Vector3 = plant["origin"]
+			var wx := center.x + origin.x
+			var wz := center.z + origin.z
+			if player_xz.distance_to(Vector2(wx, wz)) <= 70.0:
+				flora.append({"x": wx, "z": wz,
+					"label": String(plant["species"])
+						.replace("_", " ").capitalize()})
+			if tier >= 2 \
+					and String(plant["species"]) == "snap_trap":
+				pings.append({"x": wx, "z": wz,
+					"label": "Snap-Trap",
+					"color": Color(0.96, 0.25, 0.37)})
+	var forward := -_player.global_transform.basis.z
+	var zone_center := BioForgeWorldGen.zone_center(_zone_coords)
+	return {
+		"player_x": _player.global_position.x,
+		"player_z": _player.global_position.z,
+		"facing": Vector2(forward.x, forward.z),
+		"zone_center": Vector2(zone_center.x, zone_center.z),
+		"radar_tier": tier,
+		"structures": structures, "fauna": fauna,
+		"flora": flora, "pings": pings,
+		"footer": _radar_text() if tier > 0 else
+			"Zone " + str(_zone_coords.x) + ", " \
+				+ str(_zone_coords.y) \
+				+ " · helm radar finds more",
+	}
 
 
 ## Glyph Lens cache glow (web): precursor caches shine

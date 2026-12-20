@@ -50,6 +50,7 @@ var _pouch_title: Label
 var forge_panel: BioForgeForgePanel
 var codex_panel: BioForgeCodexPanel
 var tutorial_panel: BioForgeTutorialPanel
+var minimap_panel: BioForgeMinimapPanel
 var base_panel: BioForgeBasePanel
 var _blueprint_bar: HBoxContainer
 var _blueprint_label: Label
@@ -313,6 +314,8 @@ func _ready() -> void:
 	add_child(codex_panel)
 	tutorial_panel = BioForgeTutorialPanel.new()
 	add_child(tutorial_panel)
+	minimap_panel = BioForgeMinimapPanel.new()
+	add_child(minimap_panel)
 	# Blueprint bar (batch 5): prev/next + selected grown
 	# structure, the touch path for wheel/Up/Down cycling.
 	# Shown while the builder (or a hand-placeable glove
@@ -574,6 +577,12 @@ func set_stance_hint(text: String) -> void:
 		else "move", Color(0.45, 0.90, 1.0))
 	_stance_button.expand_icon = true
 	BioForgeHudStyle.dress(_stance_button, Color(0.25, 0.70, 0.95))
+
+
+## Minimap snapshot from main (parity landing 2); the
+## nearest-ping text rides its footer now.
+func set_minimap(snapshot: Dictionary) -> void:
+	minimap_panel.set_snapshot(snapshot)
 
 
 func set_radar(text: String) -> void:
