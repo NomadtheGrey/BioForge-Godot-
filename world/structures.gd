@@ -98,11 +98,11 @@ extends RefCounted
 ##
 ## Collision truth (engine/collision.ts): flora never blocks;
 ## floors/mound/ladder walk-over; portal kinds never push
-## back; edge panels are boxes (half 1.05 x 0.35, player
+## back; edge panels are boxes (half 1.25 x 0.35, player
 ## radius 0.42); discs per type (cave_mouth 1.3, ruin gate
 ## 0.8/1.6/2.1 by tier, forge 1.15, presence 0.9, default
 ## 0.5); doors pass above 65% open; story level scopes all
-## of it (STORY_HEIGHT 2.4). Fauna meet only edge panels
+## of it (STORY_HEIGHT 2.5). Fauna meet only edge panels
 ## (pens barrier) — discs are the player's law, web-exact.
 ## THE PLACEMENT LAW (structures/clearGround.ts, the
 ## stuck-in-ruin lesson): never write a player position the
@@ -122,7 +122,18 @@ extends RefCounted
 ## dodecahedra as spheres, the cave sigil as emissive rings
 ## (its canvas texture is a named fidelity gap).
 
-const STORY_HEIGHT := 2.4
+## THE BUILDING INCREMENT (Adam 2026-12-21, building
+## standard pinned 2026-12-17): one 2.5 m module governs
+## the whole grown architecture — wall/socket panels
+## 2.5x2.5, floor slab 2.5x2.5x0.1, story 2.5, placement
+## grid 2.5. BUILD_CELL is the single home; base_office
+## reads it as CELL_SIZE. The old web-parity 2.0 m cell /
+## 2.4 m story is retired: new placements snap to 2.5,
+## existing saves keep their stored positions untouched
+## (no SAVE_FORMAT_VERSION bump; old pieces simply stand
+## where they were grown, off the new grid).
+const BUILD_CELL := 2.5
+const STORY_HEIGHT := 2.5
 const PLAYER_RADIUS := 0.42
 const WORLD_BOUNDARY := 48.0
 const IRIS_DOOR_TRIGGER_RADIUS := 2.5
@@ -172,9 +183,9 @@ const PORTALS := [
 # Starter homestead blockers (caveSurface.ts HOMESTEAD_BLOCKERS,
 # mirroring INITIAL_STRUCTURES): x, z, radius.
 const HOMESTEAD_BLOCKERS := [
-	[0.0, 0.0, 1.4], [2.0, 0.0, 1.4], [0.0, 2.0, 1.4],
-	[2.0, 2.0, 1.4], [0.0, -1.0, 1.2], [2.0, -1.0, 1.2],
-	[4.0, 4.0, 1.5], [-4.0, 0.0, 1.4],
+	[0.0, 0.0, 1.4], [2.5, 0.0, 1.4], [0.0, 2.5, 1.4],
+	[2.5, 2.5, 1.4], [0.0, -1.25, 1.2], [2.5, -1.25, 1.2],
+	[5.0, 5.0, 1.5], [-5.0, 0.0, 1.4],
 ]
 
 
@@ -237,27 +248,31 @@ static func deal_zone(
 	return {"structures": structures, "cave_flora": cave_flora}
 
 
-## INITIAL_STRUCTURES verbatim (hooks/useWorldEntities.ts):
-## the heart tile at the pad's heart cell, three root floors,
-## wall + iris door on the north edge, forge, mound.
+## INITIAL_STRUCTURES re-dealt on the 2.5 m module
+## (Adam 2026-12-21; web dealt it on 2.0 m centres, where
+## the 2.5 m iris panel overlapped the chitin wall): heart
+## tile at the pad's heart cell, three root floors, wall +
+## iris door flush on the north edge, forge, mound.
 static func _starter_homestead() -> Array[Dictionary]:
 	return [
 		_record("struct_start_heart_tile", "heart_tile",
 			Vector2(0, 0), 0.0, 0, 100),
 		_record("struct_start_floor_2", "root_tile_floor",
-			Vector2(2, 0), 0.0, 0, 100),
+			Vector2(BUILD_CELL, 0), 0.0, 0, 100),
 		_record("struct_start_floor_3", "root_tile_floor",
-			Vector2(0, 2), 0.0, 0, 100),
+			Vector2(0, BUILD_CELL), 0.0, 0, 100),
 		_record("struct_start_floor_4", "root_tile_floor",
-			Vector2(2, 2), 0.0, 0, 100),
+			Vector2(BUILD_CELL, BUILD_CELL), 0.0, 0, 100),
 		_record("struct_start_wall_1", "chitin_glass_wall",
-			Vector2(0, -1), 0.0, 0, 150),
+			Vector2(0, -BUILD_CELL * 0.5), 0.0, 0, 150),
 		_record("struct_start_door", "iris_slit_door",
-			Vector2(2, -1), 0.0, 0, 120),
+			Vector2(BUILD_CELL, -BUILD_CELL * 0.5),
+			0.0, 0, 120),
 		_record("struct_start_forge", "bio_forge_station",
-			Vector2(4, 4), 0.0, 0, 250),
+			Vector2(2.0 * BUILD_CELL, 2.0 * BUILD_CELL),
+			0.0, 0, 250),
 		_record("struct_start_mound", "cultivation_mound",
-			Vector2(-4, 0), 0.0, 0, 80),
+			Vector2(-2.0 * BUILD_CELL, 0), 0.0, 0, 80),
 	]
 
 
@@ -270,7 +285,8 @@ static func _record(
 		"rotation": rotation, "level": level,
 		"health": health, "max_health": health,
 		"door_open": 0.0,
-		"grid": Vector2i(roundi(pos.x / 2.0), roundi(pos.y / 2.0)),
+		"grid": Vector2i(roundi(pos.x / BUILD_CELL),
+			roundi(pos.y / BUILD_CELL)),
 	}
 
 
@@ -744,7 +760,8 @@ static func _deal_root_bridges(
 			rot = PI / 2.0
 		for ei in range(2):
 			var cell := cells[0] if ei == 0 else cells[cells.size() - 1]
-			var pos := Vector2(cell.x * 2.0, cell.y * 2.0)
+			var pos := Vector2(cell.x * BUILD_CELL,
+				cell.y * BUILD_CELL)
 			out.append(_record(
 				"struct_rootwall_" + str(built) + "_" + str(ei),
 				"chitin_glass_wall", pos, rot, 0, 200))
@@ -756,7 +773,8 @@ static func _deal_root_bridges(
 			out.append(_record(
 				"struct_rootdeck_" + str(built) + "_" + str(ci),
 				"root_tile_floor",
-				Vector2(cell.x * 2.0, cell.y * 2.0), 0.0, 1, 200))
+				Vector2(cell.x * BUILD_CELL,
+					cell.y * BUILD_CELL), 0.0, 1, 200))
 			occupied[str(cell.x) + "," + str(cell.y)] = true
 		built += 1
 	return out
@@ -995,11 +1013,11 @@ static func is_position_blocked(
 		var radius := obstacle_radius(structure)
 		if radius < -1.5:
 			var rotated := absf(sin(float(structure["rotation"]))) > 0.7
-			var half_w := 1.05
+			var half_w := BUILD_CELL * 0.5
 			var half_d := 0.35
 			if rotated:
 				half_w = 0.35
-				half_d = 1.05
+				half_d = BUILD_CELL * 0.5
 			var at: Vector2 = structure["local_position"]
 			if absf(pos.x - at.x) < half_w + PLAYER_RADIUS \
 					and absf(pos.y - at.y) < half_d + PLAYER_RADIUS:
@@ -1061,11 +1079,11 @@ static func resolve_fauna_panel_step(
 				and float(structure.get("door_open", 0.0)) > 0.65:
 			continue
 		var rotated := absf(sin(float(structure["rotation"]))) > 0.7
-		var half_w := 1.05
+		var half_w := BUILD_CELL * 0.5
 		var half_d := 0.35
 		if rotated:
 			half_w = 0.35
-			half_d = 1.05
+			half_d = BUILD_CELL * 0.5
 		var at: Vector2 = structure["local_position"]
 		var dx := absf(out.x - at.x)
 		var dy := absf(out.y - at.y)
@@ -1148,10 +1166,13 @@ static func parts_for(structure: Dictionary) -> Array[Dictionary]:
 	# Keeper-model drop-in (2026-12-20): modeled kinds
 	# wear their GLB (world/model_dropin.gd spawns it);
 	# primitive dress stands down so the two never stack.
-	# Placement ghost reads parts too, so a modeled kind
-	# ghosts empty until the ghost learns models — named
-	# miss, collision/footprint unchanged.
-	if BioForgeModelLibrary.has_model(type):
+	# The placement ghost (id "ghost", world_view set_ghost)
+	# reads parts too: it keeps the primitive dress, sized
+	# to the 2.5 m module, so a modeled kind ghosts its
+	# footprint honestly instead of ghosting empty
+	# (2026-12-21; the GLB itself is not ghosted).
+	if BioForgeModelLibrary.has_model(type) \
+			and String(structure.get("id", "")) != "ghost":
 		return []
 	# Data-table dispatch (Law 7 draft): one row per kind,
 	# no switch over the census. Player-grown rows landed
@@ -1283,16 +1304,17 @@ static func _vine_shaft_parts() -> Array[Dictionary]:
 
 static func _root_floor_parts() -> Array[Dictionary]:
 	var parts: Array[Dictionary] = []
-	parts.append(_p("box", Vector3(2, 0.12, 2),
-		Vector3(0, 0.06, 0), "5b4632"))
+	# Floor slab standard (2026-12-17): 2.5x2.5x0.1.
+	parts.append(_p("box", Vector3(BUILD_CELL, 0.1, BUILD_CELL),
+		Vector3(0, 0.05, 0), "5b4632"))
 	# Raised root ridges crossing the slab (web tube curves
 	# read as cylinder runs; representative).
-	for ridge: Array in [[-0.38, 0.30], [0.05, -0.42], [0.62, 0.05]]:
-		var a := Vector3(-1.16, 0.12, float(ridge[0]))
-		var b := Vector3(1.16, 0.10, float(ridge[1]))
+	for ridge: Array in [[-0.48, 0.38], [0.06, -0.52], [0.78, 0.06]]:
+		var a := Vector3(-1.45, 0.10, float(ridge[0]))
+		var b := Vector3(1.45, 0.09, float(ridge[1]))
 		parts.append(_run(a, b, 0.09, "4a3320"))
 	parts.append(_p("sphere", Vector3(0.24, 0.12, 0.19),
-		Vector3(0, 0.15, 0), "4a3320"))
+		Vector3(0, 0.13, 0), "4a3320"))
 	return parts
 
 
@@ -1413,16 +1435,16 @@ static func _bitterthorn_parts() -> Array[Dictionary]:
 
 static func _pen_fence_parts() -> Array[Dictionary]:
 	var parts: Array[Dictionary] = []
-	for i in range(7):
-		var x := -0.9 + float(i) * 0.3
+	for i in range(9):
+		var x := -1.2 + float(i) * 0.3
 		var height := 1.15 + 0.35 * absf(sin(float(i) * 2.1))
 		parts.append(_p("cone", Vector3(0.12, height, 0.12),
 			Vector3(x, height * 0.5, 0), "4d7c0f",
 			Basis(Vector3.FORWARD,
 				sin(float(i) * 1.3) * 0.07)))
 	for y: float in [0.45, 0.95]:
-		parts.append(_run(Vector3(-1.0, y, 0.05),
-			Vector3(1.0, y + 0.06, 0.05), 0.035, "65a30d"))
+		parts.append(_run(Vector3(-1.25, y, 0.05),
+			Vector3(1.25, y + 0.06, 0.05), 0.035, "65a30d"))
 	return parts
 
 
@@ -1433,31 +1455,31 @@ static func _pen_fence_parts() -> Array[Dictionary]:
 ## only the player's nearness moves the leaves.
 static func _pen_gate_parts() -> Array[Dictionary]:
 	var parts: Array[Dictionary] = []
-	for sx: float in [-0.98, 0.98]:
+	for sx: float in [-1.22, 1.22]:
 		parts.append(_p("cylinder", Vector3(0.16, 1.7, 0.16),
 			Vector3(sx, 0.85, 0), "3f6212"))
-	parts.append(_run(Vector3(-0.98, 1.62, 0),
-		Vector3(0.98, 1.62, 0), 0.05, "65a30d"))
+	parts.append(_run(Vector3(-1.22, 1.62, 0),
+		Vector3(1.22, 1.62, 0), 0.05, "65a30d"))
 	for side: int in [-1, 1]:
 		var flag := "iris_l"
 		if side > 0:
 			flag = "iris_r"
-		for i in range(3):
+		for i in range(4):
 			var x := float(side) * (0.18 + float(i) * 0.3)
 			parts.append(_p("cone",
 				Vector3(0.11, 1.25, 0.11),
 				Vector3(x, 0.63, 0), "84cc16",
 				Basis.IDENTITY, 1.0, flag))
-		parts.append(_p("box", Vector3(0.92, 0.09, 0.06),
-			Vector3(float(side) * 0.48, 1.05, 0.04),
+		parts.append(_p("box", Vector3(1.16, 0.09, 0.06),
+			Vector3(float(side) * 0.6, 1.05, 0.04),
 			"65a30d", Basis.IDENTITY, 1.0, flag))
 	return parts
 
 
 static func _heart_tile_parts() -> Array[Dictionary]:
 	var parts: Array[Dictionary] = []
-	parts.append(_p("box", Vector3(2, 0.12, 2),
-		Vector3(0, 0.06, 0), "5b4632"))
+	parts.append(_p("box", Vector3(BUILD_CELL, 0.1, BUILD_CELL),
+		Vector3(0, 0.05, 0), "5b4632"))
 	# The organ: two lobes + tapered point, half-sunk, beating
 	# (flag "heart" — the view swells it on the double-thump).
 	parts.append(_p("sphere", Vector3(0.31, 0.31, 0.31),
@@ -1481,38 +1503,43 @@ static func _heart_tile_parts() -> Array[Dictionary]:
 	return parts
 
 
+## Primitive fallback / ghost dress for the chitin wall:
+## the full 2.5x2.5 panel (the keeper GLB in
+## model_library.gd is the standing dress).
 static func _chitin_wall_parts() -> Array[Dictionary]:
 	var parts: Array[Dictionary] = []
-	for sx: float in [-0.95, 0.95]:
-		parts.append(_p("cylinder", Vector3(0.17, 2.42, 0.17),
-			Vector3(sx, 1.21, 0), "8a5a1e"))
+	for sx: float in [-1.17, 1.17]:
+		parts.append(_p("cylinder",
+			Vector3(0.17, STORY_HEIGHT, 0.17),
+			Vector3(sx, STORY_HEIGHT * 0.5, 0), "8a5a1e"))
 		for p in range(1, 7):
 			parts.append(_p("torus", _torus(0.095, 0.03),
-				Vector3(sx, 2.42 * float(p) / 7.0, 0),
+				Vector3(sx, STORY_HEIGHT * float(p) / 7.0, 0),
 				"6b4215" if p % 2 == 0 else "8a5a1e",
 				Basis(Vector3.RIGHT, PI / 2.0)))
 		for k in range(3):
 			var a := -0.5 + float(k) * 0.5
 			parts.append(_p("cone", Vector3(0.1, 0.34, 0.1),
-				Vector3(sx + sin(a) * 0.16, 0.1, cos(a) * 0.16),
+				Vector3(sx + sin(a) * 0.06, 0.1, cos(a) * 0.16),
 				"6b4215",
 				Basis(Vector3(cos(a) * 0.7, 0, -sin(a) * 0.7)
 					.normalized(), 0.7)))
-	parts.append(_p("box", Vector3(1.8, 2.2, 0.1),
-		Vector3(0, 1.2, 0), "38bdf8",
+	parts.append(_p("box", Vector3(2.34, 2.34, 0.1),
+		Vector3(0, STORY_HEIGHT * 0.5, 0), "38bdf8",
 		Basis.IDENTITY, 0.65))
 	return parts
 
 
 static func _iris_door_parts() -> Array[Dictionary]:
 	var parts: Array[Dictionary] = []
-	parts.append(_p("torus", Vector3(2.24, 0.857, 0.627),
-		Vector3(0, 1.2, 0), "f3f4f6"))
+	parts.append(_p("torus", Vector3(2.5, 0.96, 0.7),
+		Vector3(0, STORY_HEIGHT * 0.5, 0), "f3f4f6"))
 	# Leaves read as one pink disc split by the view's slide:
 	# two half-width discs flagged for the proximity pass.
-	for side: Array in [["iris_l", -0.425], ["iris_r", 0.425]]:
-		parts.append(_p("disc", Vector3(0.85, 1.7, 0.08),
-			Vector3(float(side[1]), 1.2, 0), "ec4899",
+	for side: Array in [["iris_l", -0.475], ["iris_r", 0.475]]:
+		parts.append(_p("disc", Vector3(0.95, 1.9, 0.08),
+			Vector3(float(side[1]), STORY_HEIGHT * 0.5, 0),
+			"ec4899",
 			Basis(Vector3.RIGHT, PI / 2.0), 1.0, String(side[0]),
 			"ec4899", 0.85))
 	return parts
@@ -1521,11 +1548,12 @@ static func _iris_door_parts() -> Array[Dictionary]:
 static func _vine_ladder_parts() -> Array[Dictionary]:
 	var parts: Array[Dictionary] = []
 	for sx: float in [-0.7, 0.7]:
-		parts.append(_p("box", Vector3(0.07, 2.4, 0.07),
-			Vector3(sx, 1.2, 0), "4d7c0f"))
+		parts.append(_p("box",
+			Vector3(0.07, STORY_HEIGHT, 0.07),
+			Vector3(sx, STORY_HEIGHT * 0.5, 0), "4d7c0f"))
 	for i in range(6):
 		parts.append(_p("cylinder", Vector3(0.06, 1.4, 0.06),
-			Vector3(0, 0.3 + float(i) * 0.36, 0), "84cc16",
+			Vector3(0, 0.32 + float(i) * 0.38, 0), "84cc16",
 			Basis(Vector3.BACK, PI / 2.0), 1.0, "", "3f6212", 0.35))
 	return parts
 
@@ -2051,41 +2079,43 @@ static func _ruin_parts(
 ## budget wall, opaque and sturdy.
 static func _rootweave_parts() -> Array[Dictionary]:
 	var parts: Array[Dictionary] = []
-	for sx: float in [-0.95, 0.95]:
-		parts.append(_p("cylinder", Vector3(0.16, 2.42, 0.16),
-			Vector3(sx, 1.21, 0), "6b4a1f"))
+	for sx: float in [-1.17, 1.17]:
+		parts.append(_p("cylinder",
+			Vector3(0.16, STORY_HEIGHT, 0.16),
+			Vector3(sx, STORY_HEIGHT * 0.5, 0), "6b4a1f"))
 	for row in range(6):
-		var y := 0.28 + float(row) * 0.38
+		var y := 0.3 + float(row) * 0.4
 		var tilt := 0.035
 		if row % 2 == 1:
 			tilt = -0.035
-		parts.append(_p("box", Vector3(1.92, 0.3, 0.09),
+		parts.append(_p("box", Vector3(2.4, 0.3, 0.09),
 			Vector3(0, y, 0), "a16207",
 			Basis(Vector3.BACK, tilt)))
-	for x: float in [-0.62, 0.0, 0.62]:
-		parts.append(_p("cylinder", Vector3(0.07, 2.3, 0.07),
-			Vector3(x, 1.2, 0.07), "854d0e"))
+	for x: float in [-0.78, 0.0, 0.78]:
+		parts.append(_p("cylinder", Vector3(0.07, 2.4, 0.07),
+			Vector3(x, STORY_HEIGHT * 0.5, 0.07), "854d0e"))
 	return parts
 
 
 ## Saltglass: root-framed window, mullioned, see-through.
 static func _saltglass_parts() -> Array[Dictionary]:
 	var parts: Array[Dictionary] = []
-	for sx: float in [-0.95, 0.95]:
-		parts.append(_p("cylinder", Vector3(0.15, 2.42, 0.15),
-			Vector3(sx, 1.21, 0), "57534e"))
-	parts.append(_p("box", Vector3(1.95, 0.14, 0.12),
-		Vector3(0, 2.34, 0), "57534e"))
-	parts.append(_p("box", Vector3(1.95, 0.14, 0.12),
+	for sx: float in [-1.17, 1.17]:
+		parts.append(_p("cylinder",
+			Vector3(0.15, STORY_HEIGHT, 0.15),
+			Vector3(sx, STORY_HEIGHT * 0.5, 0), "57534e"))
+	parts.append(_p("box", Vector3(2.44, 0.14, 0.12),
+		Vector3(0, STORY_HEIGHT - 0.09, 0), "57534e"))
+	parts.append(_p("box", Vector3(2.44, 0.14, 0.12),
 		Vector3(0, 0.12, 0), "57534e"))
-	parts.append(_p("box", Vector3(1.78, 2.12, 0.05),
-		Vector3(0, 1.23, 0), "a7f3d0",
+	parts.append(_p("box", Vector3(2.22, 2.2, 0.05),
+		Vector3(0, STORY_HEIGHT * 0.5, 0), "a7f3d0",
 		Basis.IDENTITY, 0.42, "", "6ee7b7", 0.22))
-	for x: float in [-0.44, 0.0, 0.44]:
-		parts.append(_p("box", Vector3(0.06, 2.12, 0.08),
-			Vector3(x, 1.23, 0), "44403c"))
-	parts.append(_p("box", Vector3(1.78, 0.06, 0.08),
-		Vector3(0, 1.23, 0), "44403c"))
+	for x: float in [-0.55, 0.0, 0.55]:
+		parts.append(_p("box", Vector3(0.06, 2.2, 0.08),
+			Vector3(x, STORY_HEIGHT * 0.5, 0), "44403c"))
+	parts.append(_p("box", Vector3(2.22, 0.06, 0.08),
+		Vector3(0, STORY_HEIGHT * 0.5, 0), "44403c"))
 	return parts
 
 
