@@ -76,6 +76,21 @@ func _run() -> void:
 		_check("iris morph follows door_open",
 			absf(open_weight - _morph_weight(iris)) > 0.05,
 			str(open_weight))
+		# Whole-assembly rule (Adam 2026-12-20): wall
+		# cutout + iris + grown vines in ONE GLB.
+		var node_names: Array = []
+		var stack: Array = [iris]
+		while not stack.is_empty():
+			var n: Node = stack.pop_back()
+			node_names.append(String(n.name))
+			stack.append_array(n.get_children())
+		var joined := " ".join(node_names)
+		_check("iris wall cutout in GLB",
+			joined.contains("socket_wall"))
+		_check("iris grown vines in GLB",
+			joined.contains("grown_vine"))
+		_check("iris petals in GLB",
+			joined.contains("Petal"))
 		_check("iris parts stand down",
 			BioForgeStructures.parts_for(
 				{"type": "iris_slit_door"}).is_empty())
