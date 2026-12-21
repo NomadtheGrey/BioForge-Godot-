@@ -41,7 +41,10 @@ extends RefCounted
 ## pieces; storage clusters read world position and pool
 ## across the seam live.
 
-const CELL_SIZE := 2.0
+## The placement grid IS the building module: one home
+## in BioForgeStructures.BUILD_CELL (2.5 m, Adam
+## 2026-12-21), read here under the placement name.
+const CELL_SIZE := BioForgeStructures.BUILD_CELL
 const EDGE_PANELS: Array[String] = [
 	"chitin_glass_wall", "iris_slit_door", "rootweave_wall",
 	"saltglass_pane", "pen_fence", "pen_gate",
@@ -223,22 +226,23 @@ func ground_spot(
 	if is_edge_panel(type):
 		var runs_east_west := absf(facing.x) < 0.7
 		if runs_east_west:
-			var side := 1.0
+			var side := CELL_SIZE * 0.5
 			if aim_world.z < center.y:
-				side = -1.0
+				side = -side
 			world_xz = Vector2(center.x, center.y + side)
 		if not runs_east_west:
-			var side := 1.0
+			var side := CELL_SIZE * 0.5
 			if aim_world.x < center.x:
-				side = -1.0
+				side = -side
 			world_xz = Vector2(center.x + side, center.y)
 	return _spot_at_world(type, world_xz, grid, 0, rotation)
 
 
 ## A spot from a world XZ: finds the loaded record that
 ## owns it and validates zone bounds. Cell centers keep
-## to the web world boundary (48 m); edge panels may sit
-## on the 49 m line their cell touches.
+## to the world boundary (48 m; outermost 2.5 m centre
+## 47.5); edge panels may sit half a module past it, on
+## the 48.75 m line their cell touches.
 func _spot_at_world(
 	type: String, world_xz: Vector2, grid: Vector2i,
 	level: int, rotation: float
@@ -268,9 +272,9 @@ func _spot_at_world(
 		world_xz.x - center.x, world_xz.y - center.z)
 	spot["record"] = record
 	spot["local_position"] = local
-	var bound := 48.0
+	var bound := BioForgeStructures.WORLD_BOUNDARY
 	if is_edge_panel(type) or is_ladder(type):
-		bound = 49.0
+		bound += CELL_SIZE * 0.5
 	if absf(local.x) > bound or absf(local.y) > bound:
 		spot["reason"] = "bounds"
 		return spot
@@ -539,15 +543,15 @@ func _special_spot(
 			float(structure["rotation"]))) < 0.7
 		var cell_center := world_xz
 		if runs_east_west:
-			var side := 1.0
+			var side := CELL_SIZE * 0.5
 			if player_pos.z < world_xz.y:
-				side = -1.0
+				side = -side
 			cell_center = Vector2(
 				world_xz.x, world_xz.y + side)
 		if not runs_east_west:
-			var side := 1.0
+			var side := CELL_SIZE * 0.5
 			if player_pos.x < world_xz.x:
-				side = -1.0
+				side = -side
 			cell_center = Vector2(
 				world_xz.x + side, world_xz.y)
 		return _spot_at_world(type, cell_center, Vector2i(
@@ -1722,11 +1726,15 @@ func climb_ladder(
 		float(structure["rotation"]))) < 0.7
 	var adjacent := false
 	if runs_east_west:
-		adjacent = float(cell.x) * CELL_SIZE == at.x \
-			and absf(float(cell.y) * CELL_SIZE - at.z) == 1.0
+		adjacent = absf(float(cell.x) * CELL_SIZE - at.x) \
+				< CELL_SIZE * 0.5 \
+			and absf(absf(float(cell.y) * CELL_SIZE - at.z) \
+				- CELL_SIZE * 0.5) < CELL_SIZE * 0.5
 	if not runs_east_west:
-		adjacent = float(cell.y) * CELL_SIZE == at.z \
-			and absf(float(cell.x) * CELL_SIZE - at.x) == 1.0
+		adjacent = absf(float(cell.y) * CELL_SIZE - at.z) \
+				< CELL_SIZE * 0.5 \
+			and absf(absf(float(cell.x) * CELL_SIZE - at.x) \
+				- CELL_SIZE * 0.5) < CELL_SIZE * 0.5
 	if not adjacent:
 		return _refusal("Too Far to Climb",
 			"Stand right beside the ladder, in a cell its " \

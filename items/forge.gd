@@ -13,7 +13,9 @@ extends RefCounted
 ##   looking. Grow prerequisites gate on the PARENT recipe.
 ## - Access tier derives from the recipe graph (web
 ##   getRecipeTier: tier 1 = raw ingredients only, tier N
-##   needs a tier N-1 product; a recipe is only ever locked
+##   needs a tier N-1 product; raw supplies with a crafted
+##   alternate door stay tier 0 — RAW_SUPPLY_IDS below,
+##   Adam 2026-12-21; a recipe is only ever locked
 ##   by missing ingredients) with gear display pins
 ##   (quests.ts GEAR_DISPLAY_TIER) governing access too, so
 ##   label and lock agree. Crafting tiers are the recipe
@@ -61,6 +63,23 @@ const FORGE_RANGE := 6.0
 const SYNTHESIZER_ITEM := "gauntlet_synthesizer_upgrade"
 const CRAFT_TIME_FACTOR := 0.4
 const GRAFT_NAME := "Thorn Spikes"
+
+## Raw supplies with a second, crafted door (Adam,
+## 2026-12-21, Planter Trowel audit): basic_compost is
+## harvested everywhere (trimmings on every harvest) and
+## clean_bone is shed by the Grave Owl — both are tier-0
+## raw stock, and their forge recipes (compost from
+## scraps, grown clean bone) are alternate doors, not a
+## tier step. Counting them as crafted products made
+## every recipe paying compost/bone read one tier high:
+## the Planter Module (soft_fiber + basic_compost, both
+## raw) showed Tier 2 with no Tier 1 component in it,
+## and the shield line read a tier past its own copy.
+## Tier N still means: built from a tier N-1 product
+## whose only door is the forge.
+const RAW_SUPPLY_IDS: Array[String] = [
+	"basic_compost", "clean_bone",
+]
 
 ## Gear display-tier pins (web GEAR_DISPLAY_TIER): the
 ## radar by its ladder, the shield line 1/2/3 so the
@@ -122,6 +141,8 @@ func _tier_of(recipe: Dictionary, visiting: Dictionary) -> int:
 	visiting[recipe_id] = true
 	var tier := 1
 	for slot: Array in recipe["ingredients"]:
+		if String(slot[0]) in RAW_SUPPLY_IDS:
+			continue
 		var producer: Dictionary = _producer_of.get(
 			String(slot[0]), {})
 		if not producer.is_empty() \
