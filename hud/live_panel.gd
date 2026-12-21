@@ -74,6 +74,8 @@ func _ready() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_row.add_child(title)
 	var close_button := Button.new()
+	close_button.name = "CloseButton"
+	close_button.tooltip_text = "Close (Esc)"
 	close_button.text = "Close"
 	close_button.icon = BioForgeHudIcons.icon(
 		"close", Color(0.95, 0.65, 0.65))

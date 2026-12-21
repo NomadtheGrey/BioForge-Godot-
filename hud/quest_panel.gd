@@ -61,7 +61,13 @@ func _ready() -> void:
 		show_hud_changed.emit(on))
 	header.add_child(_show_toggle)
 	var close_button := Button.new()
+	close_button.name = "CloseButton"
+	close_button.tooltip_text = "Close (Esc)"
 	close_button.text = "Close [Q]"
+	close_button.icon = BioForgeHudIcons.icon(
+		"close", Color(0.95, 0.65, 0.65))
+	close_button.expand_icon = true
+	close_button.custom_minimum_size = Vector2(110, 44)
 	close_button.pressed.connect(close)
 	header.add_child(close_button)
 	var scroll := ScrollContainer.new()

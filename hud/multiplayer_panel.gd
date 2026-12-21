@@ -33,10 +33,26 @@ func _ready() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
 	add_child(column)
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 8)
+	column.add_child(title_row)
 	var title := Label.new()
 	title.text = "ONLINE — shared co-op"
 	title.add_theme_font_size_override("font_size", 22)
-	column.add_child(title)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_row.add_child(title)
+	# The close X rides the title row, top-right like
+	# every other dialog — never buried in the action
+	# row between Host / Join / Leave. Esc closes too
+	# (main's dialog law).
+	var close_button := Button.new()
+	close_button.name = "CloseButton"
+	close_button.text = "✕"
+	close_button.tooltip_text = "Close (Esc)"
+	close_button.custom_minimum_size = Vector2(44, 44)
+	close_button.add_theme_font_size_override("font_size", 20)
+	close_button.pressed.connect(close)
+	title_row.add_child(close_button)
 	var scope := Label.new()
 	scope.text = "Host a room and share the code, or join " \
 		+ "with a friend's code. The host's world — seed, " \
@@ -67,10 +83,6 @@ func _ready() -> void:
 	leave_button.pressed.connect(func() -> void:
 		leave_requested.emit())
 	row.add_child(leave_button)
-	var close_button := Button.new()
-	close_button.text = "Close"
-	close_button.pressed.connect(close)
-	row.add_child(close_button)
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_status)

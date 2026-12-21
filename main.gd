@@ -590,6 +590,87 @@ func _voice_warning(warning: Dictionary) -> void:
 			BioForgeAudioEngine.bright_at(dist))
 
 
+## Dialog Esc law: one press closes exactly one dialog,
+## the topmost one, even while a text field inside it has
+## focus (co-op callsign/chat, Codex/forge search). This
+## runs in _input, ahead of GUI focus handling, so a
+## LineEdit can never swallow the close. With no dialog
+## open Esc falls through untouched: it still releases
+## the mouse / puts a carried structure back below.
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		if key.pressed and not key.echo \
+				and key.keycode == KEY_ESCAPE \
+				and _close_top_dialog():
+			get_viewport().set_input_as_handled()
+
+
+## Every dialog the player can open over the world.
+## The start screen is deliberately absent: it is the
+## front door, not a dialog, and Esc must not dismiss it.
+func _any_dialog_open() -> bool:
+	return _playtest_panel.is_open() \
+		or _live_panel.is_open() \
+		or _options_panel.is_open() \
+		or _hud.multiplayer_panel.is_open() \
+		or _hud.quest_panel.is_open() \
+		or _hud.tutorial_panel.is_open() \
+		or _hud.codex_panel.is_open() \
+		or _hud.forge_panel.is_open() \
+		or _hud.base_panel.is_open() \
+		or _hud.pouch_open()
+
+
+## The control-locking subset: while one of these stands,
+## closing another dialog must not hand movement back.
+func _modal_dialog_open() -> bool:
+	return _playtest_panel.is_open() \
+		or _live_panel.is_open() \
+		or _options_panel.is_open() \
+		or _hud.codex_panel.is_open() \
+		or _hud.forge_panel.is_open() \
+		or _hud.base_panel.is_open()
+
+
+## Close the topmost open dialog; true when one closed.
+## Priority follows stacking: the live doors stand over
+## the start screen and HUD panels, co-op over the quest
+## log, the pouch (a glance card) last.
+func _close_top_dialog() -> bool:
+	if _playtest_panel.is_open():
+		_playtest_panel.close()
+		return true
+	if _live_panel.is_open():
+		_live_panel.close()
+		return true
+	if _options_panel.is_open():
+		_options_panel.close()
+		return true
+	if _hud.multiplayer_panel.is_open():
+		_hud.multiplayer_panel.close()
+		return true
+	if _hud.quest_panel.is_open():
+		_hud.quest_panel.close()
+		return true
+	if _hud.tutorial_panel.is_open():
+		_hud.tutorial_panel.close()
+		return true
+	if _hud.codex_panel.is_open():
+		_hud.codex_panel.close()
+		return true
+	if _hud.forge_panel.is_open():
+		_hud.forge_panel.close()
+		return true
+	if _hud.base_panel.is_open():
+		_hud.base_panel.close()
+		return true
+	if _hud.pouch_open():
+		_hud.close_pouch()
+		return true
+	return false
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact"):
 		_work_interact()
@@ -674,26 +755,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				direction = -1
 			_cycle_blueprint(direction)
 			get_viewport().set_input_as_handled()
+		# Esc with a dialog open is handled in _input
+		# (topmost dialog closes, focus or no focus).
+		# Reaching here means no dialog stood: Esc puts
+		# a carried structure back instead.
 		if key.pressed and not key.echo \
-				and key.keycode == KEY_ESCAPE:
-			if _world.base_office.carrying():
-				_cancel_carry()
-				get_viewport().set_input_as_handled()
-			if _hud.base_panel.is_open():
-				_hud.base_panel.close()
-				get_viewport().set_input_as_handled()
-			if _hud.codex_panel.is_open():
-				_hud.codex_panel.close()
-				get_viewport().set_input_as_handled()
-			if _hud.tutorial_panel.is_open():
-				_hud.tutorial_panel.close()
-				get_viewport().set_input_as_handled()
-			if _live_panel.is_open():
-				_live_panel.close()
-				get_viewport().set_input_as_handled()
-			if _playtest_panel.is_open():
-				_playtest_panel.close()
-				get_viewport().set_input_as_handled()
+				and key.keycode == KEY_ESCAPE \
+				and _world.base_office.carrying():
+			_cancel_carry()
+			get_viewport().set_input_as_handled()
 		# Trowel arrows load fertilizer instead of walking
 		# (web); WASD still moves.
 		if key.pressed and not key.echo and not key.ctrl_pressed \
@@ -1308,7 +1378,7 @@ func _refresh_base_panel() -> void:
 func _on_base_panel_closed() -> void:
 	_panel_target = {}
 	_release_target = {}
-	if not _hud.forge_panel.is_open():
+	if _started and not _modal_dialog_open():
 		_player.controls_locked = false
 
 
@@ -2221,8 +2291,7 @@ func _toggle_codex() -> void:
 
 
 func _on_codex_closed() -> void:
-	if _started and not _hud.forge_panel.is_open() \
-			and not _hud.base_panel.is_open():
+	if _started and not _modal_dialog_open():
 		_player.controls_locked = false
 
 
@@ -2427,8 +2496,11 @@ func _toggle_quests() -> void:
 	_player.set_look_captured(false)
 
 
+## Quest log and co-op panel share this door: closing
+## either hands the look back only when no other dialog
+## still needs the mouse.
 func _on_quest_closed() -> void:
-	if _started and not _hud.forge_panel.is_open():
+	if _started and not _any_dialog_open():
 		_player.set_look_captured(true)
 
 
@@ -2721,7 +2793,7 @@ func _open_forge() -> void:
 
 
 func _on_forge_closed() -> void:
-	if not _hud.base_panel.is_open():
+	if _started and not _modal_dialog_open():
 		_player.controls_locked = false
 
 
@@ -3637,10 +3709,7 @@ func _open_live(section: String) -> void:
 
 
 func _on_live_closed() -> void:
-	if _started and not _live_panel.is_open() \
-			and not _playtest_panel.is_open() \
-			and not _hud.forge_panel.is_open() \
-			and not _hud.base_panel.is_open():
+	if _started and not _modal_dialog_open():
 		_player.controls_locked = false
 
 
@@ -3738,8 +3807,7 @@ func _open_options() -> void:
 
 
 func _on_options_closed() -> void:
-	if _started and not _hud.forge_panel.is_open() \
-			and not _hud.base_panel.is_open():
+	if _started and not _modal_dialog_open():
 		_player.controls_locked = false
 
 
