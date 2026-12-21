@@ -244,13 +244,13 @@ func _section(
 
 
 func _toggle_section(id: String) -> void:
-	for name: String in _bodies:
-		var entry: Dictionary = _bodies[name]
-		var show: bool = name == id \
+	for section_id: String in _bodies:
+		var entry: Dictionary = _bodies[section_id]
+		var show_body: bool = section_id == id \
 			and not (entry["body"] as Control).visible
-		(entry["body"] as Control).visible = show
+		(entry["body"] as Control).visible = show_body
 		(entry["header"] as Button).text = \
-			("▾ " if show else "▸ ") + String(entry["title"])
+			("▾ " if show_body else "▸ ") + String(entry["title"])
 
 
 ## Driven-test door: open one accordion section.
@@ -523,9 +523,9 @@ func _build_system_section(parent: VBoxContainer) -> void:
 
 func _set_priority(priority: String) -> void:
 	_draft_priority = priority
-	for name: String in _priority_buttons:
-		(_priority_buttons[name] as Button).button_pressed = \
-			name == priority
+	for priority_id: String in _priority_buttons:
+		(_priority_buttons[priority_id] as Button).button_pressed = \
+			priority_id == priority
 
 
 ## The envelope as it would travel (driven test reads

@@ -934,9 +934,9 @@ func _poll_prompt() -> void:
 		var verdict := _world.base_office.carry_verdict(
 			_aim_point(), _facing())
 		var entity: Dictionary = _world.base_office.carry["entity"]
-		var name := String(BioForgeItemData.def_of(
+		var item_name := String(BioForgeItemData.def_of(
 			String(entity["type"])).get("name", entity["type"]))
-		label = "E — Set down the " + name
+		label = "E — Set down the " + item_name
 		if not bool(verdict.get("ghost_valid", false)):
 			label += " (" + String(verdict.get("reason", "")) + ")"
 		_hud.set_prompt(label)
@@ -982,10 +982,10 @@ func _poll_prompt() -> void:
 			label = String(_builder_special.get("label", ""))
 		if label.is_empty():
 			var verdict := _ground_verdict()
-			var name := String(BioForgeItemData.def_of(
+			var item_name := String(BioForgeItemData.def_of(
 				_world.base_office.selected_blueprint)
 				.get("name", ""))
-			label = "E — Grow " + name
+			label = "E — Grow " + item_name
 			if BioForgeHandOffice.is_dial_type(
 					_world.base_office.selected_blueprint):
 				# Placement preview teaches the dial
@@ -1011,10 +1011,10 @@ func _poll_prompt() -> void:
 				_world.base_office.selected_blueprint):
 		var verdict := _ground_verdict()
 		if bool(verdict.get("ghost_valid", false)):
-			var name := String(BioForgeItemData.def_of(
+			var item_name := String(BioForgeItemData.def_of(
 				_world.base_office.selected_blueprint)
 				.get("name", ""))
-			label = "E — Set down " + name + " (by hand)"
+			label = "E — Set down " + item_name + " (by hand)"
 	if label.is_empty():
 		label = String(_harvest_target.get("label", ""))
 	if label.is_empty():
@@ -1032,13 +1032,13 @@ func _update_ghost() -> void:
 		_world.clear_ghost()
 		return
 	if _world.base_office.carrying():
-		var verdict := _world.base_office.carry_verdict(
+		var carry_result := _world.base_office.carry_verdict(
 			_aim_point(), _facing())
 		var entity: Dictionary = _world.base_office.carry["entity"]
 		_world.set_ghost(String(entity["type"]),
-			verdict["world_position"],
-			float(verdict["rotation"]),
-			bool(verdict["ghost_valid"]))
+			carry_result["world_position"],
+			float(carry_result["rotation"]),
+			bool(carry_result["ghost_valid"]))
 		return
 	if not _blueprint_active():
 		_world.clear_ghost()
@@ -1065,9 +1065,9 @@ func _update_ghost() -> void:
 
 func _refresh_blueprint() -> void:
 	var type := _world.base_office.selected_blueprint
-	var name := String(BioForgeItemData.def_of(type)
+	var item_name := String(BioForgeItemData.def_of(type)
 		.get("name", type))
-	var text := "Blueprint: " + name + " ×" \
+	var text := "Blueprint: " + item_name + " ×" \
 		+ str(_inventory.count_of(type))
 	if _tools.active_tool == "harvest_glove" \
 			and _world.base_office.is_hand_placeable(type):
@@ -1081,9 +1081,9 @@ func _refresh_carry() -> void:
 		_hud.set_carry("")
 		return
 	var entity: Dictionary = _world.base_office.carry["entity"]
-	var name := String(BioForgeItemData.def_of(
+	var item_name := String(BioForgeItemData.def_of(
 		String(entity["type"])).get("name", entity["type"]))
-	_hud.set_carry("Carrying the " + name
+	_hud.set_carry("Carrying the " + item_name
 		+ " — E sets it down")
 
 
@@ -1106,19 +1106,19 @@ func _select_blueprint(item_id: String) -> void:
 		return
 	if _hud.forge_panel.is_open():
 		_hud.forge_panel.close()
-	var name := String(BioForgeItemData.def_of(item_id)
+	var item_name := String(BioForgeItemData.def_of(item_id)
 		.get("name", item_id))
 	if _tools.unlocked(_inventory).has("builder"):
 		_tools.select("builder", _inventory)
-		_hud.set_status("Blueprint Loaded — " + name
+		_hud.set_status("Blueprint Loaded — " + item_name
 			+ " on the Bio-Builder. Aim the ghost, E grows it.")
 	if not _tools.unlocked(_inventory).has("builder"):
 		if _world.base_office.is_hand_placeable(item_id):
 			_tools.select("harvest_glove", _inventory)
-			_hud.set_status("Blueprint Loaded — " + name
+			_hud.set_status("Blueprint Loaded — " + item_name
 				+ " sets down by hand, no builder needed.")
 		if not _world.base_office.is_hand_placeable(item_id):
-			_hud.set_status("Blueprint Loaded — " + name
+			_hud.set_status("Blueprint Loaded — " + item_name
 				+ " waits for the Bio-Builder module.")
 	_refresh_blueprint()
 	_refresh_tools()
@@ -1442,11 +1442,11 @@ func _on_base_footer(action_id: String) -> void:
 	if _panel_target.is_empty():
 		return
 	if action_id == "move":
-		var result := _world.base_office.lift_carry(
+		var lift_result := _world.base_office.lift_carry(
 			_panel_target)
 		_hud.base_panel.close()
-		_hud.set_status(String(result["title"]) + " — "
-			+ String(result["body"]))
+		_hud.set_status(String(lift_result["title"]) + " — "
+			+ String(lift_result["body"]))
 		_refresh_carry()
 		_refresh_blueprint()
 		return
@@ -2020,21 +2020,21 @@ func _dissolve_target_plant() -> void:
 
 func _dissolve_target_creature() -> void:
 	var creature: Dictionary = _tool_target["creature"]
-	var name := String(creature["entity"].get(
+	var creature_name := String(creature["entity"].get(
 		"name", String(creature["species"])))
 	if bool(creature["entity"].get("is_tamed", false)):
-		_hud.set_status("Companion — " + name
+		_hud.set_status("Companion — " + creature_name
 			+ " trusts you — your solvent stays its hand. "
 			+ "Your tools never harm your own.")
 		return
 	_audio.verbs.play("solvent")
 	if _world.tool_office.apply_dissolve(creature):
 		_hud.set_status("Solvent Sprayer — The enzyme takes "
-			+ "hold of " + name + "; it flees while it works.")
+			+ "hold of " + creature_name + "; it flees while it works.")
 		return
 	# Peaceful default (modes unbuilt): web stamps nothing.
 	_hud.set_status("Solvent Sprayer — The spray washes over "
-		+ name + " and does no harm. Peaceful country keeps "
+		+ creature_name + " and does no harm. Peaceful country keeps "
 		+ "its creatures.")
 
 
@@ -2225,13 +2225,13 @@ func _on_player_zone_changed(coords: Vector2i) -> void:
 
 func _update_zone_label(coords: Vector2i) -> void:
 	if _world.in_instance():
-		var label := _world.instance_stratum()
+		var instance_label := _world.instance_stratum()
 		if _world.instance_kind() == "cavern":
-			label += " · Depth " + str(_world.instance_depth())
-		label += " · Day " \
+			instance_label += " · Depth " + str(_world.instance_depth())
+		instance_label += " · Day " \
 			+ str(int(floor(_world.world_day_float())) + 1) \
 			+ " · " + BioForgeSky.clock_text(_sky.phase)
-		_hud.set_zone_label(label)
+		_hud.set_zone_label(instance_label)
 		return
 	var data := _world.zone_data(coords)
 	var display := BioForgeWorldGen.display_coords(coords)
@@ -2564,8 +2564,8 @@ func _on_scar_motive(motive: String) -> void:
 	_refresh_quests(false)
 
 
-func _on_quest_show_hud(show: bool) -> void:
-	_quests.show_hud = show
+func _on_quest_show_hud(show_hud: bool) -> void:
+	_quests.show_hud = show_hud
 	_refresh_quests(false)
 
 
@@ -3213,10 +3213,10 @@ func _toggle_stance() -> void:
 ## naming the OTHER mode (web hint law).
 func _update_stance_hint() -> void:
 	var depth := float(_player.liquid_now.get("depth", 0.0))
-	var show := _equipment.water_module_tier(_inventory) >= 2 \
+	var show_hint := _equipment.water_module_tier(_inventory) >= 2 \
 		and (depth > 0.05 or _player.on_held_water) \
 		and not _world.in_instance()
-	if not show:
+	if not show_hint:
 		_hud.set_stance_hint("")
 		return
 	if _equipment.water_walk:
@@ -3242,10 +3242,10 @@ func _work_striker() -> void:
 		_player.global_position, weapon)
 	if not target.is_empty():
 		var creature: Dictionary = target["creature"]
-		var name := String(creature["entity"].get(
+		var creature_name := String(creature["entity"].get(
 			"name", String(creature["species"])))
 		if bool(creature["entity"].get("is_tamed", false)):
-			_hud.set_status("Companion — " + name
+			_hud.set_status("Companion — " + creature_name
 				+ " trusts you — your striker stays its hand. "
 				+ "Your weapons never harm your own.")
 			return
@@ -3264,7 +3264,7 @@ func _work_striker() -> void:
 			return
 		var result := _world.tool_office.strike_close(
 			target, weapon)
-		var name := String(target["creature"]["entity"].get(
+		var creature_name := String(target["creature"]["entity"].get(
 			"name", String(target["creature"]["species"])))
 		if bool(result["died"]):
 			_audio.verbs.play("strike_hit")
@@ -3272,16 +3272,16 @@ func _work_striker() -> void:
 				"species": String(
 					target["creature"]["species"])},
 				_now_ms())
-			_hud.set_status(weapon_name + " — the " + name
+			_hud.set_status(weapon_name + " — the " + creature_name
 				+ " falls; its sample drops where it stood.")
 			return
 		if bool(result["harmed"]):
 			_audio.verbs.play("strike_hit")
 			_hud.set_status(weapon_name + " — the strike lands "
-				+ "on the " + name + ".")
+				+ "on the " + creature_name + ".")
 			return
 		_hud.set_status(weapon_name + " — the strike washes "
-			+ "over the " + name
+			+ "over the " + creature_name
 			+ " and does no harm. Peaceful country keeps "
 			+ "its creatures.")
 		return
@@ -3402,10 +3402,10 @@ func _parked_path_for(save_id: String) -> String:
 
 
 func _create_save(
-	name: String, difficulty: String, seed_value: String
+	world_name: String, difficulty: String, seed_value: String
 ) -> void:
 	var meta := BioForgeSaveSystem.create_metadata(
-		name, difficulty, seed_value, _now_ms())
+		world_name, difficulty, seed_value, _now_ms())
 	_meta = meta
 	_clear_debug_kit()
 	_inventory = BioForgeInventory.new()
