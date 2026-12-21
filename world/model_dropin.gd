@@ -1,3 +1,4 @@
+class_name BioForgeModelDropin
 extends Node3D
 ## Animated-model drop-in spawner (autoload, 2026-12-20).
 ##
