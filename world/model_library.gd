@@ -101,8 +101,7 @@ const MODELS := {
 			"res://assets/models/weird-iris-door.glb.gz.b64.24",
 			"res://assets/models/weird-iris-door.glb.gz.b64.25",
 			"res://assets/models/weird-iris-door.glb.gz.b64.26",
-			"res://assets/models/weird-iris-door.glb.gz.b64.27",
-			"res://assets/models/weird-iris-door.glb.gz.b64.21"
+			"res://assets/models/weird-iris-door.glb.gz.b64.27"
 		],
 		"scale": 1.0,
 		"yaw": 0.0,
