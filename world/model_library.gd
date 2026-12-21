@@ -144,6 +144,10 @@ const WORN_MODELS := {
 			"res://assets/models/weird-gauntlet.glb.gz.b64.2",
 			"res://assets/models/weird-gauntlet.glb.gz.b64.3",
 			"res://assets/models/weird-gauntlet.glb.gz.b64.4",
+			"res://assets/models/weird-gauntlet.glb.gz.b64.5",
+			"res://assets/models/weird-gauntlet.glb.gz.b64.6",
+			"res://assets/models/weird-gauntlet.glb.gz.b64.7",
+			"res://assets/models/weird-gauntlet.glb.gz.b64.8",
 		],
 	},
 	"weird_goggles": {

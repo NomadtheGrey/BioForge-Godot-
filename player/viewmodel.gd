@@ -54,8 +54,9 @@ var _materials: Dictionary = {}
 # material breathes on the heart double-thump; base
 # glow is the preset's, pulse rides on top. Numbers
 # DRAFT until Adam's pin pass.
-var _vein_material: StandardMaterial3D
+var _vein_material: ShaderMaterial
 var _vein_base_glow := 0.9
+var _vein_emission := 0.0
 var _pulse_value := 0.0
 
 
@@ -241,13 +242,14 @@ func use_active() -> bool:
 func _step_pulse() -> void:
 	_pulse_value = BioForgeStructures.pulse_heartbeat(
 		_idle_time * 0.5, 1.1, 0.0)
-	if _vein_material == null:
-		return
 	var flash := 0.0
 	if _use_time >= 0.0 and _use_time < 1.0:
 		flash = sin(_use_time * PI) * 0.8
-	_vein_material.emission_energy_multiplier = \
-		_vein_base_glow * (0.7 + 0.6 * _pulse_value + flash)
+	_vein_emission = _vein_base_glow * \
+		(0.7 + 0.6 * _pulse_value + flash)
+	if _vein_material != null:
+		_vein_material.set_shader_parameter(
+			"pulse_glow", _vein_emission)
 
 
 ## Test seams: pulse phase value and live vein emission.
@@ -261,9 +263,7 @@ func gauntlet_model_present() -> bool:
 
 
 func vein_emission() -> float:
-	if _vein_material == null:
-		return 0.0
-	return _vein_material.emission_energy_multiplier
+	return _vein_emission
 
 
 # ---- Dress: part rows -------------------------------------
@@ -311,13 +311,13 @@ const ARM_ROWS := [
 const TOOL_HEADS := {
 	"harvest_glove": [
 		["sphere", Vector3(0.032, 0.032, 0.032),
-			Vector3(-0.01, 0.01, -0.11), "2dd4bf", 1.2,
+			Vector3(-0.01, -0.035, -0.15), "2dd4bf", 1.2,
 			Vector3.ZERO],
 		["sphere", Vector3(0.032, 0.032, 0.032),
-			Vector3(0.02, 0.01, -0.11), "2dd4bf", 1.2,
+			Vector3(0.02, -0.035, -0.15), "2dd4bf", 1.2,
 			Vector3.ZERO],
 		["sphere", Vector3(0.032, 0.032, 0.032),
-			Vector3(0.05, 0.01, -0.11), "2dd4bf", 1.2,
+			Vector3(0.05, -0.035, -0.15), "2dd4bf", 1.2,
 			Vector3.ZERO],
 	],
 	"bio_scanner": [
@@ -473,15 +473,24 @@ func _shield_rows(tier: int, grafted: bool) -> Array:
 	return rows
 
 
-# Gauntlet keeper seat (Adam 2026-12-21: accepted
-# models show in-game, gauntlet too). Authored 3.35
-# long, cuff +x / fingers -x, centre ~(0.40, 0.17,
-# -0.07); scale 0.105 seats ~0.35 m of hand+cuff, yaw
-# -90 deg points fingers forward (-z) and cuff at the
-# eye. Numbers DRAFT until Adam's eye on his laptop.
-const GAUNTLET_SCALE := 0.105
-const GAUNTLET_POS := Vector3(0.06, -0.07, -0.04)
-const GAUNTLET_ROT := Vector3(0.35, PI / 2.0, 0.15)
+# Gauntlet keeper seat (fix 2026-12-21, Adam: "that
+# doesn't look like the one we built"). Provenance was
+# right -- shipped GLB is the v1.6.2 amber/rust keeper
+# decimated 150,580 -> 20,060 tris -- the dress/seat
+# buried it: yaw was +90 deg (cuff forward, fingers at
+# the eye; the comment said -90), the centre offset was
+# subtracted unrotated, flat amber emission flooded the
+# whole shell, and alpha + no-depth-test let the shell
+# draw over scales/ribs. Authored 3.35 long, cuff +x /
+# fingers -x, back of hand +y, centre ~(0.40, 0.17,
+# -0.07); yaw -90 points fingers forward (-z) with the
+# hollow cuff at the eye, slight pitch/roll shows the
+# back of the hand (scales + bone ribs) to the camera.
+# Numbers DRAFT until Adam's eye on his laptop.
+const GAUNTLET_SCALE := 0.095
+const GAUNTLET_POS := Vector3(0.03, -0.03, -0.02)
+const GAUNTLET_CENTRE := Vector3(0.40, 0.17, -0.07)
+const GAUNTLET_ROT := Vector3(0.22, -PI / 2.0 + 0.22, 0.18)
 # GLB material name -> colour-scheme dress role.
 const GAUNTLET_ROLES := {
 	"GauntletSkinVeins": VEIN,
@@ -489,6 +498,32 @@ const GAUNTLET_ROLES := {
 	"GauntletScales": SCALE,
 	"GauntletBone": BONE,
 }
+# Shell/cuff vein shader. The keeper bakes Col as
+# normalized variation (final / bark, HDR > 1 in vein
+# cores); glTF export clamps COLOR_0 to 1, so the red/
+# green vein signal is lost but blue still dips where
+# veins run (core ~0.88, rim ~0.43, bark 1.0). Recover
+# the mask from blue: scheme shell under, scheme vein
+# glowing in the channels, pulse on the mask only --
+# never flat emission over the whole shell. Cull off
+# so the hollow cuff interior reads.
+const GAUNTLET_VEIN_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec4 shell_color : source_color;
+uniform vec4 vein_color : source_color;
+uniform float pulse_glow = 0.6;
+varying float vein_mask;
+void vertex() {
+	vein_mask = smoothstep(0.97, 0.55, COLOR.b);
+}
+void fragment() {
+	ALBEDO = mix(shell_color.rgb * 2.8, vein_color.rgb,
+		vein_mask * 0.85);
+	EMISSION = vein_color.rgb * vein_mask * pulse_glow;
+	ROUGHNESS = 0.55;
+}
+"""
 
 
 ## The keeper gauntlet GLB replaces the primitive arm;
@@ -502,18 +537,37 @@ func _build_arm() -> Node3D:
 	var holder := Node3D.new()
 	holder.name = "GauntletModel"
 	model.scale = Vector3.ONE * GAUNTLET_SCALE
-	model.position = GAUNTLET_POS - Vector3(
-		0.40, 0.17, -0.07) * GAUNTLET_SCALE
 	model.rotation = GAUNTLET_ROT
+	# Centre offset must ride the same rotation, or the
+	# seat lands a hand-width off where POS says.
+	model.position = GAUNTLET_POS - Basis.from_euler(
+		GAUNTLET_ROT) * (GAUNTLET_CENTRE * GAUNTLET_SCALE)
 	holder.add_child(model)
 	_dress_gauntlet(model)
 	return holder
 
 
-## Scheme colours + vein pulse + viewmodel depth law
-## on the GLB's own materials (duplicated per build so
-## scheme swaps never mutate the shared template).
+## Scheme dress on the GLB: shell/cuff get the vein-mask
+## shader (scheme shell + vein, pulse in the channels),
+## scales/bone take scheme albedo. Opaque with depth
+## test ON so scales/ribs occlude correctly -- alpha +
+## no-depth-test (the primitive-arm law) sorted the big
+## shell instance over its own dress. Trade: at a wall
+## the cuff can clip like any held thing; DRAFT.
 func _dress_gauntlet(model: Node3D) -> void:
+	_vein_base_glow = float(_scheme.get("glow", 0.9))
+	_vein_emission = _vein_base_glow
+	var shader := Shader.new()
+	shader.code = GAUNTLET_VEIN_SHADER
+	var vein_mat := ShaderMaterial.new()
+	vein_mat.shader = shader
+	vein_mat.set_shader_parameter("shell_color",
+		Color.html(String(_scheme[SHELL])))
+	vein_mat.set_shader_parameter("vein_color",
+		Color.html(String(_scheme[VEIN])))
+	vein_mat.set_shader_parameter("pulse_glow",
+		_vein_emission)
+	_vein_material = vein_mat
 	var stack: Array[Node] = [model]
 	while not stack.is_empty():
 		var node: Node = stack.pop_back()
@@ -532,31 +586,23 @@ func _dress_gauntlet(model: Node3D) -> void:
 				mat.resource_name, ""))
 			if role.is_empty() or not _scheme.has(role):
 				continue
-			var dressed := mat.duplicate() as StandardMaterial3D
-			# Vertex colours carry the vein pattern; the
-			# scheme role tints shell/scale/bone, and the
-			# vein role drives emission so presets read.
-			if role == VEIN:
-				dressed.emission_enabled = true
-				dressed.emission = Color.html(
-					String(_scheme[VEIN]))
-				# Model veins are vertex-colour pattern
-				# under emission; double the scheme glow
-				# so the pulse reads on bark. DRAFT.
-				_vein_base_glow = float(
-					_scheme.get("glow", 0.9)) * 2.0
-				dressed.emission_energy_multiplier = \
-					_vein_base_glow
-				_vein_material = dressed
-			else:
-				dressed.albedo_color = Color.html(
-					String(_scheme[role]))
+			if role == VEIN or role == SHELL:
+				mesh.set_surface_override_material(
+					surface, vein_mat)
+				continue
+			var dressed := mat.duplicate() \
+				as StandardMaterial3D
+			dressed.albedo_color = Color.html(
+				String(_scheme[role]))
+			dressed.vertex_color_use_as_albedo = false
+			dressed.emission_enabled = false
 			dressed.transparency = \
-				BaseMaterial3D.TRANSPARENCY_ALPHA
-			dressed.no_depth_test = true
-			dressed.render_priority = 10
-			mesh.set_surface_override_material(surface, dressed)
-
+				BaseMaterial3D.TRANSPARENCY_DISABLED
+			dressed.no_depth_test = false
+			dressed.cull_mode = \
+				BaseMaterial3D.CULL_DISABLED
+			mesh.set_surface_override_material(
+				surface, dressed)
 
 func _build_parts(rows: Array) -> Node3D:
 	var holder := Node3D.new()
@@ -574,8 +620,8 @@ func _build_parts(rows: Array) -> Node3D:
 			dress = String(_scheme[dress])
 		instance.material_override = _material(dress, emissive)
 		if String(row[3]) == VEIN:
-			_vein_material = instance.material_override
 			_vein_base_glow = emissive
+			_vein_emission = emissive
 		instance.cast_shadow = \
 			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(instance)
