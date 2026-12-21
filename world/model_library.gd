@@ -63,7 +63,10 @@ const MODELS := {
 	},
 	# Assembled Iris Wall unit (Adam 2026-12-20): socket
 	# wall panel 2.5x2.5 with CSG cutout + house iris +
-	# vines grown over the join, ONE GLB, floor origin.
+	# Overgrowth tool only on the outer skin (PortalSkin)
+	# + subtle glow sparkles, ONE GLB, floor origin.
+	# Hand-rolled corner/ring vines and socket wall-vine
+	# dress removed (Adam 2026-12-20).
 	# Whole-assembly rule: every export carries wall +
 	# iris + vines, manifest-verified (verify_assembly).
 	# Scale 1.0: panel is authored at the wall standard,
@@ -92,6 +95,13 @@ const MODELS := {
 			"res://assets/models/weird-iris-door.glb.gz.b64.18",
 			"res://assets/models/weird-iris-door.glb.gz.b64.19",
 			"res://assets/models/weird-iris-door.glb.gz.b64.20",
+			"res://assets/models/weird-iris-door.glb.gz.b64.21",
+			"res://assets/models/weird-iris-door.glb.gz.b64.22",
+			"res://assets/models/weird-iris-door.glb.gz.b64.23",
+			"res://assets/models/weird-iris-door.glb.gz.b64.24",
+			"res://assets/models/weird-iris-door.glb.gz.b64.25",
+			"res://assets/models/weird-iris-door.glb.gz.b64.26",
+			"res://assets/models/weird-iris-door.glb.gz.b64.27",
 			"res://assets/models/weird-iris-door.glb.gz.b64.21"
 		],
 		"scale": 1.0,

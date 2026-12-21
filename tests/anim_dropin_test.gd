@@ -77,7 +77,8 @@ func _run() -> void:
 			absf(open_weight - _morph_weight(iris)) > 0.05,
 			str(open_weight))
 		# Whole-assembly rule (Adam 2026-12-20): wall
-		# cutout + iris + grown vines in ONE GLB.
+		# cutout + iris + Overgrowth on outer skin +
+		# sparkles in ONE GLB; no hand-rolled vines.
 		var node_names: Array = []
 		var stack: Array = [iris]
 		while not stack.is_empty():
@@ -87,8 +88,12 @@ func _run() -> void:
 		var joined := " ".join(node_names)
 		_check("iris wall cutout in GLB",
 			joined.contains("socket_wall"))
-		_check("iris grown vines in GLB",
-			joined.contains("grown_vine"))
+		_check("iris overgrowth vines in GLB",
+			joined.contains("Overgrowth_Vines"))
+		_check("iris sparkles in GLB",
+			joined.contains("sparkles"))
+		_check("iris no hand-rolled vines",
+			not joined.contains("grown_vine"))
 		_check("iris petals in GLB",
 			joined.contains("Petal"))
 		_check("iris parts stand down",
