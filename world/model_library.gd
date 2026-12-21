@@ -5,7 +5,7 @@ extends RefCounted
 ## Keeper models from BioForge_Tools replace the
 ## web-primitive dress where we have them (Adam
 ## 2026-12-21: every accepted model shows in-game).
-## Inventory: forge/pod/iris are structure rows below;
+## Inventory: forge/pod/chitin/iris structure rows;
 ## gauntlet (viewmodel) + goggles (worn) are WORN_MODELS.
 ## Forge/gauntlet/goggles GLBs carry no baked animation;
 ## storage pod and iris door DO: pod_open
@@ -76,6 +76,22 @@ const MODELS := {
 	# no shrink. Skin decimated 134k -> 5k tris; petal/
 	# membrane morphs carry door_open (30 weight clips,
 	# scrubbed together).
+	# Chitin-Glass Wall (Adam 2026-12-21): homestead
+	# CHITIN_GLASS whole assembly — carapace frame +
+	# membrane pane + glow veins both faces + moss +
+	# climbing vines/caulk trim + corner posts, ONE GLB,
+	# floor origin, bbox exactly 2.5 wide x 2.5 tall
+	# (manifest-verified). Scale 1.0: authored at the
+	# wall standard. Primitive dress in structures.gd
+	# stands down; ghost keeps the primitive footprint.
+	"chitin_glass_wall": {
+		"files": [
+			"res://assets/models/weird-chitin-wall.glb.gz.b64.1",
+			"res://assets/models/weird-chitin-wall.glb.gz.b64.2",
+		],
+		"scale": 1.0,
+		"yaw": 0.0,
+	},
 	"iris_slit_door": {
 		"files": [
 			"res://assets/models/weird-iris-door.glb.gz.b64.1",

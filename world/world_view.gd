@@ -2187,9 +2187,9 @@ func _build_part_entries(parent: Node3D, entries: Array) -> Dictionary:
 		"nodes": nodes}
 
 
-## Static collision for one zone's structures. Heights are
-## honest to the silhouettes (gate pillars 3.1 m, wall pane
-## 2.4 m); the web disc/box footprints govern the plan view.
+## Static collision for one zone's structures. Edge
+## panels collide as their full 2.5x2.5 module panel
+## (Adam 2026-12-21); discs govern round masses.
 func _build_structure_solids(
 	parent: Node3D, structures: Array, coords: Vector2i
 ) -> Dictionary:
@@ -2215,9 +2215,13 @@ func _build_structure_solids(
 		if radius < -1.5:
 			var collision := CollisionShape3D.new()
 			var shape := BoxShape3D.new()
-			shape.size = Vector3(2.1, 2.6, 0.7)
+			shape.size = Vector3(
+				BioForgeStructures.BUILD_CELL,
+				BioForgeStructures.STORY_HEIGHT, 0.7)
 			collision.shape = shape
-			collision.position = Vector3(pos.x, base_y + 1.3, pos.y)
+			collision.position = Vector3(pos.x,
+				base_y + BioForgeStructures.STORY_HEIGHT * 0.5,
+				pos.y)
 			collision.rotation.y = float(structure["rotation"])
 			body.add_child(collision)
 			if String(structure["type"]) in BioForgeStructures.DOORS:
@@ -2229,9 +2233,11 @@ func _build_structure_solids(
 				and level >= 1:
 			var collision := CollisionShape3D.new()
 			var shape := BoxShape3D.new()
-			shape.size = Vector3(2.0, 0.12, 2.0)
+			shape.size = Vector3(
+				BioForgeStructures.BUILD_CELL, 0.1,
+				BioForgeStructures.BUILD_CELL)
 			collision.shape = shape
-			collision.position = Vector3(pos.x, base_y + 0.06, pos.y)
+			collision.position = Vector3(pos.x, base_y + 0.05, pos.y)
 			body.add_child(collision)
 	return {"door_solids": door_solids, "body": body}
 
