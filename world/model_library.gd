@@ -61,10 +61,16 @@ const MODELS := {
 		"anim_state": "pod_open",
 		"tier_scale": true,
 	},
-	# House Iris Door (2.5 m wall standard): authored
-	# 2.30 wide x 2.46 tall x 1.07 deep, floor origin.
-	# Scale 0.95 DRAFT seats it in the 2.1 m door box.
-	# Skin decimated 134k -> 5k tris at export; petal/
+	# Assembled Iris Wall unit (Adam 2026-12-20): socket
+	# wall panel 2.5x2.5 with CSG cutout + house iris +
+	# Overgrowth tool only on the outer skin (PortalSkin)
+	# + subtle glow sparkles, ONE GLB, floor origin.
+	# Hand-rolled corner/ring vines and socket wall-vine
+	# dress removed (Adam 2026-12-20).
+	# Whole-assembly rule: every export carries wall +
+	# iris + vines, manifest-verified (verify_assembly).
+	# Scale 1.0: panel is authored at the wall standard,
+	# no shrink. Skin decimated 134k -> 5k tris; petal/
 	# membrane morphs carry door_open (30 weight clips,
 	# scrubbed together).
 	"iris_slit_door": {
@@ -87,8 +93,18 @@ const MODELS := {
 			"res://assets/models/weird-iris-door.glb.gz.b64.16",
 			"res://assets/models/weird-iris-door.glb.gz.b64.17",
 			"res://assets/models/weird-iris-door.glb.gz.b64.18",
+			"res://assets/models/weird-iris-door.glb.gz.b64.19",
+			"res://assets/models/weird-iris-door.glb.gz.b64.20",
+			"res://assets/models/weird-iris-door.glb.gz.b64.21",
+			"res://assets/models/weird-iris-door.glb.gz.b64.22",
+			"res://assets/models/weird-iris-door.glb.gz.b64.23",
+			"res://assets/models/weird-iris-door.glb.gz.b64.24",
+			"res://assets/models/weird-iris-door.glb.gz.b64.25",
+			"res://assets/models/weird-iris-door.glb.gz.b64.26",
+			"res://assets/models/weird-iris-door.glb.gz.b64.27",
+			"res://assets/models/weird-iris-door.glb.gz.b64.21"
 		],
-		"scale": 0.95,
+		"scale": 1.0,
 		"yaw": 0.0,
 		"anim_state": "door_open",
 	},
