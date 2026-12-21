@@ -383,6 +383,17 @@ func _ensure_avatar(id: String, peer_name: String) -> void:
 	material.emission = Color(0.10, 0.35, 0.45)
 	body.material_override = material
 	root.add_child(body)
+	# Keeper goggles worn (Adam 2026-12-21: accepted
+	# models show in-game). True wearable scale would
+	# vanish on the 0.7 m capsule, so scale 2.6 DRAFT
+	# for readability until avatars get a real body;
+	# lenses face -z (avatar forward), strap wraps back.
+	var goggles := BioForgeModelLibrary.instantiate_worn(
+		"weird_goggles")
+	if goggles != null:
+		goggles.scale = Vector3.ONE * 2.6
+		goggles.position = Vector3(0.0, 1.45, -0.32)
+		root.add_child(goggles)
 	var plate := Label3D.new()
 	plate.text = peer_name
 	plate.billboard = BaseMaterial3D.BILLBOARD_ENABLED

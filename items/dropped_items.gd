@@ -287,9 +287,9 @@ func _place() -> void:
 		cursors[shape] = index + 1
 		var bob := BOB_HEIGHT + sin(
 			_elapsed * BOB_RATE + float(drop["phase"])) * BOB_AMPLITUDE
-		var basis := Basis(Vector3.BACK, float(dress[2]))
-		basis = basis.scaled(dress[1])
+		var dress_basis := Basis(Vector3.BACK, float(dress[2]))
+		dress_basis = dress_basis.scaled(dress[1])
 		var origin := Vector3(
 			float(drop["x"]), float(drop["y"]) + bob, float(drop["z"]))
 		(_buckets[shape]["multi"] as MultiMesh) \
-			.set_instance_transform(index, Transform3D(basis, origin))
+			.set_instance_transform(index, Transform3D(dress_basis, origin))

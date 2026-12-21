@@ -52,6 +52,59 @@ const GAUNTLET_COLOR_SCHEMES: Array = [
 ]
 const DEFAULT_GAUNTLET_COLOR_SCHEME := "amber_rust"
 
+## Display shelf (2026-12-21): window mode, windowed
+## resolution, stretch mode, and stretch aspect —
+## device preference like the rest of this file, never
+## save data. Defaults match project.godot (1152x648,
+## canvas_items, expand) so a fresh device boots exactly
+## as before. The design size stays 1152x648; stretch
+## scales the HUD/world from there to the real window.
+const DISPLAY_DESIGN_SIZE := Vector2i(1152, 648)
+const DISPLAY_WINDOW_MODES: Array = [
+	{"id": "windowed", "label": "Windowed",
+		"blurb": "A normal window at the chosen resolution."},
+	{"id": "fullscreen", "label": "Fullscreen",
+		"blurb": "Fill the screen; resolution waits for windowed."},
+]
+const DISPLAY_RESOLUTIONS: Array = [
+	{"id": "960x540", "label": "960 × 540",
+		"width": 960, "height": 540},
+	{"id": "1152x648", "label": "1152 × 648",
+		"width": 1152, "height": 648},
+	{"id": "1280x720", "label": "1280 × 720",
+		"width": 1280, "height": 720},
+	{"id": "1600x900", "label": "1600 × 900",
+		"width": 1600, "height": 900},
+	{"id": "1920x1080", "label": "1920 × 1080",
+		"width": 1920, "height": 1080},
+]
+const DISPLAY_STRETCH_MODES: Array = [
+	{"id": "canvas_items", "label": "Scale HUD",
+		"blurb": "HUD and menus scale with the window; the world renders at full size. The usual choice."},
+	{"id": "viewport", "label": "Scale Everything",
+		"blurb": "World and HUD both render at the design size, then scale up — softer, cheaper."},
+	{"id": "disabled", "label": "No Stretch",
+		"blurb": "Native pixels: a bigger window simply shows more country, HUD stays its pixel size."},
+]
+const DISPLAY_ASPECTS: Array = [
+	{"id": "expand", "label": "Expand",
+		"blurb": "Fill the window; wider or taller windows see more."},
+	{"id": "keep", "label": "Keep (Bars)",
+		"blurb": "Hold the design shape; bars fill the leftover space."},
+	{"id": "keep_width", "label": "Keep Width",
+		"blurb": "Hold the design width; height follows the window."},
+	{"id": "keep_height", "label": "Keep Height",
+		"blurb": "Hold the design height; width follows the window."},
+	{"id": "ignore", "label": "Ignore (Squash)",
+		"blurb": "Stretch to fill exactly, even if shapes squash."},
+]
+const DEFAULT_DISPLAY := {
+	"window_mode": "windowed",
+	"resolution": "1152x648",
+	"stretch_mode": "canvas_items",
+	"aspect": "expand",
+}
+
 ## Every kind of sound the game will make, as its own
 ## channel (web AUDIO_CHANNELS, words verbatim).
 const AUDIO_CHANNELS: Array = [
@@ -102,6 +155,7 @@ var _path: String = DEFAULT_PATH
 var _audio: Dictionary = {}
 var _panels_hidden: Dictionary = {}
 var _gauntlet_color_scheme := DEFAULT_GAUNTLET_COLOR_SCHEME
+var _display: Dictionary = DEFAULT_DISPLAY.duplicate()
 
 
 ## `path` is injectable so the driven test never touches
@@ -156,6 +210,26 @@ func load_settings() -> void:
 	var raw_scheme: Variant = data.get("gauntlet_color_scheme", "")
 	if raw_scheme is String and scheme_row(String(raw_scheme)) != {}:
 		_gauntlet_color_scheme = String(raw_scheme)
+	var raw_display: Variant = data.get("display", {})
+	if raw_display is Dictionary:
+		# Each key validated against its table; a bogus
+		# saved value falls back to the default, never
+		# reaches the window.
+		if display_row(DISPLAY_WINDOW_MODES,
+				String(raw_display.get("window_mode", ""))) != {}:
+			_display["window_mode"] = \
+				String(raw_display["window_mode"])
+		if display_row(DISPLAY_RESOLUTIONS,
+				String(raw_display.get("resolution", ""))) != {}:
+			_display["resolution"] = \
+				String(raw_display["resolution"])
+		if display_row(DISPLAY_STRETCH_MODES,
+				String(raw_display.get("stretch_mode", ""))) != {}:
+			_display["stretch_mode"] = \
+				String(raw_display["stretch_mode"])
+		if display_row(DISPLAY_ASPECTS,
+				String(raw_display.get("aspect", ""))) != {}:
+			_display["aspect"] = String(raw_display["aspect"])
 	var raw_panels: Variant = data.get("panels_hidden", {})
 	if raw_panels is Dictionary:
 		for panel: Dictionary in HUD_PANELS:
@@ -174,6 +248,7 @@ func save_settings() -> bool:
 		"audio": _audio,
 		"panels_hidden": _panels_hidden,
 		"gauntlet_color_scheme": _gauntlet_color_scheme,
+		"display": _display,
 	}))
 	file.close()
 	return true
@@ -263,3 +338,97 @@ func set_gauntlet_color_scheme(scheme_id: String) -> bool:
 	_gauntlet_color_scheme = scheme_id
 	save_settings()
 	return true
+
+
+## --- Display shelf ---
+
+static func display_row(table: Array, row_id: String) -> Dictionary:
+	for row: Dictionary in table:
+		if String(row["id"]) == row_id:
+			return row
+	return {}
+
+
+func display_window_mode() -> String:
+	return String(_display["window_mode"])
+
+
+func display_resolution() -> String:
+	return String(_display["resolution"])
+
+
+func display_stretch_mode() -> String:
+	return String(_display["stretch_mode"])
+
+
+func display_aspect() -> String:
+	return String(_display["aspect"])
+
+
+func display_resolution_size() -> Vector2i:
+	var row := display_row(
+		DISPLAY_RESOLUTIONS, display_resolution())
+	if row == {}:
+		return DISPLAY_DESIGN_SIZE
+	return Vector2i(int(row["width"]), int(row["height"]))
+
+
+## Unknown ids are refused, never stored (same law as
+## the gauntlet schemes).
+func set_display_choice(key: String, row_id: String) -> bool:
+	var tables := {
+		"window_mode": DISPLAY_WINDOW_MODES,
+		"resolution": DISPLAY_RESOLUTIONS,
+		"stretch_mode": DISPLAY_STRETCH_MODES,
+		"aspect": DISPLAY_ASPECTS,
+	}
+	if not tables.has(key):
+		return false
+	if display_row(tables[key], row_id) == {}:
+		return false
+	_display[key] = row_id
+	save_settings()
+	return true
+
+
+func display_summary() -> String:
+	var mode_label := String(display_row(
+		DISPLAY_WINDOW_MODES, display_window_mode())["label"])
+	var stretch_label := String(display_row(
+		DISPLAY_STRETCH_MODES, display_stretch_mode())["label"])
+	var aspect_label := String(display_row(
+		DISPLAY_ASPECTS, display_aspect())["label"])
+	if display_window_mode() == "fullscreen":
+		return mode_label + " · " + stretch_label \
+			+ " · " + aspect_label
+	return mode_label + " " + display_resolution() \
+		+ " · " + stretch_label + " · " + aspect_label
+
+
+## Push the shelf onto a real window. Stretch/aspect are
+## content-scale law (design size fixed); resolution is
+## the windowed window size and waits while fullscreen.
+func apply_display(window: Window) -> void:
+	if window == null:
+		return
+	var stretch_modes := {
+		"canvas_items": Window.CONTENT_SCALE_MODE_CANVAS_ITEMS,
+		"viewport": Window.CONTENT_SCALE_MODE_VIEWPORT,
+		"disabled": Window.CONTENT_SCALE_MODE_DISABLED,
+	}
+	var aspects := {
+		"expand": Window.CONTENT_SCALE_ASPECT_EXPAND,
+		"keep": Window.CONTENT_SCALE_ASPECT_KEEP,
+		"keep_width": Window.CONTENT_SCALE_ASPECT_KEEP_WIDTH,
+		"keep_height": Window.CONTENT_SCALE_ASPECT_KEEP_HEIGHT,
+		"ignore": Window.CONTENT_SCALE_ASPECT_IGNORE,
+	}
+	window.content_scale_size = DISPLAY_DESIGN_SIZE
+	window.content_scale_mode = stretch_modes[display_stretch_mode()]
+	window.content_scale_aspect = aspects[display_aspect()]
+	if display_window_mode() == "fullscreen":
+		window.mode = Window.MODE_FULLSCREEN
+	else:
+		window.mode = Window.MODE_WINDOWED
+		window.size = display_resolution_size()
+		window.move_to_center()

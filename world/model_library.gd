@@ -3,9 +3,12 @@ extends RefCounted
 ## Animated-model drop-in registry (2026-12-20).
 ##
 ## Keeper models from BioForge_Tools replace the
-## web-primitive dress where we have them. Forge/gauntlet/
-## goggles GLBs carry no baked animation (inventoried
-## 2026-12-20); storage pod and iris door now DO: pod_open
+## web-primitive dress where we have them (Adam
+## 2026-12-21: every accepted model shows in-game).
+## Inventory: forge/pod/iris are structure rows below;
+## gauntlet (viewmodel) + goggles (worn) are WORN_MODELS.
+## Forge/gauntlet/goggles GLBs carry no baked animation;
+## storage pod and iris door DO: pod_open
 ## (lid hinge + sac shape key, keyframed in the addon) and
 ## door_open (petal furl + membrane slit shape keys, baked
 ## 0..1 at export). Baked clips are scrubbed, never played
@@ -101,8 +104,7 @@ const MODELS := {
 			"res://assets/models/weird-iris-door.glb.gz.b64.24",
 			"res://assets/models/weird-iris-door.glb.gz.b64.25",
 			"res://assets/models/weird-iris-door.glb.gz.b64.26",
-			"res://assets/models/weird-iris-door.glb.gz.b64.27",
-			"res://assets/models/weird-iris-door.glb.gz.b64.21"
+			"res://assets/models/weird-iris-door.glb.gz.b64.27"
 		],
 		"scale": 1.0,
 		"yaw": 0.0,
@@ -110,7 +112,51 @@ const MODELS := {
 	},
 }
 
+# Worn keeper pieces (Adam 2026-12-21). Same whole-
+# assembly GLB law, seated by their owners: gauntlet in
+# the first-person viewmodel, goggles on co-op avatars.
+# Gauntlet v1.6.2 amber/rust keeper (seam sewn), game
+# GLB vertex-cluster decimated 150,580 -> 20,060 tris
+# (4.65 MB -> 0.61 MB); authored 3.35 long, cuff -x,
+# fingers +x, so the viewmodel scales/yaws it to seat.
+# Goggles v0.1.2 A->B keeper, decimated 14,492 ->
+# 7,900 tris; authored wearable 0.165 x 0.089 x 0.24 m.
+const WORN_MODELS := {
+	"weird_gauntlet": {
+		"files": [
+			"res://assets/models/weird-gauntlet.glb.gz.b64.1",
+			"res://assets/models/weird-gauntlet.glb.gz.b64.2",
+			"res://assets/models/weird-gauntlet.glb.gz.b64.3",
+			"res://assets/models/weird-gauntlet.glb.gz.b64.4",
+		],
+	},
+	"weird_goggles": {
+		"files": [
+			"res://assets/models/weird-goggles.glb.gz.b64.1",
+			"res://assets/models/weird-goggles.glb.gz.b64.2",
+		],
+	},
+}
+
 static var _templates: Dictionary = {}
+
+
+## A fresh worn-piece node, or null when unloadable
+## (caller keeps primitive dress). Seating (scale/yaw/
+## position) is the owner's row, not the library's.
+static func instantiate_worn(piece_id: String) -> Node3D:
+	if not WORN_MODELS.has(piece_id):
+		return null
+	var key := "worn:" + piece_id
+	if not _templates.has(key):
+		_templates[key] = _load_template(
+			WORN_MODELS[piece_id]["files"])
+	var template: Node3D = _templates[key]
+	if template == null:
+		return null
+	var node := template.duplicate() as Node3D
+	node.name = "Model_" + piece_id
+	return node
 
 
 static func has_model(structure_type: String) -> bool:

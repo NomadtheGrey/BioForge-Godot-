@@ -250,14 +250,32 @@ func _ready() -> void:
 	pouch_style.content_margin_bottom = 10.0
 	_pouch_panel.add_theme_stylebox_override("panel", pouch_style)
 	add_child(_pouch_panel)
+	# Title row stands outside the scroll so the close X
+	# is always reachable, however long the pouch list is.
+	var pouch_box := VBoxContainer.new()
+	pouch_box.add_theme_constant_override("separation", 6)
+	_pouch_panel.add_child(pouch_box)
+	var pouch_title_row := HBoxContainer.new()
+	pouch_title_row.add_theme_constant_override("separation", 8)
+	pouch_box.add_child(pouch_title_row)
+	_pouch_title = Label.new()
+	_pouch_title.add_theme_font_size_override("font_size", 20)
+	_pouch_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pouch_title_row.add_child(_pouch_title)
+	var pouch_close := Button.new()
+	pouch_close.name = "PouchCloseButton"
+	pouch_close.text = "✕"
+	pouch_close.tooltip_text = "Close (Esc)"
+	pouch_close.custom_minimum_size = Vector2(44, 44)
+	pouch_close.add_theme_font_size_override("font_size", 20)
+	pouch_close.pressed.connect(close_pouch)
+	pouch_title_row.add_child(pouch_close)
 	var scroll := ScrollContainer.new()
-	_pouch_panel.add_child(scroll)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pouch_box.add_child(scroll)
 	_pouch_lines = VBoxContainer.new()
 	_pouch_lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_pouch_lines)
-	_pouch_title = Label.new()
-	_pouch_title.add_theme_font_size_override("font_size", 20)
-	_pouch_lines.add_child(_pouch_title)
 	var pouch_button := Button.new()
 	pouch_button.text = "POUCH [I]"
 	pouch_button.icon = BioForgeHudIcons.icon(
@@ -973,6 +991,15 @@ func toggle_pouch() -> void:
 	pouch_toggled.emit(_pouch_panel.visible)
 
 
+## The pouch X and Esc door: closing is idempotent, so
+## a stray second press never reopens it by toggle.
+func close_pouch() -> void:
+	if not _pouch_panel.visible:
+		return
+	_pouch_panel.visible = false
+	pouch_toggled.emit(false)
+
+
 func pouch_open() -> bool:
 	return _pouch_panel.visible
 
@@ -983,9 +1010,8 @@ func pouch_open() -> bool:
 func set_pouch(title: String, lines: Array) -> void:
 	_pouch_title.text = title
 	for child: Node in _pouch_lines.get_children():
-		if child != _pouch_title:
-			_pouch_lines.remove_child(child)
-			child.queue_free()
+		_pouch_lines.remove_child(child)
+		child.queue_free()
 	for line: Array in lines:
 		var item_id := String(line[0])
 		var def := BioForgeItemData.def_of(item_id)

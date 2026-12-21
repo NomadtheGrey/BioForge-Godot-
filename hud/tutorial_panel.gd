@@ -60,7 +60,7 @@ const STEPS: Array = [
 ]
 
 const CONTROLS_TEXT := """Move — WASD / arrows (touch: hold MOVE, drag to look)
-Look — click to capture the mouse, Esc releases it
+Look — click to capture the mouse; Esc closes a dialog, or releases the mouse
 Sprint — Shift · Jump — Space (touch: JUMP)
 Use / harvest / doors — E (touch: USE)
 Tools — keys 1–7 or tap a tile
@@ -119,6 +119,17 @@ func _ready() -> void:
 	_progress = Label.new()
 	_progress.add_theme_font_size_override("font_size", 15)
 	title_row.add_child(_progress)
+	# Top-right close X like every other dialog; the
+	# bottom Skip / Close button keeps its words. Both
+	# doors share _skip_close so state never diverges.
+	var close_button := Button.new()
+	close_button.name = "CloseButton"
+	close_button.text = "✕"
+	close_button.tooltip_text = "Close (Esc)"
+	close_button.custom_minimum_size = Vector2(44, 44)
+	close_button.add_theme_font_size_override("font_size", 20)
+	close_button.pressed.connect(_skip_close)
+	title_row.add_child(close_button)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(scroll)
@@ -142,11 +153,7 @@ func _ready() -> void:
 		_render())
 	_button(row, "Restart walk", func() -> void:
 		restart())
-	_button(row, "Skip / Close", func() -> void:
-		if _mode == "steps" and not _done:
-			_skipped = true
-		close()
-		_emit_state())
+	_button(row, "Skip / Close", _skip_close)
 	visible = false
 	_render()
 
@@ -201,6 +208,16 @@ func open_help() -> void:
 func close() -> void:
 	visible = false
 	closed.emit()
+
+
+## The X and Skip / Close door: leaving mid-walk marks
+## the walk skipped (HOW [?] brings it back), then the
+## state main persists is emitted whole.
+func _skip_close() -> void:
+	if _mode == "steps" and not _done:
+		_skipped = true
+	close()
+	_emit_state()
 
 
 func restart() -> void:

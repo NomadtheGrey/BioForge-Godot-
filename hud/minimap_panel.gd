@@ -113,13 +113,13 @@ func _to_map(wx: float, wz: float) -> Vector2:
 	if _mode == "world":
 		var zone_center: Vector2 = _snapshot.get(
 			"zone_center", Vector2.ZERO)
-		var scale := rect.size.x / 100.0
+		var map_scale := rect.size.x / 100.0
 		return center + Vector2(wx - zone_center.x,
-			wz - zone_center.y) * scale
-	var scale := (rect.size.x * 0.5) / _radius()
+			wz - zone_center.y) * map_scale
+	var map_scale := (rect.size.x * 0.5) / _radius()
 	return center + Vector2(
 		wx - float(_snapshot.get("player_x", 0.0)),
-		wz - float(_snapshot.get("player_z", 0.0))) * scale
+		wz - float(_snapshot.get("player_z", 0.0))) * map_scale
 
 
 func _draw() -> void:

@@ -1,7 +1,8 @@
 class_name BioForgeViewmodel
 extends Node3D
-## First-person viewmodel (parity fidelity, 2026-12-20) —
-## web src/game/engine/viewmodel.ts in Godot primitives.
+## First-person viewmodel (parity fidelity, 2026-12-20).
+## The gauntlet arm is the keeper GLB (2026-12-21);
+## tool heads / Left Hand remain web-primitive rows.
 ##
 ## The gauntlet hand and its tool head ride low-right in
 ## front of the camera; the Left Hand (shield ladder /
@@ -254,6 +255,11 @@ func pulse_value() -> float:
 	return _pulse_value
 
 
+## Test seam: keeper GLB seated (not primitive arm).
+func gauntlet_model_present() -> bool:
+	return _arm != null and _arm.name == "GauntletModel"
+
+
 func vein_emission() -> float:
 	if _vein_material == null:
 		return 0.0
@@ -467,8 +473,89 @@ func _shield_rows(tier: int, grafted: bool) -> Array:
 	return rows
 
 
+# Gauntlet keeper seat (Adam 2026-12-21: accepted
+# models show in-game, gauntlet too). Authored 3.35
+# long, cuff +x / fingers -x, centre ~(0.40, 0.17,
+# -0.07); scale 0.105 seats ~0.35 m of hand+cuff, yaw
+# -90 deg points fingers forward (-z) and cuff at the
+# eye. Numbers DRAFT until Adam's eye on his laptop.
+const GAUNTLET_SCALE := 0.105
+const GAUNTLET_POS := Vector3(0.06, -0.07, -0.04)
+const GAUNTLET_ROT := Vector3(0.35, PI / 2.0, 0.15)
+# GLB material name -> colour-scheme dress role.
+const GAUNTLET_ROLES := {
+	"GauntletSkinVeins": VEIN,
+	"GauntletCuffBark": SHELL,
+	"GauntletScales": SCALE,
+	"GauntletBone": BONE,
+}
+
+
+## The keeper gauntlet GLB replaces the primitive arm;
+## primitive dress remains the fallback if the model
+## ever fails to load (dress is never a failure point).
 func _build_arm() -> Node3D:
-	return _build_parts(ARM_ROWS)
+	var model := BioForgeModelLibrary.instantiate_worn(
+		"weird_gauntlet")
+	if model == null:
+		return _build_parts(ARM_ROWS)
+	var holder := Node3D.new()
+	holder.name = "GauntletModel"
+	model.scale = Vector3.ONE * GAUNTLET_SCALE
+	model.position = GAUNTLET_POS - Vector3(
+		0.40, 0.17, -0.07) * GAUNTLET_SCALE
+	model.rotation = GAUNTLET_ROT
+	holder.add_child(model)
+	_dress_gauntlet(model)
+	return holder
+
+
+## Scheme colours + vein pulse + viewmodel depth law
+## on the GLB's own materials (duplicated per build so
+## scheme swaps never mutate the shared template).
+func _dress_gauntlet(model: Node3D) -> void:
+	var stack: Array[Node] = [model]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		stack.append_array(node.get_children())
+		var mesh := node as MeshInstance3D
+		if mesh == null:
+			continue
+		mesh.cast_shadow = \
+			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for surface in mesh.get_surface_override_material_count():
+			var mat := mesh.get_active_material(surface) \
+				as StandardMaterial3D
+			if mat == null:
+				continue
+			var role := String(GAUNTLET_ROLES.get(
+				mat.resource_name, ""))
+			if role.is_empty() or not _scheme.has(role):
+				continue
+			var dressed := mat.duplicate() as StandardMaterial3D
+			# Vertex colours carry the vein pattern; the
+			# scheme role tints shell/scale/bone, and the
+			# vein role drives emission so presets read.
+			if role == VEIN:
+				dressed.emission_enabled = true
+				dressed.emission = Color.html(
+					String(_scheme[VEIN]))
+				# Model veins are vertex-colour pattern
+				# under emission; double the scheme glow
+				# so the pulse reads on bark. DRAFT.
+				_vein_base_glow = float(
+					_scheme.get("glow", 0.9)) * 2.0
+				dressed.emission_energy_multiplier = \
+					_vein_base_glow
+				_vein_material = dressed
+			else:
+				dressed.albedo_color = Color.html(
+					String(_scheme[role]))
+			dressed.transparency = \
+				BaseMaterial3D.TRANSPARENCY_ALPHA
+			dressed.no_depth_test = true
+			dressed.render_priority = 10
+			mesh.set_surface_override_material(surface, dressed)
 
 
 func _build_parts(rows: Array) -> Node3D:

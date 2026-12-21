@@ -61,7 +61,13 @@ func _ready() -> void:
 		show_hud_changed.emit(on))
 	header.add_child(_show_toggle)
 	var close_button := Button.new()
+	close_button.name = "CloseButton"
+	close_button.tooltip_text = "Close (Esc)"
 	close_button.text = "Close [Q]"
+	close_button.icon = BioForgeHudIcons.icon(
+		"close", Color(0.95, 0.65, 0.65))
+	close_button.expand_icon = true
+	close_button.custom_minimum_size = Vector2(110, 44)
 	close_button.pressed.connect(close)
 	header.add_child(close_button)
 	var scroll := ScrollContainer.new()
@@ -195,12 +201,12 @@ func _asks_section(extra: Dictionary) -> void:
 	_head("THE WORLD ASKS BACK")
 	for offer: Dictionary in offers:
 		var top := HBoxContainer.new()
-		var name := Label.new()
-		name.text = "✉ " + String(offer["title"]) + " — " \
+		var title_label := Label.new()
+		title_label.text = "✉ " + String(offer["title"]) + " — " \
 			+ String(offer["zoneName"])
-		name.add_theme_font_size_override("font_size", 17)
-		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		top.add_child(name)
+		title_label.add_theme_font_size_override("font_size", 17)
+		title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top.add_child(title_label)
 		var saga_id := String(offer["id"])
 		var accept := _row_button("Accept", func() -> void:
 			accept_requested.emit(saga_id))
@@ -211,12 +217,12 @@ func _asks_section(extra: Dictionary) -> void:
 		_para(String(offer["text"]), true)
 	for inst: Dictionary in active:
 		var top := HBoxContainer.new()
-		var name := Label.new()
-		name.text = "◆ " + String(inst["title"]) + " — " \
+		var title_label := Label.new()
+		title_label.text = "◆ " + String(inst["title"]) + " — " \
 			+ String(inst["zoneName"])
-		name.add_theme_font_size_override("font_size", 17)
-		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		top.add_child(name)
+		title_label.add_theme_font_size_override("font_size", 17)
+		title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top.add_child(title_label)
 		var saga_id := String(inst["id"])
 		top.add_child(_row_button("Track", func() -> void:
 			saga_track_requested.emit(saga_id)))
@@ -305,14 +311,14 @@ func refresh(views: Array, tracked: Dictionary,
 		var row := VBoxContainer.new()
 		var top := HBoxContainer.new()
 		row.add_child(top)
-		var name := Label.new()
-		name.text = ("✓ " if done else "· ") \
+		var title_label := Label.new()
+		title_label.text = ("✓ " if done else "· ") \
 			+ String(def["title"])
-		name.add_theme_font_size_override("font_size", 17)
-		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_label.add_theme_font_size_override("font_size", 17)
+		title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if done:
-			name.modulate = Color(0.55, 0.95, 0.65)
-		top.add_child(name)
+			title_label.modulate = Color(0.55, 0.95, 0.65)
+		top.add_child(title_label)
 		if not done:
 			var track_button := Button.new()
 			track_button.text = "Track"

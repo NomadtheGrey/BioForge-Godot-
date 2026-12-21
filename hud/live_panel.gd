@@ -74,6 +74,8 @@ func _ready() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_row.add_child(title)
 	var close_button := Button.new()
+	close_button.name = "CloseButton"
+	close_button.tooltip_text = "Close (Esc)"
 	close_button.text = "Close"
 	close_button.icon = BioForgeHudIcons.icon(
 		"close", Color(0.95, 0.65, 0.65))
@@ -205,11 +207,11 @@ func _show_section(section: String) -> void:
 	if not SECTIONS.has(section):
 		section = "news"
 	_open_section = section
-	for name: String in SECTIONS:
-		(_bodies[name] as Control).visible = name == section
-		var header := _headers[name] as Button
-		header.text = ("▾ " if name == section else "▸ ") \
-			+ String(SECTION_TITLES[name])
+	for section_id: String in SECTIONS:
+		(_bodies[section_id] as Control).visible = section_id == section
+		var header := _headers[section_id] as Button
+		header.text = ("▾ " if section_id == section else "▸ ") \
+			+ String(SECTION_TITLES[section_id])
 	if section == "news" and visible:
 		_mark_news_seen()
 
@@ -349,9 +351,9 @@ func _build_feedback(body: VBoxContainer) -> void:
 
 func _set_kind(kind: String) -> void:
 	_kind = kind
-	for name: String in _kind_buttons:
-		(_kind_buttons[name] as Button).button_pressed = \
-			name == kind
+	for kind_id: String in _kind_buttons:
+		(_kind_buttons[kind_id] as Button).button_pressed = \
+			kind_id == kind
 	if _message_edit != null:
 		_message_edit.placeholder_text = \
 			"What happened? What were you doing when it happened?" \

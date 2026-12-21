@@ -93,7 +93,12 @@ func _ready() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_row.add_child(title)
 	var close_button := Button.new()
+	close_button.name = "CloseButton"
+	close_button.tooltip_text = "Close (Esc)"
 	close_button.text = "Close [`]"
+	close_button.icon = BioForgeHudIcons.icon(
+		"close", Color(0.95, 0.65, 0.65))
+	close_button.expand_icon = true
 	close_button.custom_minimum_size = Vector2(110, 44)
 	close_button.pressed.connect(close)
 	title_row.add_child(close_button)
@@ -239,13 +244,13 @@ func _section(
 
 
 func _toggle_section(id: String) -> void:
-	for name: String in _bodies:
-		var entry: Dictionary = _bodies[name]
-		var show: bool = name == id \
+	for section_id: String in _bodies:
+		var entry: Dictionary = _bodies[section_id]
+		var show_body: bool = section_id == id \
 			and not (entry["body"] as Control).visible
-		(entry["body"] as Control).visible = show
+		(entry["body"] as Control).visible = show_body
 		(entry["header"] as Button).text = \
-			("▾ " if show else "▸ ") + String(entry["title"])
+			("▾ " if show_body else "▸ ") + String(entry["title"])
 
 
 ## Driven-test door: open one accordion section.
@@ -518,9 +523,9 @@ func _build_system_section(parent: VBoxContainer) -> void:
 
 func _set_priority(priority: String) -> void:
 	_draft_priority = priority
-	for name: String in _priority_buttons:
-		(_priority_buttons[name] as Button).button_pressed = \
-			name == priority
+	for priority_id: String in _priority_buttons:
+		(_priority_buttons[priority_id] as Button).button_pressed = \
+			priority_id == priority
 
 
 ## The envelope as it would travel (driven test reads
