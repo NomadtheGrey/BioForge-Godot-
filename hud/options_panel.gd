@@ -16,6 +16,7 @@ extends PanelContainer
 signal closed
 signal panels_changed
 signal gauntlet_color_changed
+signal display_changed
 signal layout_reset_requested
 signal show_all_requested
 
@@ -46,8 +47,6 @@ func _ready() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_row.add_child(title)
 	var close_button := Button.new()
-	close_button.name = "CloseButton"
-	close_button.tooltip_text = "Close (Esc)"
 	close_button.text = "Close"
 	close_button.icon = BioForgeHudIcons.icon(
 		"close", Color(0.95, 0.65, 0.65))
@@ -63,6 +62,12 @@ func _ready() -> void:
 	_rows_box.add_theme_constant_override("separation", 6)
 	scroll.add_child(_rows_box)
 	visible = false
+	# Display shelf applies at boot. It lives here, not
+	# main.gd, because main.gd is past the push size cap;
+	# the device store is the same file either way.
+	# Headless test runs keep their own window shape.
+	if DisplayServer.get_name() != "headless":
+		BioForgeSettings.new().apply_display(get_window())
 
 
 func is_open() -> bool:
@@ -97,6 +102,34 @@ func _blurb(text: String) -> Label:
 		"font_color", Color(0.62, 0.68, 0.72))
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return label
+
+
+## One shelf of choice buttons (display rows): the chosen
+## one reads CHOSEN in words; flow layout so narrow
+## windows wrap instead of clipping.
+func _choice_row(table: Array, current_id: String,
+		key: String) -> void:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 8)
+	flow.add_theme_constant_override("v_separation", 8)
+	_rows_box.add_child(flow)
+	for row: Dictionary in table:
+		var row_id := String(row["id"])
+		var chosen := row_id == current_id
+		var button := Button.new()
+		button.text = String(row["label"]) \
+			+ (" — CHOSEN" if chosen else "")
+		button.tooltip_text = String(row.get("blurb", ""))
+		button.custom_minimum_size = Vector2(150, 48)
+		BioForgeHudStyle.dress(button,
+			Color(0.25, 0.85, 0.50) if chosen
+			else Color(0.45, 0.52, 0.62))
+		button.pressed.connect(func() -> void:
+			if _settings.set_display_choice(key, row_id):
+				_settings.apply_display(get_window())
+				display_changed.emit()
+				_rebuild())
+		flow.add_child(button)
 
 
 func _rebuild() -> void:
@@ -164,6 +197,28 @@ func _rebuild() -> void:
 		"Drag any panel by its ✥ grip; hide it with its ×. "
 		+ "Positions are remembered on this device, "
 		+ "separately for wide and tall screens."))
+	# DISPLAY — window mode, resolution, stretch, aspect
+	# (2026-12-21). Applies live through main; remembered
+	# on this device. Resolution is the windowed size.
+	_section_heading("DISPLAY")
+	_rows_box.add_child(_blurb(
+		"Window, resolution, and how the picture stretches "
+		+ "to fit. Changes apply at once and are remembered "
+		+ "on this device. Now: "
+		+ _settings.display_summary() + "."))
+	_rows_box.add_child(_blurb("Window"))
+	_choice_row(BioForgeSettings.DISPLAY_WINDOW_MODES,
+		_settings.display_window_mode(), "window_mode")
+	_rows_box.add_child(_blurb(
+		"Resolution (windowed size)"))
+	_choice_row(BioForgeSettings.DISPLAY_RESOLUTIONS,
+		_settings.display_resolution(), "resolution")
+	_rows_box.add_child(_blurb("Stretch"))
+	_choice_row(BioForgeSettings.DISPLAY_STRETCH_MODES,
+		_settings.display_stretch_mode(), "stretch_mode")
+	_rows_box.add_child(_blurb("Aspect"))
+	_choice_row(BioForgeSettings.DISPLAY_ASPECTS,
+		_settings.display_aspect(), "aspect")
 	# GAUNTLET — player colour scheme presets (Adam
 	# 2026-12-20). Buttons name the scheme; the chosen one
 	# reads CHOSEN in words, not colour alone.
