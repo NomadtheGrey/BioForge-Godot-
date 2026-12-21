@@ -52,7 +52,7 @@ func _run() -> void:
 	_check("forge parts stand down",
 		BioForgeStructures.parts_for(
 			{"type": "bio_forge_station"}).is_empty())
-	var view := BioForgeWorldView.new()
+	var view: BioForgeWorldView = BioForgeWorldView.new()
 	view.name = "World"
 	view.orbit_enabled = false
 	view.parked_path = "user://model_dropin_test.parked.json"
@@ -61,13 +61,20 @@ func _run() -> void:
 	if FileAccess.file_exists(view.parked_path):
 		DirAccess.remove_absolute(abs_path)
 	add_child(view)
-	var camera := Camera3D.new()
+	var camera: Camera3D = Camera3D.new()
 	add_child(camera)
 	view.setup(BioForgeWorldGen.DEFAULT_WORLD_SEED, camera)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	# Typed node lookup, not the bare autoload name: the
+	# editor can parse this test before the autoload
+	# identifier is registered ("ModelDropin not declared"
+	# on Adam's laptop, 2026-12-21), while the class name
+	# parses anywhere.
+	var dropin: BioForgeModelDropin = get_node_or_null(
+		"/root/ModelDropin") as BioForgeModelDropin
 	_check("start forge modeled in world",
-		ModelDropin.spawned_count() >= 1,
-		str(ModelDropin.spawned_count()))
+		dropin != null and dropin.spawned_count() >= 1,
+		str(dropin.spawned_count() if dropin != null else -1))
 	print("RESULT ", _checks - _failures, "/", _checks)
 	get_tree().quit(1 if _failures > 0 else 0)

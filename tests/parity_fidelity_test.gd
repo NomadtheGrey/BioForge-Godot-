@@ -257,7 +257,7 @@ func _test_viewmodel() -> void:
 
 func _test_world_integration() -> void:
 	var seed_text := BioForgeWorldGen.DEFAULT_WORLD_SEED
-	var world := BioForgeWorldView.new()
+	var world: BioForgeWorldView = BioForgeWorldView.new()
 	world.orbit_enabled = false
 	world.parked_path = "user://parity_fidelity_test.parked.json"
 	# Idempotent runs: yesterday's parked country is not
@@ -274,7 +274,7 @@ func _test_world_integration() -> void:
 	_check("world zones loaded", world.zone_count() == 9,
 		str(world.zone_count()))
 	# Ground query seats above/below honestly.
-	var seat := world.seated_world_position(Vector2(3.0, 9.0))
+	var seat: Vector3 = world.seated_world_position(Vector2(3.0, 9.0))
 	_check("world seat on ground",
 		absf(seat.y - BioForgeTerrain.height_at(
 			seed_text, 3.0, 9.0) - 0.05) < 0.001)
@@ -314,7 +314,7 @@ func _test_world_integration() -> void:
 	_check("harvest target found", not target.is_empty())
 	var plant_id := String(
 		target["plant"]["entity"]["id"])
-	var result := world.harvest_plant(target, 0.5)
+	var result: Dictionary = world.harvest_plant(target, 0.5)
 	# Window crops may refuse by hour; accept either a
 	# harvest or a refusal, then force the clock to prove
 	# persistence of the state itself.
@@ -322,7 +322,7 @@ func _test_world_integration() -> void:
 		target["plant"]["harvest_timer"] = 120.0
 		target["plant"]["growth_stage"] = 2
 		world.park_record_now(home)
-	var parked := world.parked_snapshot(Vector2i.ZERO)
+	var parked: Dictionary = world.parked_snapshot(Vector2i.ZERO)
 	var flora_state: Dictionary = parked.get("flora_state", {})
 	_check("flora state parked",
 		flora_state.has(plant_id), str(flora_state.keys()))
@@ -396,7 +396,7 @@ func _test_world_integration() -> void:
 	world.park_record_now(far)
 	_check("tunnel mouths counted",
 		world.count_structures_everywhere("biotunnel_mouth") == 2)
-	var travel := world.travel_through_tunnel(
+	var travel: Dictionary = world.travel_through_tunnel(
 		mouth_home, Vector2i.ZERO)
 	_check("tunnel travel ok", bool(travel.get("ok", false)),
 		str(travel.get("title", "")))
@@ -410,7 +410,7 @@ func _test_world_integration() -> void:
 			absf(spawn.y - BioForgeTerrain.height_at(
 				seed_text, spawn.x, spawn.z) - 0.05) < 0.01,
 			str(spawn.y))
-		var back := world.travel_through_tunnel(
+		var back: Dictionary = world.travel_through_tunnel(
 			mouth_far, Vector2i(1, 0))
 		_check("tunnel travel returns",
 			bool(back.get("ok", false))
@@ -419,7 +419,7 @@ func _test_world_integration() -> void:
 	far["data"]["structures"].erase(mouth_far)
 	world.rebuild_structures(far)
 	world.park_record_now(far)
-	var dormant := world.travel_through_tunnel(
+	var dormant: Dictionary = world.travel_through_tunnel(
 		mouth_home, Vector2i.ZERO)
 	_check("tunnel dormant after dissolve",
 		not bool(dormant.get("ok", false)))
