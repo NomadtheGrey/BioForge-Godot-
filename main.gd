@@ -560,6 +560,9 @@ func _watch_doors(structures: Array) -> void:
 				_player.global_position.z))
 		if was <= 0.1 and openness > 0.1 and dist < 6.0:
 			_audio.verbs.play("door_open")
+		# Arrival iris: closed, not locked (Adam pin).
+		if id == "struct_start_door" and dist < 2.5:
+			_immersion_toast("iris")
 
 
 ## Ring a queued warning (P6): distance/pan/brightness
@@ -736,10 +739,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				and key.keycode == KEY_QUOTELEFT:
 			_toggle_playtest()
 			get_viewport().set_input_as_handled()
-		# Tools 1-7 (web toolKeyMap).
+		# Tools 1-7: keys follow need (Adam 2026-12-21) —
+		# a key wakes only what the hand has grown into;
+		# locked slots have no key and no refusal card.
 		if key.pressed and not key.echo \
 				and key.keycode >= KEY_1 and key.keycode <= KEY_7:
-			_select_tool_index(key.keycode - KEY_1)
+			var woken := BioForgeImmersion.tool_for_key(
+				key.keycode - KEY_1 + 1, _tools, _inventory)
+			if not woken.is_empty():
+				_select_tool_index(
+					BioForgeTools.SLOTS.find(
+						BioForgeTools.SLOTS.filter(
+							func(slot: Array) -> bool:
+								return String(slot[0]) == woken)[0]))
 			get_viewport().set_input_as_handled()
 		# CTRL+Up/Down cycles the Left Hand (web; Down
 		# forward, Up back) and never walks or loads.
@@ -1601,6 +1613,8 @@ func _work_interact() -> void:
 		{"flora": String(result.get("species", ""))},
 		_now_ms())
 	_hud.tutorial_panel.note_fact("harvest")
+	# Used tier: learned by hand (Adam 2026-12-21).
+	_tools.used[String(result.get("species", ""))] = true
 	_hud.set_status("Harvest Successful — Collected "
 		+ ", ".join(names)
 		+ " — gathered non-lethally; the plant stays rooted "
@@ -1634,6 +1648,28 @@ func _select_tool_index(index: int) -> void:
 	_builder_special = {}
 	_refresh_tools()
 	_refresh_blueprint()
+
+
+## Hand-sensation toasts (Adam 2026-12-21): need
+## moments the body can feel, retiring per module.
+## Checked on tool refresh; each speaks once a world.
+func _immersion_toast(need: String) -> void:
+	var line := BioForgeImmersion.toast_for(
+		need, _tools, _inventory, _tools.toasts_seen)
+	if line.is_empty():
+		return
+	_tools.toasts_seen[need] = true
+	_hud.show_toast(line)
+
+
+## Garment failure (Adam 2026-12-21): when a grown
+## piece answers a need, the Earth garment it replaces
+## fails once, in words, no timer or checklist.
+func _garment_fails(need: String) -> void:
+	var line := BioForgeImmersion.fail_garment(
+		need, _equipment.garments)
+	if not line.is_empty():
+		_hud.show_toast(line)
 
 
 ## Tool bar render: active lit, locked dimmed, readout
@@ -1743,6 +1779,37 @@ func _hud_tool_info(drawn: Dictionary) -> Dictionary:
 			tiers[index] = "Gauntlet module · Tier 1"
 	var info := {"badges": badges, "extras": extras,
 		"tiers": tiers}
+	# Immersion: wake order + need keys for the hotbar.
+	var visible_order: Array = []
+	var keys := {}
+	for tool_id: String in BioForgeImmersion.visible_tools(
+			_tools, _inventory):
+		for index in range(BioForgeTools.SLOTS.size()):
+			if BioForgeTools.tool_at(index) == tool_id:
+				visible_order.append(index)
+				keys[index] = BioForgeImmersion.key_for(
+					tool_id, _tools, _inventory)
+	# Need moments, felt not listed: seed in hand with
+	# no planter, unnamed life near with no scanner.
+	if not _inventory.has("gauntlet_planter_module") \
+			and not _tools.seed_stock(_inventory).is_empty():
+		_immersion_toast("planter")
+	if not _harvest_target.is_empty():
+		_immersion_toast("scanner")
+	# Garments fail when the grown answer exists.
+	if _inventory.has("gauntlet_scanner_module"):
+		_garment_fails("know")
+	if _inventory.has("quicksteps"):
+		_garment_fails("move")
+	if not _equipment.held_shield().is_empty():
+		_garment_fails("ward")
+	info["visible_order"] = visible_order
+	info["keys"] = keys
+	# Hand-name knowing state for harvest labels.
+	_world.knowing_codex = _tools.codex
+	_world.knowing_used = _tools.used
+	_world.scanner_owned = _inventory.has(
+		"gauntlet_scanner_module")
 	if not drawn.is_empty():
 		var weapon_name := String(BioForgeItemData
 			.def_of(String(drawn["item_id"]))

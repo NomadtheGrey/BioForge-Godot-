@@ -190,9 +190,15 @@ func _row_label(row: Dictionary) -> HBoxContainer:
 	box.add_child(face)
 	var label := Label.new()
 	var scans := int(row["count"])
+	# Hand names (Adam 2026-12-21): real name on top,
+	# Jonah's first grey name kept small underneath.
+	var first_name := String(BioForgeHandNames
+		.row_of(String(row["id"])).get("seen", ""))
 	label.text = "%s · %s · %s · scanned %d×" % [
 		String(row["name"]), String(row["kind"]),
 		String(row["detail"]), scans]
+	if not first_name.is_empty():
+		label.text += "\nfirst called: " + first_name
 	label.add_theme_font_size_override("font_size", 17)
 	label.add_theme_color_override(
 		"font_color", row["accent"])
