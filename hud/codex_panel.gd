@@ -409,7 +409,28 @@ func _row_label(row: Dictionary) -> HBoxContainer:
 		shot.stretch_mode = \
 			TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		shot.clip_contents = true
-		frame.add_child(shot)
+		# Encased, not just framed (Adam 2026-12-22):
+		# the portrait sits UNDER polished amber — flow
+		# bands, honey rim, tiny floaters, specular
+		# crescent — baked once like Photoshop trickery
+		# from the shelved loupe slider recipe ("Kept
+		# memory" preset, numbers DRAFT). Amber
+		# remembers: the scanner's memory, preserved.
+		var stack := Control.new()
+		stack.custom_minimum_size = Vector2(84, 84)
+		shot.set_anchors_preset(Control.PRESET_FULL_RECT)
+		stack.add_child(shot)
+		var amber := TextureRect.new()
+		amber.name = "CodexAmber"
+		amber.texture = _amber_overlay()
+		amber.set_anchors_preset(Control.PRESET_FULL_RECT)
+		amber.expand_mode = \
+			TextureRect.EXPAND_IGNORE_SIZE
+		amber.stretch_mode = \
+			TextureRect.STRETCH_SCALE
+		amber.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		stack.add_child(amber)
+		frame.add_child(stack)
 		box.add_child(frame)
 	else:
 		var face := TextureRect.new()
@@ -446,6 +467,62 @@ func _row_label(row: Dictionary) -> HBoxContainer:
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(label)
 	return box
+
+
+## Baked amber overlay, generated once and cached:
+## clear centre, honey-deep rim, flow bands curving
+## through the material, tiny floaters (specks, not
+## literal bugs), specular crescent. Deterministic —
+## the same amber every page, like one kept lens.
+var _amber_texture: Texture2D = null
+
+
+func _amber_overlay() -> Texture2D:
+	if _amber_texture != null:
+		return _amber_texture
+	var side := 168
+	var image := Image.create(side, side, false,
+		Image.FORMAT_RGBA8)
+	for y: int in range(side):
+		for x: int in range(side):
+			var uv := Vector2(float(x), float(y)) \
+				/ float(side) * 2.0 - Vector2.ONE
+			var dist := uv.length()
+			# Depth 55 / edge 58: clear centre, honey rim.
+			var alpha := clampf(
+				(dist - 0.55) * 0.55, 0.0, 0.42)
+			var color := Color(0.88, 0.55, 0.14, alpha)
+			# Flow bands 46: resin currents.
+			var flow := sin(uv.y * 6.0
+				+ sin(uv.x * 3.0) * 1.6)
+			if flow > 0.82:
+				color = Color(0.98, 0.72, 0.25,
+					alpha + 0.10)
+			elif flow < -0.86:
+				color = Color(0.66, 0.40, 0.08,
+					alpha + 0.08)
+			# Polish 68: specular crescent, upper left.
+			var spec := clampf(1.0 - Vector2(
+				uv.x + 0.45, uv.y + 0.55).length()
+				* 1.8, 0.0, 1.0)
+			color = color.lerp(
+				Color(1.0, 0.96, 0.85, 0.30), spec * 0.5)
+			image.set_pixel(x, y, color)
+	# Tiny floaters 56: deterministic specks/fibres.
+	for i: int in range(42):
+		var fx := int(fmod(float(i) * 0.61803, 1.0)
+			* float(side - 8)) + 4
+		var fy := int(fmod(float(i) * 0.75488, 1.0)
+			* float(side - 8)) + 4
+		var near := i % 3 == 0
+		var speck := Color(0.45, 0.28, 0.06,
+			0.55 if near else 0.32)
+		image.set_pixel(fx, fy, speck)
+		if near:
+			image.set_pixel(fx + 1, fy, speck)
+			image.set_pixel(fx + 2, fy + 1, speck)
+	_amber_texture = ImageTexture.create_from_image(image)
+	return _amber_texture
 
 
 ## Queue a portrait render for a shown scanned row that
