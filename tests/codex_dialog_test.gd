@@ -3,8 +3,10 @@ extends Node
 ## (2026-12-22, after the immersion landing): entries
 ## carry scanned vs known-by-hand state, a used entry
 ## never leaks the real name, state filter toggles
-## show one state at a time, and the dialog toggles
-## shut by its own door plus Close X / Esc law.
+## show one state at a time, scanned entries seat an
+## amber-framed portrait (by-hand stays grey, no scan
+## count anywhere), and the dialog toggles shut by
+## its own door plus Close X / Esc law.
 ## Run: godot --headless --path . \
 ##   res://tests/codex_dialog_test.tscn
 
@@ -42,6 +44,15 @@ func _label_texts(root: Node) -> Array[String]:
 	return texts
 
 
+func _portrait_count(root: Node) -> int:
+	var found := 0
+	for child: Node in root.get_children():
+		if child.name == "CodexPortrait":
+			found += 1
+		found += _portrait_count(child)
+	return found
+
+
 func _ready() -> void:
 	var panel := BioForgeCodexPanel.new()
 	add_child(panel)
@@ -58,6 +69,13 @@ func _ready() -> void:
 
 	# One scanned, one used-only, one both (scanned page
 	# carries it, no duplicate used row), one structure.
+	# Portraits pre-seeded so the seat check is exact;
+	# the structure has no body and keeps its icon, the
+	# by-hand entry earns no portrait.
+	var shot := ImageTexture.create_from_image(
+		Image.create(8, 8, false, Image.FORMAT_RGBA8))
+	panel.portraits["lantern_fern"] = shot
+	panel.portraits["ribbon_moss"] = shot
 	panel.refresh(
 		{"lantern_fern": 2, "ribbon_moss": 1,
 			"iris_slit_door": 1},
@@ -79,8 +97,8 @@ func _ready() -> void:
 				.contains("pale bulb")
 			and String(scanned_row["line"])
 				.contains("lit bulb"))
-	_check("scanned entry keeps count",
-		int(scanned_row["count"]) == 2)
+	_check("scanned entry carries no count",
+		not scanned_row.has("count"))
 	var used_row: Dictionary = by_id["meadow_clover"]
 	_check("used entry is known by hand",
 		String(used_row["state"]) == "used"
@@ -111,6 +129,14 @@ func _ready() -> void:
 		page.contains("known by hand"))
 	_check("page never leaks used real name",
 		not page.contains("Meadow Clover"))
+	_check("page shows no scan count",
+		not page.contains("scanned 2")
+			and not page.contains("×"))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check("scanned entries seat portraits, by-hand grey",
+		_portrait_count(panel) == 2,
+		str(_portrait_count(panel)))
 
 	# State filter toggles.
 	var used_button: Button = _find_button(

@@ -7,9 +7,12 @@ extends PanelContainer
 ## Entries carry the hand-name knowing state Jonah has
 ## actually earned, never more:
 ##   scanned — the scanner named it: real name on top,
-##     the scanned identity line under it, and Jonah's
-##     first grey name kept small underneath ("first
-##     called: …").
+##     the scanned identity line under it, Jonah's first
+##     grey name kept small underneath ("first called:
+##     …"), and a little amber-framed portrait beside
+##     the entry — a kept memory of the thing scanned
+##     (Adam, 2026-12-22). No scan count: scanning once
+##     earns the name.
 ##   used — known by hand, not yet scanned: the grey
 ##     first name is the entry title and the used line
 ##     (what it does in the hand) is all the page knows.
@@ -40,6 +43,23 @@ var _codex: Dictionary = {}
 var _used: Dictionary = {}
 var _search := ""
 var _state_filter := STATE_ALL
+
+## Species portraits (id -> Texture2D): a little
+## screenshot of the thing scanned, seated beside its
+## entry (Adam, 2026-12-22). Rendered on demand from
+## the species' real body parts (flora/fauna builders)
+## and cached for the session — no save change, works
+## for old saves, always matches current dress. Scanned
+## rows only — by-hand entries keep the grey icon, the
+## portrait is part of what the scanner earns. Missing
+## portrait (structure, render failure) falls back to
+## the icon, never a hole.
+var portraits: Dictionary = {}
+var _portrait_queue: Array[String] = []
+var _portrait_failed: Dictionary = {}
+var _portrait_busy := false
+
+const PORTRAIT_SIZE := 256
 
 var _summary_label: Label
 var _list_box: VBoxContainer
@@ -132,8 +152,8 @@ func _ready() -> void:
 
 ## Main hands the live records in on open, after every
 ## scan, and after a harvest teaches the hand — codex
-## scan counts plus the used-by-hand set. Both ride
-## optional save fields; no format bump.
+## scanned set (presence only) plus the used-by-hand
+## set. Both ride optional save fields; no format bump.
 func refresh(codex: Dictionary,
 		used: Dictionary = {}) -> void:
 	_codex = codex.duplicate()
@@ -189,7 +209,10 @@ func state_filter() -> String:
 ## Every entry Jonah has earned a page for, scanned
 ## pages first, alphabetical inside each state. Row:
 ## {id, state, name, kind, detail, line, first_name,
-## count, face, accent}. A used row's name is the grey
+## face, accent}. Scan counts stay in the save data
+## as presence only; the page never shows a count —
+## scanning once earns the name (Adam, 2026-12-22).
+## A used row's name is the grey
 ## first name — the real name is not in the row at all,
 ## so no render path can leak it early.
 func entries() -> Array[Dictionary]:
@@ -198,7 +221,7 @@ func entries() -> Array[Dictionary]:
 		var count := int(_codex[key])
 		if count <= 0:
 			continue
-		rows.append(_scanned_row(key, count))
+		rows.append(_scanned_row(key))
 	for key: String in _used.keys():
 		if not bool(_used[key]):
 			continue
@@ -220,7 +243,7 @@ func entries() -> Array[Dictionary]:
 	return rows
 
 
-func _scanned_row(key: String, count: int) -> Dictionary:
+func _scanned_row(key: String) -> Dictionary:
 	var hand := BioForgeHandNames.row_of(key)
 	var first_name := ""
 	var line := ""
@@ -232,7 +255,7 @@ func _scanned_row(key: String, count: int) -> Dictionary:
 	var fauna := BioForgeSpeciesData.fauna_def(key)
 	var row := {
 		"id": key, "state": STATE_SCANNED,
-		"count": count, "first_name": first_name,
+		"first_name": first_name,
 		"line": line,
 	}
 	if not flora.is_empty():
@@ -264,7 +287,7 @@ func _used_row(key: String) -> Dictionary:
 		return {} # no hand name, no page to keep yet
 	var flora := BioForgeSpeciesData.flora_def(key)
 	return {
-		"id": key, "state": STATE_USED, "count": 0,
+		"id": key, "state": STATE_USED,
 		"name": String(hand["seen"]) + " "
 			+ String(hand["place"]),
 		"kind": "known by hand",
@@ -309,6 +332,7 @@ func _render() -> void:
 			continue
 		shown += 1
 		_list_box.add_child(_row_label(row))
+		_queue_portrait(row)
 	if shown == 0:
 		var empty := Label.new()
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -338,20 +362,49 @@ func _row_matches(row: Dictionary, needle: String) -> bool:
 func _row_label(row: Dictionary) -> HBoxContainer:
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
-	var face := TextureRect.new()
-	face.texture = BioForgeHudIcons.icon(
-		String(row["face"]), row["accent"])
-	face.custom_minimum_size = Vector2(26, 26)
-	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	face.stretch_mode = \
-		TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	box.add_child(face)
+	var portrait: Texture2D = portraits.get(
+		String(row["id"]), null) as Texture2D
+	if String(row["state"]) == STATE_SCANNED \
+			and portrait != null:
+		# Amber-kept frame: the portrait is a memory
+		# the scanner earned, not decoration.
+		var frame := PanelContainer.new()
+		var frame_style := StyleBoxFlat.new()
+		frame_style.bg_color = Color(0.10, 0.08, 0.04)
+		frame_style.border_color = \
+			Color(0.85, 0.62, 0.25, 0.9)
+		frame_style.set_border_width_all(2)
+		frame_style.set_corner_radius_all(6)
+		frame_style.set_content_margin_all(2.0)
+		frame.add_theme_stylebox_override(
+			"panel", frame_style)
+		var shot := TextureRect.new()
+		shot.name = "CodexPortrait"
+		shot.texture = portrait
+		shot.custom_minimum_size = Vector2(84, 84)
+		shot.expand_mode = \
+			TextureRect.EXPAND_IGNORE_SIZE
+		shot.stretch_mode = \
+			TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		shot.clip_contents = true
+		frame.add_child(shot)
+		box.add_child(frame)
+	else:
+		var face := TextureRect.new()
+		face.texture = BioForgeHudIcons.icon(
+			String(row["face"]), row["accent"])
+		face.custom_minimum_size = Vector2(26, 26)
+		face.expand_mode = \
+			TextureRect.EXPAND_IGNORE_SIZE
+		face.stretch_mode = \
+			TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		box.add_child(face)
 	var label := Label.new()
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if String(row["state"]) == STATE_SCANNED:
-		label.text = "%s · %s · %s · scanned %d×" % [
+		label.text = "%s · %s · %s · scanned" % [
 			String(row["name"]), String(row["kind"]),
-			String(row["detail"]), int(row["count"])]
+			String(row["detail"])]
 		if not String(row["line"]).is_empty():
 			label.text += "\n" + String(row["line"])
 		if not String(row["first_name"]).is_empty():
@@ -371,6 +424,197 @@ func _row_label(row: Dictionary) -> HBoxContainer:
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(label)
 	return box
+
+
+## Queue a portrait render for a shown scanned row that
+## has none yet. Only shown rows queue, so search/filter
+## never renders the whole census; the drain is
+## sequential and the page re-renders once it empties.
+func _queue_portrait(row: Dictionary) -> void:
+	if String(row["state"]) != STATE_SCANNED:
+		return
+	var species_id := String(row["id"])
+	if portraits.has(species_id) \
+			or _portrait_failed.has(species_id) \
+			or species_id in _portrait_queue:
+		return
+	_portrait_queue.append(species_id)
+	if not _portrait_busy:
+		_portrait_busy = true
+		_drain_portraits.call_deferred()
+
+
+func _drain_portraits() -> void:
+	while not _portrait_queue.is_empty():
+		var species_id: String = _portrait_queue.pop_front()
+		var portrait: Texture2D = \
+			await _render_portrait(species_id)
+		if portrait != null:
+			portraits[species_id] = portrait
+		else:
+			_portrait_failed[species_id] = true
+	_portrait_busy = false
+	if visible and is_inside_tree():
+		_render()
+
+
+## Render one species from its real body parts in a
+## small viewport of its own — the kept screenshot.
+## Flora and fauna share the part-row format; a species
+## with no body (structures) returns null and the row
+## keeps its icon.
+func _render_portrait(species_id: String) -> Texture2D:
+	var body: Dictionary = \
+		BioForgeFloraBuilder.body_for(species_id)
+	if body.is_empty():
+		body = BioForgeBodyBuilder.body_for(species_id)
+	var parts: Array = body.get("parts", [])
+	if parts.is_empty() or not is_inside_tree():
+		return null
+	var bounds := _parts_bounds(parts)
+	var centre: Vector3 = bounds.get_center()
+	var radius: float = maxf(bounds.size.length() * 0.5, 0.25)
+	var view := SubViewport.new()
+	view.size = Vector2i(PORTRAIT_SIZE, PORTRAIT_SIZE)
+	view.own_world_3d = true
+	view.render_target_update_mode = \
+		SubViewport.UPDATE_ALWAYS
+	add_child(view)
+	var world := Node3D.new()
+	view.add_child(world)
+	var env := WorldEnvironment.new()
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Color(0.07, 0.13, 0.10)
+	environment.ambient_light_source = \
+		Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color(0.75, 0.85, 0.78)
+	environment.ambient_light_energy = 0.7
+	env.environment = environment
+	world.add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-50, -35, 0)
+	sun.light_energy = 1.1
+	world.add_child(sun)
+	var ground := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	var ground_radius: float = maxf(
+		maxf(bounds.size.x, bounds.size.z) * 0.75, 0.4)
+	disc.top_radius = ground_radius
+	disc.bottom_radius = ground_radius
+	disc.height = 0.06
+	disc.radial_segments = 28
+	ground.mesh = disc
+	ground.position = Vector3(
+		centre.x, bounds.position.y - 0.03, centre.z)
+	ground.material_override = _portrait_material(
+		Color.html("2c4a34"), Color.BLACK, 0.0, 1.0)
+	world.add_child(ground)
+	for part: Dictionary in parts:
+		var instance := MeshInstance3D.new()
+		instance.mesh = _portrait_mesh(String(part["shape"]))
+		instance.transform = BioForgeBodyBuilder \
+			.part_transform(part, Vector3.ZERO,
+				Basis.IDENTITY, 0.0)
+		instance.material_override = _portrait_material(
+			part["color"], part["emissive"],
+			float(part["emissive_intensity"]),
+			float(part["alpha"]),
+			String(part["shape"]) == "plane")
+		world.add_child(instance)
+	var camera := Camera3D.new()
+	camera.fov = 50.0
+	var distance: float = radius / tan(deg_to_rad(25.0)) * 1.25
+	camera.position = centre + Vector3(0.55, 0.38, 1.0) \
+		.normalized() * distance
+	camera.far = distance + radius * 4.0 + 10.0
+	world.add_child(camera)
+	camera.look_at(centre, Vector3.UP)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var image: Image = view.get_texture().get_image()
+	view.queue_free()
+	if image == null or image.is_empty():
+		return null
+	return ImageTexture.create_from_image(image)
+
+
+func _parts_bounds(parts: Array) -> AABB:
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	for part: Dictionary in parts:
+		var half: Vector3 = (part["extents"] as Vector3) * 0.5
+		var basis: Basis = part["basis"]
+		var reach := Vector3(
+			absf(basis.x.x) * half.x + absf(basis.y.x) * half.y
+				+ absf(basis.z.x) * half.z,
+			absf(basis.x.y) * half.x + absf(basis.y.y) * half.y
+				+ absf(basis.z.y) * half.z,
+			absf(basis.x.z) * half.x + absf(basis.y.z) * half.y
+				+ absf(basis.z.z) * half.z)
+		var pos: Vector3 = part["pos"]
+		lo = lo.min(pos - reach)
+		hi = hi.max(pos + reach)
+	return AABB(lo, hi - lo)
+
+
+## Unit meshes matching world_view's shape buckets, so
+## the portrait wears the same dress as the world.
+func _portrait_mesh(shape: String) -> Mesh:
+	if shape == "sphere":
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.5
+		sphere.height = 1.0
+		sphere.radial_segments = 24
+		sphere.rings = 12
+		return sphere
+	if shape == "cone":
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = 0.5
+		cone.height = 1.0
+		cone.radial_segments = 16
+		return cone
+	if shape == "box":
+		var box := BoxMesh.new()
+		box.size = Vector3.ONE
+		return box
+	if shape == "torus":
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.36
+		torus.outer_radius = 0.5
+		return torus
+	if shape == "plane":
+		var quad := QuadMesh.new()
+		quad.size = Vector2.ONE
+		return quad
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = 0.5
+	cylinder.bottom_radius = 0.5
+	cylinder.height = 1.0
+	cylinder.radial_segments = 16
+	return cylinder
+
+
+func _portrait_material(albedo: Color, emissive: Color,
+		energy: float, alpha: float,
+		double_sided: bool = false) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	var colour := albedo
+	colour.a = alpha
+	material.albedo_color = colour
+	material.roughness = 0.85
+	if alpha < 0.999:
+		material.transparency = \
+			BaseMaterial3D.TRANSPARENCY_ALPHA
+	if double_sided:
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if energy > 0.0:
+		material.emission_enabled = true
+		material.emission = emissive
+		material.emission_energy_multiplier = energy
+	return material
 
 
 func _biome_words(def: Dictionary) -> String:
