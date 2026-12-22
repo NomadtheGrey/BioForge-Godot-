@@ -127,11 +127,11 @@ func set_snapshot(snapshot: Dictionary) -> void:
 				_remembered.pop_front()
 	visible = not snapshot.is_empty()
 	if _header != null:
-		# Short seat-names: the mini buttons own the right
-		# of the header, a long title slides under them.
-		_header.text = "LOUPE" if _loupe else \
-			(("RADAR" if _mode == "radar" else "SURVEY") \
-			if _expanded else "")
+		# No tool name in the header (Adam/Buffy
+		# 2026-12-22): Jonah knows he is holding the
+		# loupe up because he is holding it up. A label
+		# like LOUPE/RADAR is device language, not his.
+		_header.text = ""
 		_footer.text = _hover_text if not _hover_text.is_empty() \
 			else String(snapshot.get("footer", ""))
 	queue_redraw()
@@ -155,7 +155,7 @@ func set_loupe(on: bool) -> void:
 	_loupe = on
 	_apply_size()
 	if not _snapshot.is_empty():
-		set_snapshot(_snapshot) # header seat follows
+		set_snapshot(_snapshot) # size/reach follow
 	queue_redraw()
 
 
@@ -280,15 +280,18 @@ func _draw() -> void:
 		var dir := Vector2(-px, -pz).normalized()
 		var point := center + dir * (rect.size.x * 0.5 - 10.0)
 		_arrow(point, dir, 8.0, Color(0.98, 0.75, 0.25))
-	# The player: facing arrow at centre (radar) or true
-	# position (world).
+	# The player: a plain amber dot at centre (radar)
+	# or true position (world). No player arrow and no
+	# screen-white (Adam/Buffy 2026-12-22): the map is
+	# north-up and landmarks orient Jonah; facing only
+	# drifts the amber floaters while the loupe is held.
 	var facing: Vector2 = _snapshot.get("facing",
 		Vector2(0, -1))
 	var player_point := center if _mode == "radar" \
 		else _to_map(px, pz)
-	_arrow(player_point, facing.normalized(), 10.0,
-		Color.WHITE)
-	draw_circle(player_point, 3.0, Color.WHITE)
+	draw_circle(player_point, 3.5, amber)
+	draw_arc(player_point, 5.5, 0.0, TAU, 24,
+		Color(amber, 0.55), 1.0)
 	if _loupe:
 		_draw_amber_lens(rect, facing)
 
