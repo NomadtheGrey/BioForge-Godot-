@@ -12,11 +12,37 @@ extends Control
 ## only a nearest-ping text label. This panel is that
 ## promise kept. Main feeds a plain snapshot; drawing is
 ## this panel's whole job (separation of concerns).
+##
+## Loupe pass (2026-12-22, Adam: minimap "looks techy";
+## biological grammar — membranes for surfaces, veins for
+## life, amber remembers): the flat cyan rings become a
+## dark membrane with amber growth rings and vein spokes;
+## where Jonah has walked this session stays as fading
+## amber memory dots; north is an amber bone-tick + N on
+## the rim (map stays north-up). Holding Tab — or pressing
+## and holding the map itself — flips the goggles loupe
+## down: the panel grows and sees farther until released.
+## Memory is session-only; persisting it in the save is a
+## separate pin (no save-format change here).
+##
+## Amber material pass (2026-12-22, Adam: polished amber
+## is a jewel, not a colour; flow bands sell it; tiny
+## floaters, not literal bugs): while the loupe is held,
+## the map is seen THROUGH amber — honey-deep rim, flow
+## bands curving inside the material, tiny floaters at
+## two depths drifting against the north-up map as Jonah
+## turns his head (near drift more than deep), and a
+## specular crescent. Centre stays clear so marks read.
+## Numbers are the shelved slider recipe's "Kept memory"
+## preset (depth 55, polish 68, flow 46, edge 58,
+## trapped 56, drift 48), DRAFT until Adam pins.
 
 var _snapshot: Dictionary = {}
 var _mode := "radar" # radar | world
 var _show_flora := false
 var _expanded := false
+var _loupe := false # hold-to-look, release to lower
+var _remembered: Array[Vector2] = [] # amber memory trail
 var _header: Label
 var _footer: Label
 var _hover_text := ""
@@ -74,7 +100,7 @@ func _mini_button(text: String, slot: int,
 
 
 func _apply_size() -> void:
-	var side := 248.0 if _expanded else 184.0
+	var side := 372.0 if _loupe else (248.0 if _expanded else 184.0)
 	size = Vector2(side, side + HEADER_H + FOOTER_H)
 	if _footer != null:
 		_footer.position = Vector2(10, size.y - FOOTER_H + 3.0)
@@ -87,10 +113,25 @@ func _apply_size() -> void:
 ## {x, z, label, color}, footer text (nearest ping).
 func set_snapshot(snapshot: Dictionary) -> void:
 	_snapshot = snapshot
+	# Amber remembers: one memory dot per 2.5 m walked
+	# (the build cell), capped so a long session stays
+	# a trail, not a flood.
+	if not snapshot.is_empty():
+		var here := Vector2(
+			float(snapshot.get("player_x", 0.0)),
+			float(snapshot.get("player_z", 0.0)))
+		if _remembered.is_empty() \
+				or _remembered[-1].distance_to(here) >= 2.5:
+			_remembered.append(here)
+			if _remembered.size() > 400:
+				_remembered.pop_front()
 	visible = not snapshot.is_empty()
 	if _header != null:
-		_header.text = "PRISMATIC RADAR" if _mode == "radar" \
-			else "VERGE SURVEY"
+		# Short seat-names: the mini buttons own the right
+		# of the header, a long title slides under them.
+		_header.text = "LOUPE" if _loupe else \
+			(("RADAR" if _mode == "radar" else "SURVEY") \
+			if _expanded else "")
 		_footer.text = _hover_text if not _hover_text.is_empty() \
 			else String(snapshot.get("footer", ""))
 	queue_redraw()
@@ -102,7 +143,42 @@ func _map_rect() -> Rect2:
 
 
 func _radius() -> float:
-	return 40.0 if _expanded else 25.0
+	# The loupe sees farther, not just bigger.
+	return 55.0 if _loupe else (40.0 if _expanded else 25.0)
+
+
+## Hold-to-look: Tab held (or map pressed) flips the
+## loupe down; releasing lowers it. Typing keeps Tab.
+func set_loupe(on: bool) -> void:
+	if on == _loupe:
+		return
+	_loupe = on
+	_apply_size()
+	if not _snapshot.is_empty():
+		set_snapshot(_snapshot) # header seat follows
+	queue_redraw()
+
+
+func is_loupe() -> bool:
+	return _loupe
+
+
+func remembered_count() -> int:
+	return _remembered.size()
+
+
+func _input(event: InputEvent) -> void:
+	if not visible or _snapshot.is_empty():
+		return
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		if key.keycode != KEY_TAB or key.echo:
+			return
+		var focus := get_viewport().gui_get_focus_owner()
+		if focus is LineEdit or focus is TextEdit:
+			return
+		set_loupe(key.pressed)
+		get_viewport().set_input_as_handled()
 
 
 ## World XZ -> map point. Radar: player-centred, radius
@@ -126,29 +202,54 @@ func _draw() -> void:
 	if _snapshot.is_empty():
 		return
 	var rect := _map_rect()
+	# Membrane, not a screen: dark grown surface, amber
+	# growth rings, vein spokes wandering off centre.
 	draw_rect(Rect2(Vector2.ZERO, size),
-		Color(0.02, 0.05, 0.08, 0.88))
-	draw_rect(rect, Color(0.03, 0.10, 0.13, 0.95))
+		Color(0.05, 0.07, 0.03, 0.92))
+	draw_rect(rect, Color(0.09, 0.14, 0.06, 0.97))
 	var center := rect.get_center()
-	# Range rings + cross (radar) / zone border (world).
+	var amber := Color(0.98, 0.72, 0.25)
 	if _mode == "radar":
 		for frac: float in [0.33, 0.66, 1.0]:
 			draw_arc(center, rect.size.x * 0.5 * frac,
-				0.0, TAU, 48, Color(0.20, 0.75, 0.85, 0.35),
-				1.0)
-		draw_line(Vector2(center.x, rect.position.y),
-			Vector2(center.x, rect.position.y + rect.size.y),
-			Color(0.20, 0.75, 0.85, 0.18), 1.0)
-		draw_line(Vector2(rect.position.x, center.y),
-			Vector2(rect.position.x + rect.size.x, center.y),
-			Color(0.20, 0.75, 0.85, 0.18), 1.0)
+				0.0, TAU, 64,
+				Color(amber, 0.28 if frac < 1.0 else 0.55),
+				1.5 if frac == 1.0 else 1.0)
+		# Vein spokes: deterministic wander, twigs fainter
+		# than trunks (branch-depth pulse language, still).
+		for spoke: int in range(7):
+			var ang := TAU * float(spoke) / 7.0 + 0.4
+			var prev := center
+			for step: int in range(1, 6):
+				var frac := float(step) / 5.0
+				var wobble := sin(float(spoke * 7 + step * 3)) \
+					* 0.16 * frac
+				var point := center + Vector2.from_angle(
+					ang + wobble) * rect.size.x * 0.5 * frac
+				draw_line(prev, point,
+					Color(amber, 0.30 - 0.03 * float(step)),
+					1.5)
+				prev = point
 	if _mode == "world":
 		draw_rect(rect.grow(-2.0),
-			Color(0.20, 0.75, 0.85, 0.5), false, 1.5)
+			Color(amber, 0.55), false, 1.5)
+	# Amber remembers: the walked trail, older = fainter.
+	for i: int in range(_remembered.size()):
+		var age := float(i + 1) / float(_remembered.size())
+		var point := _to_map(_remembered[i].x,
+			_remembered[i].y)
+		if rect.grow(2.0).has_point(point):
+			draw_circle(point, 2.5,
+				Color(amber, 0.15 + 0.55 * age))
+	# North: amber bone-tick + N riding the top rim.
+	# The map is north-up; the tick is the promise.
+	var north := Vector2(center.x, rect.position.y + 4.0)
+	draw_colored_polygon(PackedVector2Array([
+		north + Vector2(0, -2), north + Vector2(5, 9),
+		north + Vector2(-5, 9)]), amber)
 	draw_string(get_theme_default_font(),
-		rect.position + Vector2(rect.size.x * 0.5 - 4.0, 16.0),
-		"N", HORIZONTAL_ALIGNMENT_LEFT, -1, 15,
-		Color(0.55, 0.95, 1.0))
+		north + Vector2(-4.5, 24.0),
+		"N", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, amber)
 	# Dots: flora (toggle), structures, fauna.
 	if _show_flora:
 		for row: Dictionary in _snapshot.get("flora", []):
@@ -188,6 +289,65 @@ func _draw() -> void:
 	_arrow(player_point, facing.normalized(), 10.0,
 		Color.WHITE)
 	draw_circle(player_point, 3.0, Color.WHITE)
+	if _loupe:
+		_draw_amber_lens(rect, facing)
+
+
+## The amber lens itself, drawn over the map only while
+## the loupe is held: the map is north-up and still, the
+## material over it has thickness. Deterministic layout
+## (seeded by index) so floaters are the same old life
+## every time Jonah looks, not fresh noise.
+func _draw_amber_lens(rect: Rect2, facing: Vector2) -> void:
+	var center := rect.get_center()
+	var radius := rect.size.x * 0.5
+	# Honey rim: concentric amber deepening to the edge,
+	# clear centre (edge thickness 58, depth 55).
+	for ring: int in range(6):
+		var frac := 1.0 - float(ring) * 0.045
+		draw_arc(center, radius * frac, 0.0, TAU, 72,
+			Color(0.92, 0.60, 0.16, 0.16 - 0.02 * float(ring)),
+			radius * 0.035)
+	# Flow bands: resin currents curving through the
+	# material (flow 46) — without these it is just a
+	# yellow tint; with them, amber that flowed and set.
+	for band: int in range(5):
+		var seed := float(band) * 1.7
+		var prev := center + Vector2(-radius, radius * (0.55 - 0.28 * float(band)))
+		for step: int in range(1, 25):
+			var t := float(step) / 24.0
+			var point := center + Vector2(
+				-radius + 2.0 * radius * t,
+				radius * (0.55 - 0.28 * float(band))
+					+ sin(t * 5.0 + seed) * radius * 0.10)
+			if point.distance_to(center) < radius:
+				draw_line(prev, point,
+					Color(0.98, 0.72, 0.25, 0.07), 9.0)
+				draw_line(prev, point,
+					Color(0.70, 0.42, 0.08, 0.05), 3.0)
+			prev = point
+	# Tiny floaters at two depths (trapped 56): specks,
+	# fibres, bubbles — old life sensed, not identified.
+	# Head-turn parallax (drift 48): near floaters drift
+	# more against the still map than deep ones.
+	var drift := facing.normalized() * radius * 0.035
+	for i: int in range(46):
+		var ang := fmod(float(i) * 2.39996, TAU)
+		var dist := radius * (0.15 + 0.78 * fmod(float(i) * 0.61803, 1.0))
+		var near := i % 3 == 0
+		var point := center + Vector2.from_angle(ang) * dist \
+			+ drift * (1.0 if near else 0.35)
+		if point.distance_to(center) > radius - 6.0:
+			continue
+		if near:
+			draw_circle(point, 2.2, Color(0.45, 0.28, 0.06, 0.55))
+			draw_line(point, point + Vector2(5, 2),
+				Color(0.45, 0.28, 0.06, 0.35), 1.0)
+		else:
+			draw_circle(point, 1.4, Color(0.60, 0.40, 0.12, 0.35))
+	# Specular crescent (polish 68): light on the jewel.
+	draw_arc(center, radius * 0.92, PI * 1.05, PI * 1.45,
+		32, Color(1.0, 0.95, 0.80, 0.35), 4.0)
 
 
 func _dot(row: Dictionary, color: Color,
@@ -220,6 +380,12 @@ func _arrow(point: Vector2, dir: Vector2, length: float,
 
 ## Hover names the nearest ping/dot (web hoveredEntity).
 func _gui_input(event: InputEvent) -> void:
+	# Press and hold the map: loupe down while held
+	# (touch parity with holding Tab).
+	if event is InputEventMouseButton:
+		var button := event as InputEventMouseButton
+		if button.button_index == MOUSE_BUTTON_LEFT:
+			set_loupe(button.pressed)
 	if event is InputEventMouseMotion:
 		var mouse := (event as InputEventMouseMotion).position
 		var best := ""
