@@ -485,7 +485,9 @@ func _step_viewmodel(delta: float) -> void:
 		or _hud.tutorial_panel.is_open() \
 		or _hud.quest_panel.is_open() \
 		or _hud.multiplayer_panel.is_open() \
-		or _options_panel.is_open()
+		or _options_panel.is_open() \
+		or _live_panel.is_open() \
+		or _playtest_panel.is_open()
 	_viewmodel.set_menu_hidden(menu_open)
 	if menu_open:
 		return
@@ -558,6 +560,9 @@ func _watch_doors(structures: Array) -> void:
 				_player.global_position.z))
 		if was <= 0.1 and openness > 0.1 and dist < 6.0:
 			_audio.verbs.play("door_open")
+		# Arrival iris: closed, not locked (Adam pin).
+		if id == "struct_start_door" and dist < 2.5:
+			_immersion_toast("iris")
 
 
 ## Ring a queued warning (P6): distance/pan/brightness
@@ -624,10 +629,16 @@ func _any_dialog_open() -> bool:
 
 ## The control-locking subset: while one of these stands,
 ## closing another dialog must not hand movement back.
+## Tutorial (gated steps are done with it up) and pouch
+## (a glance card) are the deliberate non-modals; every
+## other dialog locks movement while it stands, so WASD
+## never walks the player while typing in its fields.
 func _modal_dialog_open() -> bool:
 	return _playtest_panel.is_open() \
 		or _live_panel.is_open() \
 		or _options_panel.is_open() \
+		or _hud.multiplayer_panel.is_open() \
+		or _hud.quest_panel.is_open() \
 		or _hud.codex_panel.is_open() \
 		or _hud.forge_panel.is_open() \
 		or _hud.base_panel.is_open()
@@ -659,11 +670,11 @@ func _close_top_dialog() -> bool:
 	if _hud.codex_panel.is_open():
 		_hud.codex_panel.close()
 		return true
-	if _hud.forge_panel.is_open():
-		_hud.forge_panel.close()
-		return true
 	if _hud.base_panel.is_open():
 		_hud.base_panel.close()
+		return true
+	if _hud.forge_panel.is_open():
+		_hud.forge_panel.close()
 		return true
 	if _hud.pouch_open():
 		_hud.close_pouch()
@@ -697,14 +708,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			_hud.set_status("Sound — Master " \
 				+ ("on." if master_on else "off. Silence, whole."))
 			get_viewport().set_input_as_handled()
-		if key.pressed and not key.echo and key.keycode == KEY_I:
+		if key.pressed and not key.echo and not typing \
+				and key.keycode == KEY_I \
+				and (_started or _hud.pouch_open()):
 			_hud.toggle_pouch()
 			get_viewport().set_input_as_handled()
 		if key.pressed and not key.echo and not typing \
 				and key.keycode == KEY_Q:
 			_toggle_quests()
 			get_viewport().set_input_as_handled()
-		if key.pressed and not key.echo and key.keycode == KEY_B:
+		if key.pressed and not key.echo and not typing \
+				and key.keycode == KEY_B:
 			_toggle_forge()
 			get_viewport().set_input_as_handled()
 		# C opens the Codex (web useGameInput); the scanner
@@ -725,10 +739,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				and key.keycode == KEY_QUOTELEFT:
 			_toggle_playtest()
 			get_viewport().set_input_as_handled()
-		# Tools 1-7 (web toolKeyMap).
+		# Tools 1-7: keys follow need (Adam 2026-12-21) —
+		# a key wakes only what the hand has grown into;
+		# locked slots have no key and no refusal card.
 		if key.pressed and not key.echo \
 				and key.keycode >= KEY_1 and key.keycode <= KEY_7:
-			_select_tool_index(key.keycode - KEY_1)
+			var woken := BioForgeImmersion.tool_for_key(
+				key.keycode - KEY_1 + 1, _tools, _inventory)
+			if not woken.is_empty():
+				_select_tool_index(
+					BioForgeTools.SLOTS.find(
+						BioForgeTools.SLOTS.filter(
+							func(slot: Array) -> bool:
+								return String(slot[0]) == woken)[0]))
 			get_viewport().set_input_as_handled()
 		# CTRL+Up/Down cycles the Left Hand (web; Down
 		# forward, Up back) and never walks or loads.
@@ -1590,6 +1613,8 @@ func _work_interact() -> void:
 		{"flora": String(result.get("species", ""))},
 		_now_ms())
 	_hud.tutorial_panel.note_fact("harvest")
+	# Used tier: learned by hand (Adam 2026-12-21).
+	_tools.used[String(result.get("species", ""))] = true
 	_hud.set_status("Harvest Successful — Collected "
 		+ ", ".join(names)
 		+ " — gathered non-lethally; the plant stays rooted "
@@ -1623,6 +1648,28 @@ func _select_tool_index(index: int) -> void:
 	_builder_special = {}
 	_refresh_tools()
 	_refresh_blueprint()
+
+
+## Hand-sensation toasts (Adam 2026-12-21): need
+## moments the body can feel, retiring per module.
+## Checked on tool refresh; each speaks once a world.
+func _immersion_toast(need: String) -> void:
+	var line := BioForgeImmersion.toast_for(
+		need, _tools, _inventory, _tools.toasts_seen)
+	if line.is_empty():
+		return
+	_tools.toasts_seen[need] = true
+	_hud.show_toast(line)
+
+
+## Garment failure (Adam 2026-12-21): when a grown
+## piece answers a need, the Earth garment it replaces
+## fails once, in words, no timer or checklist.
+func _garment_fails(need: String) -> void:
+	var line := BioForgeImmersion.fail_garment(
+		need, _equipment.garments)
+	if not line.is_empty():
+		_hud.show_toast(line)
 
 
 ## Tool bar render: active lit, locked dimmed, readout
@@ -1732,6 +1779,37 @@ func _hud_tool_info(drawn: Dictionary) -> Dictionary:
 			tiers[index] = "Gauntlet module · Tier 1"
 	var info := {"badges": badges, "extras": extras,
 		"tiers": tiers}
+	# Immersion: wake order + need keys for the hotbar.
+	var visible_order: Array = []
+	var keys := {}
+	for tool_id: String in BioForgeImmersion.visible_tools(
+			_tools, _inventory):
+		for index in range(BioForgeTools.SLOTS.size()):
+			if BioForgeTools.tool_at(index) == tool_id:
+				visible_order.append(index)
+				keys[index] = BioForgeImmersion.key_for(
+					tool_id, _tools, _inventory)
+	# Need moments, felt not listed: seed in hand with
+	# no planter, unnamed life near with no scanner.
+	if not _inventory.has("gauntlet_planter_module") \
+			and not _tools.seed_stock(_inventory).is_empty():
+		_immersion_toast("planter")
+	if not _harvest_target.is_empty():
+		_immersion_toast("scanner")
+	# Garments fail when the grown answer exists.
+	if _inventory.has("gauntlet_scanner_module"):
+		_garment_fails("know")
+	if _inventory.has("quicksteps"):
+		_garment_fails("move")
+	if not _equipment.held_shield().is_empty():
+		_garment_fails("ward")
+	info["visible_order"] = visible_order
+	info["keys"] = keys
+	# Hand-name knowing state for harvest labels.
+	_world.knowing_codex = _tools.codex
+	_world.knowing_used = _tools.used
+	_world.scanner_owned = _inventory.has(
+		"gauntlet_scanner_module")
 	if not drawn.is_empty():
 		var weapon_name := String(BioForgeItemData
 			.def_of(String(drawn["item_id"]))
@@ -2266,10 +2344,11 @@ func _update_zone_label(coords: Vector2i) -> void:
 ## E at a station). Opening releases mouse capture and
 ## rests movement keys; the world keeps living.
 func _toggle_forge() -> void:
-	if _world.base_office.carrying() or _hud.base_panel.is_open():
-		return
 	if _hud.forge_panel.is_open():
 		_hud.forge_panel.close()
+		return
+	if not _started or _world.base_office.carrying() \
+			or _hud.base_panel.is_open():
 		return
 	_open_forge()
 
@@ -2281,7 +2360,8 @@ func _toggle_codex() -> void:
 	if _hud.codex_panel.is_open():
 		_hud.codex_panel.close()
 		return
-	if _hud.forge_panel.is_open() or _hud.base_panel.is_open():
+	if not _started or _hud.forge_panel.is_open() \
+			or _hud.base_panel.is_open():
 		return
 	_hud.codex_panel.refresh(_tools.codex)
 	_hud.codex_panel.open()
@@ -2302,6 +2382,8 @@ func _on_codex_closed() -> void:
 func _toggle_tutorial() -> void:
 	if _hud.tutorial_panel.is_open():
 		_hud.tutorial_panel.close()
+		return
+	if not _started:
 		return
 	_hud.tutorial_panel.open_help()
 	_player.set_look_captured(false)
@@ -2490,9 +2572,12 @@ func _toggle_quests() -> void:
 	if _hud.quest_panel.is_open():
 		_hud.quest_panel.close()
 		return
+	if not _started:
+		return
 	_refresh_quests(false)
 	_hud.quest_panel.open()
 	_hud.tutorial_panel.note_fact("openQuests")
+	_player.controls_locked = true
 	_player.set_look_captured(false)
 
 
@@ -2500,6 +2585,8 @@ func _toggle_quests() -> void:
 ## either hands the look back only when no other dialog
 ## still needs the mouse.
 func _on_quest_closed() -> void:
+	if _started and not _modal_dialog_open():
+		_player.controls_locked = false
 	if _started and not _any_dialog_open():
 		_player.set_look_captured(true)
 
@@ -2576,7 +2663,10 @@ func _toggle_online() -> void:
 	if _hud.multiplayer_panel.is_open():
 		_hud.multiplayer_panel.close()
 		return
+	if not _started:
+		return
 	_hud.multiplayer_panel.open()
+	_player.controls_locked = true
 	_player.set_look_captured(false)
 
 
@@ -3696,7 +3786,15 @@ func _notification(what: int) -> void:
 
 # --- Live doors + Playtest Kit (parity landing) ---
 
+## Live-door toggle law: pressing the standing section's
+## seat again closes the panel; a different seat switches
+## sections. Options/live keep their start-screen seats,
+## so no _started guard here.
 func _open_live(section: String) -> void:
+	if _live_panel.is_open() \
+			and _live_panel.open_section() == section:
+		_live_panel.close()
+		return
 	var display := BioForgeWorldGen.display_coords(
 		_zone_coords)
 	var data := _world.zone_data(_zone_coords)
@@ -3705,6 +3803,7 @@ func _open_live(section: String) -> void:
 		+ " · Zone " + str(display.x) + ", "
 		+ str(display.y))
 	_live_panel.open(section)
+	_player.controls_locked = true
 	_player.set_look_captured(false)
 
 
@@ -3717,8 +3816,11 @@ func _toggle_playtest() -> void:
 	if _playtest_panel.is_open():
 		_playtest_panel.close()
 		return
+	if not _started:
+		return
 	_playtest_panel.set_kit_swapped(_kit_swapped)
 	_playtest_panel.open()
+	_player.controls_locked = true
 	_player.set_look_captured(false)
 
 
@@ -3800,7 +3902,13 @@ func _playtest_travel(coords: Vector2i) -> void:
 
 # --- Options (slice 9) ---
 
+## Options toggle law: O / the OPTIONS seats open it and
+## press again to close, like every other dialog door.
+## Start-screen seat included, so no _started guard.
 func _open_options() -> void:
+	if _options_panel.is_open():
+		_options_panel.close()
+		return
 	_options_panel.open(_settings)
 	_player.controls_locked = true
 	_player.set_look_captured(false)

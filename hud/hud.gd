@@ -911,6 +911,41 @@ func set_carry(text: String) -> void:
 	_carry_banner.visible = not text.is_empty()
 
 
+## Hand-sensation toast (Adam 2026-12-21): top of the
+## screen, quiet, self-retiring — the hand noticing,
+## never a quest card. Main decides when; this only
+## shows and fades.
+var _toast_label: Label
+var _toast_left := 0.0
+
+
+func show_toast(text: String) -> void:
+	if _toast_label == null:
+		_toast_label = Label.new()
+		_toast_label.anchor_left = 0.5
+		_toast_label.anchor_right = 0.5
+		_toast_label.offset_left = -360.0
+		_toast_label.offset_right = 360.0
+		_toast_label.offset_top = 54.0
+		_toast_label.offset_bottom = 110.0
+		_toast_label.horizontal_alignment = \
+			HORIZONTAL_ALIGNMENT_CENTER
+		_toast_label.autowrap_mode = \
+			TextServer.AUTOWRAP_WORD_SMART
+		_toast_label.add_theme_font_size_override(
+			"font_size", 18)
+		_toast_label.add_theme_color_override(
+			"font_color", Color(0.82, 0.86, 0.80))
+		_toast_label.mouse_filter = \
+			Control.MOUSE_FILTER_IGNORE
+		add_child(_toast_label)
+	_toast_label.text = text
+	_toast_label.modulate.a = 1.0
+	_toast_label.visible = true
+	_toast_left = 6.0
+
+
+
 func set_status(text: String) -> void:
 	_status.text = text
 	_cap_top_labels()
@@ -953,10 +988,25 @@ func set_tools(
 	_descriptor_tiers = info.get("tiers", {})
 	_striker_label = String(info.get("striker_label", ""))
 	_striker_desc = String(info.get("striker_desc", ""))
+	# Immersion (Adam 2026-12-21): locked bits are not
+	# visible yet — hidden, not padlocked; visible tiles
+	# reorder to wake order and captions carry the
+	# need-key main computed (Striker keeps 7).
+	var visible_order: Array = info.get(
+		"visible_order", unlocked)
+	var keys: Dictionary = info.get("keys", {})
+	for position in range(visible_order.size()):
+		_tool_bar.move_child(
+			_tool_buttons[int(visible_order[position])],
+			position)
 	for index in range(_tool_buttons.size()):
 		var row: Array = TOOL_TILES[index]
 		var accent := Color.html(String(row[4]))
 		var locked := not unlocked.has(index)
+		_tool_buttons[index].visible = not locked
+		if keys.has(index):
+			_tool_captions[index].text = str(
+				int(keys[index])) + " " + String(row[1])
 		var active := index == active_index
 		BioForgeHudStyle.dress_tile(
 			_tool_buttons[index], accent, active, locked)
@@ -1944,6 +1994,13 @@ func _heal_furniture() -> void:
 
 
 func _process(delta: float) -> void:
+	# Hand-sensation toast fade (Adam 2026-12-21).
+	if _toast_left > 0.0 and _toast_label != null:
+		_toast_left -= delta
+		_toast_label.modulate.a = clampf(
+			_toast_left / 2.0, 0.0, 1.0)
+		if _toast_left <= 0.0:
+			_toast_label.visible = false
 	# Descriptor flash clocks (~3 s, web).
 	if _flash_tool >= 0:
 		_flash_tool_left -= delta

@@ -142,6 +142,10 @@ func open() -> void:
 
 
 func close() -> void:
+	# Idempotent: a stray second close never re-emits
+	# `closed` into main's unlock/recapture handlers.
+	if not visible:
+		return
 	visible = false
 	closed.emit()
 

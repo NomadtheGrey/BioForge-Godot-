@@ -171,6 +171,12 @@ const FERTILIZER_DURATION_SECONDS := 30.0
 const FERTILIZED_GROWTH_MULT := 2.5
 
 var world_seed: String = BioForgeWorldGen.DEFAULT_WORLD_SEED
+## Hand-name knowing state (Adam 2026-12-21), kept
+## current by main: scanner codex, used-by-hand set,
+## scanner grafted. Grey impressions until named.
+var knowing_codex: Dictionary = {}
+var knowing_used: Dictionary = {}
+var scanner_owned := false
 var orbit_enabled := true
 ## The sky, wired by main: flora cheap-life reads its phase
 ## (puffbell hour). Null in headless tests that skip the sky.
@@ -1750,6 +1756,12 @@ func _clamp_wander(position: Vector2) -> Vector2:
 ## Pond bounds (web useWorldEntities): a pond citizen's world
 ## is its pond — wander targets clamp to the anchor disc.
 func _clamp_anchor(entity: Dictionary, target: Vector2) -> Vector2:
+	# Dog pin (Adam 2026-12-21): untamed hearth dog
+	# stays at the hearth until befriended.
+	if String(entity.get("species", "")) == "hearth_dog":
+		return BioForgeImmersion.dog_target(
+			entity, target,
+			BioForgeCompanionOffice.HEARTH_PERIMETER * 0.95)
 	if bool(entity.get("is_tamed", false)):
 		return target
 	var radius := float(entity.get("pond_radius", 0.0))
@@ -2276,7 +2288,8 @@ func _step_structures(record: Dictionary, _delta: float) -> void:
 					structure["local_position"]) \
 					< BioForgeStructures.IRIS_DOOR_TRIGGER_RADIUS \
 					and story == int(structure.get("level", 0))
-				var target := 1.0 if near else 0.0
+				var target := BioForgeImmersion.door_target(
+					structure, near)
 				structure["door_open"] = float(structure["door_open"]) \
 					+ (target - float(structure["door_open"])) * 0.15
 			var slide := float(structure["door_open"]) * 0.9
@@ -3220,7 +3233,13 @@ func nearest_harvestable(player_pos: Vector3) -> Dictionary:
 				continue
 			best_dist = dist
 			var species := String(plant["species"])
-			var name := String(plant["entity"].get("name", species))
+			# Hand names (Adam 2026-12-21): grey impression
+			# until the scanner names it; main keeps the
+			# knowing state below current.
+			var shown := BioForgeImmersion.display_name(
+				species, knowing_codex, knowing_used,
+				scanner_owned)
+			var name := String(shown["text"])
 			var label := "E — Harvest " + name
 			if float(plant.get("harvest_timer", 0.0)) > 0.0:
 				label = name + " — regrowing"
