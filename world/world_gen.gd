@@ -226,44 +226,55 @@ static func hybrid_at(world_seed: String, coords: Vector2i) -> Dictionary:
 ## first, then hybrid margins, then family defaults. Ported
 ## faithfully, including the web 'stillwhite' case name that
 ## never matches the frost_stillwhite variant id — frost family
-## snow covers that zone either way.
-static func weather_at(world_seed: String, coords: Vector2i) -> String:
+## snow covers that zone either way. Intensities are the web's
+## own (2026-12-22: they finally have a renderer to feed,
+## world/weather_field.gd); weather_at keeps answering the
+## mode alone for species gates and Asks Back.
+const VARIANT_WEATHER := {
+	"skyfall_basin": ["uprain", 1.2],
+	"mirror_marsh": ["none", 0.0],
+	"ashen_drift": ["ash", 1.35],
+	"stillwhite": ["snow", 1.25],
+	"magnetic_dunes": ["ash", 0.8],
+	"charged_flats": ["rain", 0.85],
+}
+const HYBRID_WEATHER := {
+	"ember|storm": ["rain", 0.8],
+	"frost|rootwood": ["snow", 0.8],
+	"frost|wetland": ["snow", 0.5],
+}
+const FAMILY_WEATHER := {
+	"storm": ["rain", 1.0],
+	"frost": ["snow", 0.9],
+	"ember": ["ash", 0.7],
+	"wetland": ["rain", 0.45],
+}
+
+
+## The zone's whole sky: {"mode": String, "intensity": float}.
+static func weather_sky_at(world_seed: String,
+		coords: Vector2i) -> Dictionary:
 	var hybrid := hybrid_at(world_seed, coords)
 	var variant: Dictionary = {}
 	if hybrid.is_empty():
 		variant = variant_at(world_seed, coords)
+	var row: Array = []
 	if not variant.is_empty():
-		match String(variant["id"]):
-			"skyfall_basin":
-				return "uprain"
-			"mirror_marsh":
-				return "none"
-			"ashen_drift":
-				return "ash"
-			"stillwhite":
-				return "snow"
-			"magnetic_dunes":
-				return "ash"
-			"charged_flats":
-				return "rain"
-	if not hybrid.is_empty():
-		match String(hybrid["def"]["id"]):
-			"ember|storm":
-				return "rain"
-			"frost|rootwood":
-				return "snow"
-			"frost|wetland":
-				return "snow"
-	match family_at(world_seed, coords):
-		"storm":
-			return "rain"
-		"frost":
-			return "snow"
-		"ember":
-			return "ash"
-		"wetland":
-			return "rain"
-	return "none"
+		row = VARIANT_WEATHER.get(
+			String(variant["id"]), [])
+	if row.is_empty() and not hybrid.is_empty():
+		row = HYBRID_WEATHER.get(
+			String(hybrid["def"]["id"]), [])
+	if row.is_empty():
+		row = FAMILY_WEATHER.get(
+			family_at(world_seed, coords), ["none", 0.0])
+	return {"mode": String(row[0]),
+		"intensity": float(row[1])}
+
+
+static func weather_at(world_seed: String,
+		coords: Vector2i) -> String:
+	return String(weather_sky_at(world_seed, coords)["mode"])
 
 
 ## Face effects (biomes.ts variant/hybrid `effect` rows,
