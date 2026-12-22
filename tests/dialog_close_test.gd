@@ -33,13 +33,17 @@ func _find_button(root: Node, button_name: String) -> Button:
 	return null
 
 
-func _press_escape() -> void:
+func _press_key(code: Key) -> void:
 	var event := InputEventKey.new()
-	event.keycode = KEY_ESCAPE
+	event.keycode = code
 	event.pressed = true
 	Input.parse_input_event(event)
 	await get_tree().process_frame
 	await get_tree().process_frame
+
+
+func _press_escape() -> void:
+	await _press_key(KEY_ESCAPE)
 
 
 func _ready() -> void:
@@ -152,6 +156,132 @@ func _ready() -> void:
 	await _press_escape()
 	_check("Esc with no dialog open does nothing",
 		not main._any_dialog_open())
+
+	# --- Audit 2026-12-22: toggle / lock / typing laws ---
+	# The test boots at the start screen (no world picked):
+	# dialog doors must not open panels under it, while the
+	# options/live start-screen seats still toggle.
+	_check("boot is not started", not main._started)
+	main._toggle_quests()
+	main._toggle_forge()
+	main._toggle_codex()
+	main._toggle_tutorial()
+	main._toggle_online()
+	main._toggle_playtest()
+	await _press_key(KEY_I)
+	_check("no dialog opens under the start screen",
+		not main._any_dialog_open())
+	main._open_options()
+	await get_tree().process_frame
+	_check("options seat opens at start screen",
+		main._options_panel.visible)
+	main._open_options()
+	await get_tree().process_frame
+	_check("options seat toggles closed",
+		not main._options_panel.visible)
+	main._open_live("news")
+	await get_tree().process_frame
+	_check("live seat opens at start screen",
+		main._live_panel.visible)
+	main._open_live("credits")
+	await get_tree().process_frame
+	_check("live other seat switches section",
+		main._live_panel.visible
+			and main._live_panel.open_section() == "credits")
+	main._open_live("credits")
+	await get_tree().process_frame
+	_check("live same seat toggles closed",
+		not main._live_panel.visible)
+
+	# In a started world every modal dialog locks movement
+	# while it stands and hands it back on close; tutorial
+	# and pouch stay non-modal.
+	main._started = true
+	main._toggle_quests()
+	await get_tree().process_frame
+	_check("quest opens and locks movement",
+		hud.quest_panel.visible
+			and main._player.controls_locked)
+	main._toggle_quests()
+	await get_tree().process_frame
+	_check("quest toggle closes and unlocks",
+		not hud.quest_panel.visible
+			and not main._player.controls_locked)
+	main._open_live("news")
+	await get_tree().process_frame
+	_check("live opens and locks movement",
+		main._live_panel.visible
+			and main._player.controls_locked)
+	await _press_escape()
+	_check("live Esc closes and unlocks",
+		not main._live_panel.visible
+			and not main._player.controls_locked)
+	main._toggle_playtest()
+	await get_tree().process_frame
+	_check("playtest opens and locks movement",
+		main._playtest_panel.visible
+			and main._player.controls_locked)
+	main._toggle_playtest()
+	await get_tree().process_frame
+	_check("playtest toggle closes and unlocks",
+		not main._playtest_panel.visible
+			and not main._player.controls_locked)
+
+	# Typing I / B in co-op chat toggles nothing (the guard
+	# every other dialog key already had); co-op itself
+	# locks movement while it stands.
+	main._toggle_online()
+	await get_tree().process_frame
+	_check("co-op opens and locks movement",
+		hud.multiplayer_panel.visible
+			and main._player.controls_locked)
+	hud.multiplayer_panel._chat_field.grab_focus()
+	await get_tree().process_frame
+	await _press_key(KEY_I)
+	await _press_key(KEY_B)
+	_check("typing i/b in chat toggles nothing",
+		hud.multiplayer_panel.visible
+			and not hud.pouch_open()
+			and not hud.forge_panel.visible)
+	await _press_escape()
+	_check("co-op Esc closes and unlocks",
+		not hud.multiplayer_panel.visible
+			and not main._player.controls_locked)
+
+	# Esc priority matches stacking: base draws over forge,
+	# so base closes first.
+	hud.forge_panel.open()
+	hud.base_panel.show_view({
+		"title": "Storage Pod", "subtitle": "",
+		"sections": [], "actions": [], "footer": ""})
+	await get_tree().process_frame
+	await _press_escape()
+	_check("Esc closes base before forge beneath it",
+		not hud.base_panel.visible
+			and hud.forge_panel.visible)
+	await _press_escape()
+	_check("second Esc closes forge",
+		not hud.forge_panel.visible)
+
+	# Tutorial: Esc mid-walk marks skipped, same as the X.
+	hud.tutorial_panel.restart()
+	await get_tree().process_frame
+	await _press_escape()
+	var tutorial_state: Dictionary = \
+		hud.tutorial_panel.to_dict()
+	_check("tutorial Esc marks the walk skipped",
+		not hud.tutorial_panel.visible
+			and bool(tutorial_state["skipped"]))
+
+	# Close is idempotent: a second close emits nothing.
+	var closes: Array[int] = [0]
+	hud.quest_panel.closed.connect(func() -> void:
+		closes[0] += 1)
+	hud.quest_panel.open()
+	hud.quest_panel.close()
+	hud.quest_panel.close()
+	_check("double close emits closed once",
+		closes[0] == 1, str(closes[0]))
 
 	print("dialog_close_test: ", _checks - _failures.size(),
 		"/", _checks, " checks passed")

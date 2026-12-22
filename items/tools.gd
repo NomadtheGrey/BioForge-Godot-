@@ -54,6 +54,11 @@ var selected_fertilizer_id := "growth_fertilizer"
 ## codexList discovered + scannedCount). Field-note
 ## unlocking rides quests; the count is the seam.
 var codex: Dictionary = {}
+## Immersion (Adam 2026-12-21), optional save fields:
+## species learned by hand (Used tier), need toasts
+## already spoken this world (they retire per module).
+var used: Dictionary = {}
+var toasts_seen: Dictionary = {}
 
 
 static func tool_name(tool_id: String) -> String:
@@ -61,6 +66,13 @@ static func tool_name(tool_id: String) -> String:
 		if String(slot[0]) == tool_id:
 			return String(slot[1])
 	return tool_id
+
+
+static func index_of(tool_id: String) -> int:
+	for index in range(SLOTS.size()):
+		if String(SLOTS[index][0]) == tool_id:
+			return index
+	return -1
 
 
 static func tool_at(index: int) -> String:
@@ -218,6 +230,8 @@ func to_dict() -> Dictionary:
 		"selected_seed_id": selected_seed_id,
 		"selected_fertilizer_id": selected_fertilizer_id,
 		"codex": codex.duplicate(),
+		"used": used.duplicate(),
+		"toasts_seen": toasts_seen.duplicate(),
 	}
 
 
@@ -231,3 +245,13 @@ func from_dict(state: Dictionary) -> void:
 	if raw_codex is Dictionary:
 		for key: String in raw_codex.keys():
 			codex[key] = int(raw_codex[key])
+	used = _bool_dict(state.get("used", {}))
+	toasts_seen = _bool_dict(state.get("toasts_seen", {}))
+
+
+static func _bool_dict(raw: Variant) -> Dictionary:
+	var out: Dictionary = {}
+	if raw is Dictionary:
+		for key: String in raw.keys():
+			out[key] = bool(raw[key])
+	return out

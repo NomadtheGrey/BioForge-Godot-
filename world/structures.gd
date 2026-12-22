@@ -254,7 +254,7 @@ static func deal_zone(
 ## tile at the pad's heart cell, three root floors, wall +
 ## iris door flush on the north edge, forge, mound.
 static func _starter_homestead() -> Array[Dictionary]:
-	return [
+	var dealt: Array[Dictionary] = [
 		_record("struct_start_heart_tile", "heart_tile",
 			Vector2(0, 0), 0.0, 0, 100),
 		_record("struct_start_floor_2", "root_tile_floor",
@@ -274,6 +274,15 @@ static func _starter_homestead() -> Array[Dictionary]:
 		_record("struct_start_mound", "cultivation_mound",
 			Vector2(-2.0 * BUILD_CELL, 0), 0.0, 0, 80),
 	]
+	# Immersion pin (Adam 2026-12-21): the starter iris
+	# is the door Jonah came through, grown shut by a
+	# country that healed a portal not knowing it was a
+	# door. Closed, not locked, not revertible — see
+	# BioForgeImmersion.door_target.
+	for record: Dictionary in dealt:
+		if String(record["id"]) == "struct_start_door":
+			record["arrival_iris"] = true
+	return dealt
 
 
 static func _record(

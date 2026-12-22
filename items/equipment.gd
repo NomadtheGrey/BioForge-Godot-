@@ -754,11 +754,18 @@ func state_word(
 
 ## Save-ready state (optional fields; stance/raise are
 ## postures and stay out, web law).
+## Garment failure (Adam 2026-12-21): Earth garments
+## already replaced by grown pieces, by need. Optional
+## save field; need exposes insufficiency, no timer.
+var garments: Dictionary = {}
+
+
 func to_dict() -> Dictionary:
 	return {
 		"held_item_id": held_item_id,
 		"shield_growth": shield_growth.duplicate(true),
 		"striker_draw": striker_draw,
+		"garments": garments.duplicate(),
 	}
 
 
@@ -773,3 +780,8 @@ func from_dict(state: Dictionary) -> void:
 		striker_draw = "close"
 	raised = false
 	water_walk = true
+	garments = {}
+	var raw_garments: Variant = state.get("garments", {})
+	if raw_garments is Dictionary:
+		for key: String in raw_garments.keys():
+			garments[key] = bool(raw_garments[key])
