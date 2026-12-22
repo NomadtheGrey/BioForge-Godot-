@@ -1,31 +1,49 @@
 class_name BioForgeCodexPanel
 extends PanelContainer
-## The Codex screen — parity audit fix (2026-12-20).
+## The Codex screen — parity audit fix (2026-12-20),
+## knowing states added after the immersion landing
+## (2026-12-22).
 ##
-## The scanner has logged discoveries into
-## BioForgeTools.codex since slice 8 batch 3 and told the
-## player "Added to Codex [C]" — but no C key and no
-## codex screen ever landed, so the promise was a dead
-## door. Web shape (CodexModal.tsx, C key in
-## useGameInput.ts): discovered life listed by name with
-## its scan count. This panel renders exactly what the
-## scanner recorded — species names/kinds/biomes from
-## BioForgeSpeciesData (the dealing tables), counts from
-## the codex dict main hands in. Undiscovered species
-## stay unnamed: the codex is earned by scanning, never
-## a census dump. Field-note lore prose is the quests
-## seam and is not faked here.
+## Entries carry the hand-name knowing state Jonah has
+## actually earned, never more:
+##   scanned — the scanner named it: real name on top,
+##     the scanned identity line under it, and Jonah's
+##     first grey name kept small underneath ("first
+##     called: …").
+##   used — known by hand, not yet scanned: the grey
+##     first name is the entry title and the used line
+##     (what it does in the hand) is all the page knows.
+##     No real name, no category, no biome census leaks
+##     in before the scanner earns them.
+## Seen-only life has no page yet — an impression is
+## not a record. Undiscovered species stay unnamed: the
+## codex is earned by handling and scanning, never a
+## census dump. Field-note lore prose is not faked here.
+##
+## State filter toggles (All / Scanned / By hand) sit
+## under the summary; search matches the name Jonah
+## knows, the first name, and the earned line.
 ##
 ## Touch parity: opened by the CODEX [C] HUD button or
-## the C key; every control is a real Button/LineEdit.
+## the C key, toggled shut by the same button/key, and
+## closed by the top-right Close [C] X or Esc (dialog
+## close law, main.gd). Every control is a real
+## Button/LineEdit with a thumb-sized target.
 
 signal closed
 
+const STATE_ALL := "all"
+const STATE_SCANNED := "scanned"
+const STATE_USED := "used"
+
 var _codex: Dictionary = {}
+var _used: Dictionary = {}
 var _search := ""
+var _state_filter := STATE_ALL
 
 var _summary_label: Label
 var _list_box: VBoxContainer
+var _filter_buttons: Dictionary = {}
 
 
 func _ready() -> void:
@@ -67,6 +85,30 @@ func _ready() -> void:
 	_summary_label.autowrap_mode = \
 		TextServer.AUTOWRAP_WORD_SMART
 	root_box.add_child(_summary_label)
+	# Knowing-state filter toggles: one press shows only
+	# that state of knowing; All is the whole book.
+	var filter_row := HBoxContainer.new()
+	filter_row.add_theme_constant_override("separation", 8)
+	root_box.add_child(filter_row)
+	var group := ButtonGroup.new()
+	for spec: Array in [
+			[STATE_ALL, "All"],
+			[STATE_SCANNED, "Scanned"],
+			[STATE_USED, "By hand"]]:
+		var state_id := String(spec[0])
+		var button := Button.new()
+		button.name = "CodexFilter_" + state_id
+		button.text = String(spec[1])
+		button.toggle_mode = true
+		button.button_group = group
+		button.button_pressed = state_id == _state_filter
+		button.custom_minimum_size = Vector2(110, 44)
+		button.tooltip_text = \
+			"Show entries in this knowing state"
+		button.pressed.connect(
+			func() -> void: set_state_filter(state_id))
+		filter_row.add_child(button)
+		_filter_buttons[state_id] = button
 	var search_edit := LineEdit.new()
 	search_edit.placeholder_text = "Search discoveries…"
 	search_edit.custom_minimum_size = Vector2(0, 44)
@@ -84,14 +126,18 @@ func _ready() -> void:
 	_list_box.add_theme_constant_override("separation", 4)
 	scroll.add_child(_list_box)
 	visible = false
-	if not _codex.is_empty():
+	if not _codex.is_empty() or not _used.is_empty():
 		_render()
 
 
-## Main hands the live scanner record in on open and
-## after every scan while the screen stands.
-func refresh(codex: Dictionary) -> void:
+## Main hands the live records in on open, after every
+## scan, and after a harvest teaches the hand — codex
+## scan counts plus the used-by-hand set. Both ride
+## optional save fields; no format bump.
+func refresh(codex: Dictionary,
+		used: Dictionary = {}) -> void:
 	_codex = codex.duplicate()
+	_used = used.duplicate()
 	if visible:
 		_render()
 
@@ -110,8 +156,124 @@ func close() -> void:
 	closed.emit()
 
 
+## Same door both ways: the C key / CODEX button that
+## opened the book toggles it shut (dialog law).
+func toggle() -> void:
+	if visible:
+		close()
+	else:
+		open()
+
+
 func is_open() -> bool:
 	return visible
+
+
+## Knowing-state filter; unknown states fall back to
+## the whole book rather than an empty page.
+func set_state_filter(state_id: String) -> void:
+	if state_id not in [STATE_ALL, STATE_SCANNED,
+			STATE_USED]:
+		state_id = STATE_ALL
+	_state_filter = state_id
+	for key: String in _filter_buttons.keys():
+		var button: Button = _filter_buttons[key]
+		button.button_pressed = key == state_id
+	_render()
+
+
+func state_filter() -> String:
+	return _state_filter
+
+
+## Every entry Jonah has earned a page for, scanned
+## pages first, alphabetical inside each state. Row:
+## {id, state, name, kind, detail, line, first_name,
+## count, face, accent}. A used row's name is the grey
+## first name — the real name is not in the row at all,
+## so no render path can leak it early.
+func entries() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for key: String in _codex.keys():
+		var count := int(_codex[key])
+		if count <= 0:
+			continue
+		rows.append(_scanned_row(key, count))
+	for key: String in _used.keys():
+		if not bool(_used[key]):
+			continue
+		if int(_codex.get(key, 0)) > 0:
+			continue # scanned page already carries it
+		var row := _used_row(key)
+		if not row.is_empty():
+			rows.append(row)
+	rows.sort_custom(func(a: Dictionary,
+			b: Dictionary) -> bool:
+		var rank_a := 0 if String(a["state"]) \
+			== STATE_SCANNED else 1
+		var rank_b := 0 if String(b["state"]) \
+			== STATE_SCANNED else 1
+		if rank_a != rank_b:
+			return rank_a < rank_b
+		return String(a["name"]).to_lower() \
+			< String(b["name"]).to_lower())
+	return rows
+
+
+func _scanned_row(key: String, count: int) -> Dictionary:
+	var hand := BioForgeHandNames.row_of(key)
+	var first_name := ""
+	var line := ""
+	if not hand.is_empty():
+		first_name = String(hand["seen"]) + " " \
+			+ String(hand["place"])
+		line = String(hand["scanned"])
+	var flora := BioForgeSpeciesData.flora_def(key)
+	var fauna := BioForgeSpeciesData.fauna_def(key)
+	var row := {
+		"id": key, "state": STATE_SCANNED,
+		"count": count, "first_name": first_name,
+		"line": line,
+	}
+	if not flora.is_empty():
+		row["name"] = String(flora["name"])
+		row["kind"] = String(flora["kind"])
+		row["detail"] = _biome_words(flora)
+		row["face"] = "leaf"
+		row["accent"] = Color(0.45, 0.95, 0.55)
+	elif not fauna.is_empty():
+		row["name"] = String(fauna["name"])
+		row["kind"] = "creature"
+		row["detail"] = _biome_words(fauna)
+		row["face"] = "scan"
+		row["accent"] = Color(0.40, 0.85, 1.0)
+	else:
+		# Structures scan too (web logs the type key);
+		# name them plainly rather than dropping them.
+		row["name"] = key.replace("_", " ").capitalize()
+		row["kind"] = "structure"
+		row["detail"] = "grown or standing work"
+		row["face"] = "box"
+		row["accent"] = Color(0.85, 0.75, 0.45)
+	return row
+
+
+func _used_row(key: String) -> Dictionary:
+	var hand := BioForgeHandNames.row_of(key)
+	if hand.is_empty():
+		return {} # no hand name, no page to keep yet
+	var flora := BioForgeSpeciesData.flora_def(key)
+	return {
+		"id": key, "state": STATE_USED, "count": 0,
+		"name": String(hand["seen"]) + " "
+			+ String(hand["place"]),
+		"kind": "known by hand",
+		"detail": "",
+		"line": String(hand["used"]),
+		"first_name": "",
+		"face": "leaf" if not flora.is_empty() else "scan",
+		"accent": Color(0.72, 0.74, 0.72),
+	}
 
 
 func _render() -> void:
@@ -120,49 +282,30 @@ func _render() -> void:
 	for child: Node in _list_box.get_children():
 		_list_box.remove_child(child)
 		child.queue_free()
-	var rows: Array[Dictionary] = []
+	var rows := entries()
 	var flora_found := 0
 	var fauna_found := 0
-	for key: String in _codex.keys():
-		var count := int(_codex[key])
-		if count <= 0:
-			continue
-		var flora := BioForgeSpeciesData.flora_def(key)
-		var fauna := BioForgeSpeciesData.fauna_def(key)
-		var row := {"id": key, "count": count}
-		if not flora.is_empty():
+	var by_hand := 0
+	for row: Dictionary in rows:
+		if String(row["state"]) == STATE_USED:
+			by_hand += 1
+		elif not BioForgeSpeciesData.flora_def(
+				String(row["id"])).is_empty():
 			flora_found += 1
-			row["name"] = String(flora["name"])
-			row["kind"] = String(flora["kind"])
-			row["detail"] = _biome_words(flora)
-			row["face"] = "leaf"
-			row["accent"] = Color(0.45, 0.95, 0.55)
-		elif not fauna.is_empty():
+		elif not BioForgeSpeciesData.fauna_def(
+				String(row["id"])).is_empty():
 			fauna_found += 1
-			row["name"] = String(fauna["name"])
-			row["kind"] = "creature"
-			row["detail"] = _biome_words(fauna)
-			row["face"] = "scan"
-			row["accent"] = Color(0.40, 0.85, 1.0)
-		else:
-			# Structures scan too (web logs the type key);
-			# name them plainly rather than dropping them.
-			row["name"] = key.replace("_", " ").capitalize()
-			row["kind"] = "structure"
-			row["detail"] = "grown or standing work"
-			row["face"] = "box"
-			row["accent"] = Color(0.85, 0.75, 0.45)
-		rows.append(row)
-	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return String(a["name"]) < String(b["name"]))
-	_summary_label.text = "Discovered %d plants & fungi of %d · %d creatures of %d. Scan life with the Bio-Scanner [2] to fill these pages." % [
+	_summary_label.text = "Scanned %d plants & fungi of %d · %d creatures of %d · %d known by hand, not yet scanned. Handle life to learn it by hand; scan it with the Bio-Scanner [2] to learn its name." % [
 		flora_found, BioForgeSpeciesData.flora_defs().size(),
-		fauna_found, BioForgeSpeciesData.fauna_defs().size()]
+		fauna_found, BioForgeSpeciesData.fauna_defs().size(),
+		by_hand]
 	var shown := 0
 	for row: Dictionary in rows:
-		if not _search.is_empty() and not String(
-				row["name"]).to_lower().contains(_search) \
-				and not String(row["kind"]).contains(_search):
+		if _state_filter != STATE_ALL \
+				and String(row["state"]) != _state_filter:
+			continue
+		if not _search.is_empty() \
+				and not _row_matches(row, _search):
 			continue
 		shown += 1
 		_list_box.add_child(_row_label(row))
@@ -171,10 +314,25 @@ func _render() -> void:
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		empty.add_theme_font_size_override("font_size", 17)
 		if rows.is_empty():
-			empty.text = "Nothing scanned yet. Graft the Scanner Module at the Bio-Forge [B], pick the Bio-Scanner [2], and scan a plant or creature — its page lands here."
+			empty.text = "Nothing known yet. Harvest a plant and the hand learns it here under Jonah's first name for it; graft the Scanner Module at the Bio-Forge [B] and scan life with the Bio-Scanner [2] to learn its real name."
+		elif not _search.is_empty():
+			empty.text = "No entry matches that search."
+		elif _state_filter == STATE_USED:
+			empty.text = "Nothing known by hand yet — harvest something and its grey first name lands here."
 		else:
-			empty.text = "No discovery matches that search."
+			empty.text = "Nothing scanned yet — the Bio-Scanner [2] names what the hand already knows."
 		_list_box.add_child(empty)
+
+
+func _row_matches(row: Dictionary, needle: String) -> bool:
+	var haystack := " ".join([
+		String(row["name"]), String(row["kind"]),
+		String(row["detail"]), String(row["line"]),
+		String(row["first_name"]),
+		"scanned" if String(row["state"]) == STATE_SCANNED
+			else "by hand used",
+	]).to_lower()
+	return haystack.contains(needle)
 
 
 func _row_label(row: Dictionary) -> HBoxContainer:
@@ -189,16 +347,24 @@ func _row_label(row: Dictionary) -> HBoxContainer:
 		TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	box.add_child(face)
 	var label := Label.new()
-	var scans := int(row["count"])
-	# Hand names (Adam 2026-12-21): real name on top,
-	# Jonah's first grey name kept small underneath.
-	var first_name := String(BioForgeHandNames
-		.row_of(String(row["id"])).get("seen", ""))
-	label.text = "%s · %s · %s · scanned %d×" % [
-		String(row["name"]), String(row["kind"]),
-		String(row["detail"]), scans]
-	if not first_name.is_empty():
-		label.text += "\nfirst called: " + first_name
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if String(row["state"]) == STATE_SCANNED:
+		label.text = "%s · %s · %s · scanned %d×" % [
+			String(row["name"]), String(row["kind"]),
+			String(row["detail"]), int(row["count"])]
+		if not String(row["line"]).is_empty():
+			label.text += "\n" + String(row["line"])
+		if not String(row["first_name"]).is_empty():
+			label.text += "\nfirst called: " \
+				+ String(row["first_name"])
+	else:
+		# By hand: grey first name is the title, the
+		# used line is the whole page. Nothing else
+		# has been earned yet.
+		label.text = String(row["name"]) \
+			+ " · known by hand"
+		if not String(row["line"]).is_empty():
+			label.text += "\n" + String(row["line"])
 	label.add_theme_font_size_override("font_size", 17)
 	label.add_theme_color_override(
 		"font_color", row["accent"])
