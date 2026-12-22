@@ -154,6 +154,11 @@ var _presence := BioForgePresence.new()
 # viewmodel, camera-riding; main syncs tool, held piece,
 # menus, and use thrusts (player/viewmodel.gd).
 var _viewmodel := BioForgeViewmodel.new()
+# Visible weather + pollen (2026-12-22): the zone's sky
+# rendered at last, with the web build's ambient air.
+# Main feeds it the country on zone change; the field
+# itself lives in world/weather_field.gd.
+var _weather := BioForgeWeatherField.new()
 var _prev_cam_yaw := 0.0
 var _prev_cam_pitch := 0.0
 # Shared co-op guest state: while visiting a host's
@@ -174,6 +179,8 @@ func _ready() -> void:
 	_viewmodel.set_menu_hidden(true)
 	_sky.setup(_player.camera(), _environment.environment)
 	_sky.set_world_day_float(_world.world_day_float())
+	add_child(_weather)
+	_weather.setup(_player.camera(), _sky)
 	_player.vitals_changed.connect(_hud.set_vitals)
 	_player.zone_changed.connect(_on_player_zone_changed)
 	_player.died.connect(_respawn_at_refuge)
@@ -2304,6 +2311,10 @@ func _on_player_zone_changed(coords: Vector2i) -> void:
 
 
 func _update_zone_label(coords: Vector2i) -> void:
+	# The air follows the country: instances have no sky
+	# to fall from, the surface wears its zone's weather
+	# and family motes (world/weather_field.gd).
+	_weather.set_indoors(_world.in_instance())
 	if _world.in_instance():
 		var instance_label := _world.instance_stratum()
 		if _world.instance_kind() == "cavern":
@@ -2314,6 +2325,11 @@ func _update_zone_label(coords: Vector2i) -> void:
 		_hud.set_zone_label(instance_label)
 		return
 	var data := _world.zone_data(coords)
+	var sky_read := BioForgeWorldGen.weather_sky_at(
+		_world.world_seed, coords)
+	_weather.set_country(String(sky_read["mode"]),
+		float(sky_read["intensity"]),
+		String(data.get("family", "")))
 	var display := BioForgeWorldGen.display_coords(coords)
 	# Helmet KNOW read tiers (web zoneHudLabels): no lens,
 	# no name — the land keeps its secret until read.
