@@ -361,7 +361,7 @@ func _ready() -> void:
 	codex_button.icon = BioForgeHudIcons.icon(
 		"book", Color(0.45, 0.90, 1.0))
 	codex_button.expand_icon = true
-	codex_button.tooltip_text = "The Codex — life you have scanned"
+	codex_button.tooltip_text = "The Codex — life you know, by hand and by scanner"
 	BioForgeHudStyle.dress(codex_button, Color(0.20, 0.65, 0.85))
 	codex_button.anchor_left = 1.0
 	codex_button.anchor_right = 1.0
