@@ -1615,6 +1615,8 @@ func _work_interact() -> void:
 	_hud.tutorial_panel.note_fact("harvest")
 	# Used tier: learned by hand (Adam 2026-12-21).
 	_tools.used[String(result.get("species", ""))] = true
+	# The Codex page for it changes state with the hand.
+	_hud.codex_panel.refresh(_tools.codex, _tools.used)
 	_hud.set_status("Harvest Successful — Collected "
 		+ ", ".join(names)
 		+ " — gathered non-lethally; the plant stays rooted "
@@ -1993,7 +1995,7 @@ func _scan_target(kind: String) -> void:
 	var note := ""
 	if count == 1:
 		note = " First discovery."
-	_hud.codex_panel.refresh(_tools.codex)
+	_hud.codex_panel.refresh(_tools.codex, _tools.used)
 	_hud.set_status("Bio-Scanner Logged — Discovered "
 		+ "genetic traits for " + display
 		+ ". Added to Codex [C]." + note)
@@ -2363,7 +2365,7 @@ func _toggle_codex() -> void:
 	if not _started or _hud.forge_panel.is_open() \
 			or _hud.base_panel.is_open():
 		return
-	_hud.codex_panel.refresh(_tools.codex)
+	_hud.codex_panel.refresh(_tools.codex, _tools.used)
 	_hud.codex_panel.open()
 	_player.controls_locked = true
 	_player.set_look_captured(false)
