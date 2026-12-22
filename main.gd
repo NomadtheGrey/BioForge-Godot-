@@ -485,7 +485,9 @@ func _step_viewmodel(delta: float) -> void:
 		or _hud.tutorial_panel.is_open() \
 		or _hud.quest_panel.is_open() \
 		or _hud.multiplayer_panel.is_open() \
-		or _options_panel.is_open()
+		or _options_panel.is_open() \
+		or _live_panel.is_open() \
+		or _playtest_panel.is_open()
 	_viewmodel.set_menu_hidden(menu_open)
 	if menu_open:
 		return
@@ -624,10 +626,16 @@ func _any_dialog_open() -> bool:
 
 ## The control-locking subset: while one of these stands,
 ## closing another dialog must not hand movement back.
+## Tutorial (gated steps are done with it up) and pouch
+## (a glance card) are the deliberate non-modals; every
+## other dialog locks movement while it stands, so WASD
+## never walks the player while typing in its fields.
 func _modal_dialog_open() -> bool:
 	return _playtest_panel.is_open() \
 		or _live_panel.is_open() \
 		or _options_panel.is_open() \
+		or _hud.multiplayer_panel.is_open() \
+		or _hud.quest_panel.is_open() \
 		or _hud.codex_panel.is_open() \
 		or _hud.forge_panel.is_open() \
 		or _hud.base_panel.is_open()
@@ -659,11 +667,11 @@ func _close_top_dialog() -> bool:
 	if _hud.codex_panel.is_open():
 		_hud.codex_panel.close()
 		return true
-	if _hud.forge_panel.is_open():
-		_hud.forge_panel.close()
-		return true
 	if _hud.base_panel.is_open():
 		_hud.base_panel.close()
+		return true
+	if _hud.forge_panel.is_open():
+		_hud.forge_panel.close()
 		return true
 	if _hud.pouch_open():
 		_hud.close_pouch()
@@ -697,14 +705,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			_hud.set_status("Sound — Master " \
 				+ ("on." if master_on else "off. Silence, whole."))
 			get_viewport().set_input_as_handled()
-		if key.pressed and not key.echo and key.keycode == KEY_I:
+		if key.pressed and not key.echo and not typing \
+				and key.keycode == KEY_I \
+				and (_started or _hud.pouch_open()):
 			_hud.toggle_pouch()
 			get_viewport().set_input_as_handled()
 		if key.pressed and not key.echo and not typing \
 				and key.keycode == KEY_Q:
 			_toggle_quests()
 			get_viewport().set_input_as_handled()
-		if key.pressed and not key.echo and key.keycode == KEY_B:
+		if key.pressed and not key.echo and not typing \
+				and key.keycode == KEY_B:
 			_toggle_forge()
 			get_viewport().set_input_as_handled()
 		# C opens the Codex (web useGameInput); the scanner
@@ -2266,10 +2277,11 @@ func _update_zone_label(coords: Vector2i) -> void:
 ## E at a station). Opening releases mouse capture and
 ## rests movement keys; the world keeps living.
 func _toggle_forge() -> void:
-	if _world.base_office.carrying() or _hud.base_panel.is_open():
-		return
 	if _hud.forge_panel.is_open():
 		_hud.forge_panel.close()
+		return
+	if not _started or _world.base_office.carrying() \
+			or _hud.base_panel.is_open():
 		return
 	_open_forge()
 
@@ -2281,7 +2293,8 @@ func _toggle_codex() -> void:
 	if _hud.codex_panel.is_open():
 		_hud.codex_panel.close()
 		return
-	if _hud.forge_panel.is_open() or _hud.base_panel.is_open():
+	if not _started or _hud.forge_panel.is_open() \
+			or _hud.base_panel.is_open():
 		return
 	_hud.codex_panel.refresh(_tools.codex)
 	_hud.codex_panel.open()
@@ -2302,6 +2315,8 @@ func _on_codex_closed() -> void:
 func _toggle_tutorial() -> void:
 	if _hud.tutorial_panel.is_open():
 		_hud.tutorial_panel.close()
+		return
+	if not _started:
 		return
 	_hud.tutorial_panel.open_help()
 	_player.set_look_captured(false)
@@ -2490,9 +2505,12 @@ func _toggle_quests() -> void:
 	if _hud.quest_panel.is_open():
 		_hud.quest_panel.close()
 		return
+	if not _started:
+		return
 	_refresh_quests(false)
 	_hud.quest_panel.open()
 	_hud.tutorial_panel.note_fact("openQuests")
+	_player.controls_locked = true
 	_player.set_look_captured(false)
 
 
@@ -2500,6 +2518,8 @@ func _toggle_quests() -> void:
 ## either hands the look back only when no other dialog
 ## still needs the mouse.
 func _on_quest_closed() -> void:
+	if _started and not _modal_dialog_open():
+		_player.controls_locked = false
 	if _started and not _any_dialog_open():
 		_player.set_look_captured(true)
 
@@ -2576,7 +2596,10 @@ func _toggle_online() -> void:
 	if _hud.multiplayer_panel.is_open():
 		_hud.multiplayer_panel.close()
 		return
+	if not _started:
+		return
 	_hud.multiplayer_panel.open()
+	_player.controls_locked = true
 	_player.set_look_captured(false)
 
 
@@ -3696,7 +3719,15 @@ func _notification(what: int) -> void:
 
 # --- Live doors + Playtest Kit (parity landing) ---
 
+## Live-door toggle law: pressing the standing section's
+## seat again closes the panel; a different seat switches
+## sections. Options/live keep their start-screen seats,
+## so no _started guard here.
 func _open_live(section: String) -> void:
+	if _live_panel.is_open() \
+			and _live_panel.open_section() == section:
+		_live_panel.close()
+		return
 	var display := BioForgeWorldGen.display_coords(
 		_zone_coords)
 	var data := _world.zone_data(_zone_coords)
@@ -3705,6 +3736,7 @@ func _open_live(section: String) -> void:
 		+ " · Zone " + str(display.x) + ", "
 		+ str(display.y))
 	_live_panel.open(section)
+	_player.controls_locked = true
 	_player.set_look_captured(false)
 
 
@@ -3717,8 +3749,11 @@ func _toggle_playtest() -> void:
 	if _playtest_panel.is_open():
 		_playtest_panel.close()
 		return
+	if not _started:
+		return
 	_playtest_panel.set_kit_swapped(_kit_swapped)
 	_playtest_panel.open()
+	_player.controls_locked = true
 	_player.set_look_captured(false)
 
 
@@ -3800,7 +3835,13 @@ func _playtest_travel(coords: Vector2i) -> void:
 
 # --- Options (slice 9) ---
 
+## Options toggle law: O / the OPTIONS seats open it and
+## press again to close, like every other dialog door.
+## Start-screen seat included, so no _started guard.
 func _open_options() -> void:
+	if _options_panel.is_open():
+		_options_panel.close()
+		return
 	_options_panel.open(_settings)
 	_player.controls_locked = true
 	_player.set_look_captured(false)

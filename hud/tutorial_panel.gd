@@ -206,8 +206,17 @@ func open_help() -> void:
 
 
 func close() -> void:
+	if not visible:
+		return
+	# Every close door (X, Skip, Esc, ? toggle) marks a
+	# mid-walk leave as skipped, so state never diverges
+	# by which door the player used. Finish sets _done
+	# first, so a completed walk is never marked.
+	if _mode == "steps" and not _done:
+		_skipped = true
 	visible = false
 	closed.emit()
+	_emit_state()
 
 
 ## The X and Skip / Close door: leaving mid-walk marks
