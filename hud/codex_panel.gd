@@ -25,7 +25,11 @@ extends PanelContainer
 ##
 ## State filter toggles (All / Scanned / By hand) sit
 ## under the summary; search matches the name Jonah
-## knows, the first name, and the earned line.
+## knows, the first name, and the earned line. The
+## census denominators (x of 199 / 194) live on the
+## back page only (Adam, 2026-12-22): the front of
+## the book shows what Jonah has earned, never how
+## much homework remains.
 ##
 ## Touch parity: opened by the CODEX [C] HUD button or
 ## the C key, toggled shut by the same button/key, and
@@ -38,6 +42,7 @@ signal closed
 const STATE_ALL := "all"
 const STATE_SCANNED := "scanned"
 const STATE_USED := "used"
+const STATE_BACK := "back"
 
 var _codex: Dictionary = {}
 var _used: Dictionary = {}
@@ -114,7 +119,8 @@ func _ready() -> void:
 	for spec: Array in [
 			[STATE_ALL, "All"],
 			[STATE_SCANNED, "Scanned"],
-			[STATE_USED, "By hand"]]:
+			[STATE_USED, "By hand"],
+			[STATE_BACK, "Back page"]]:
 		var state_id := String(spec[0])
 		var button := Button.new()
 		button.name = "CodexFilter_" + state_id
@@ -193,7 +199,7 @@ func is_open() -> bool:
 ## the whole book rather than an empty page.
 func set_state_filter(state_id: String) -> void:
 	if state_id not in [STATE_ALL, STATE_SCANNED,
-			STATE_USED]:
+			STATE_USED, STATE_BACK]:
 		state_id = STATE_ALL
 	_state_filter = state_id
 	for key: String in _filter_buttons.keys():
@@ -318,10 +324,26 @@ func _render() -> void:
 		elif not BioForgeSpeciesData.fauna_def(
 				String(row["id"])).is_empty():
 			fauna_found += 1
-	_summary_label.text = "Scanned %d plants & fungi of %d · %d creatures of %d · %d known by hand, not yet scanned. Handle life to learn it by hand; scan it with the Bio-Scanner [2] to learn its name." % [
-		flora_found, BioForgeSpeciesData.flora_defs().size(),
-		fauna_found, BioForgeSpeciesData.fauna_defs().size(),
-		by_hand]
+	# Front of the book: earned counts only, no
+	# denominators — how much remains is back-page
+	# knowledge, not a homework meter (Adam,
+	# 2026-12-22).
+	_summary_label.text = "Scanned %d plants & fungi · %d creatures · %d known by hand, not yet scanned. Handle life to learn it by hand; scan it with the Bio-Scanner [2] to learn its name." % [
+		flora_found, fauna_found, by_hand]
+	if _state_filter == STATE_BACK:
+		var back := Label.new()
+		back.name = "CodexBackPage"
+		back.autowrap_mode = \
+			TextServer.AUTOWRAP_WORD_SMART
+		back.add_theme_font_size_override("font_size", 17)
+		back.text = "Back page — the census, for when Jonah wants it:\n\nScanned %d plants & fungi of %d.\nScanned %d creatures of %d.\n%d known by hand, not yet scanned.\n\nThe rest of the country is still unnamed. That is not a debt; it is just country Jonah has not met yet." % [
+			flora_found,
+			BioForgeSpeciesData.flora_defs().size(),
+			fauna_found,
+			BioForgeSpeciesData.fauna_defs().size(),
+			by_hand]
+		_list_box.add_child(back)
+		return
 	var shown := 0
 	for row: Dictionary in rows:
 		if _state_filter != STATE_ALL \

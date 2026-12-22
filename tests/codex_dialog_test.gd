@@ -170,6 +170,36 @@ func _ready() -> void:
 		panel.state_filter() == "all"
 			and page.contains("Lantern Fern")
 			and page.contains("known by hand"))
+	# Denominators live on the back page only: the
+	# front summary shows earned counts, never totals.
+	var flora_total: int = \
+		BioForgeSpeciesData.flora_defs().size()
+	var fauna_total: int = \
+		BioForgeSpeciesData.fauna_defs().size()
+	_check("front page carries no denominator",
+		not page.contains("of %d" % flora_total)
+			and not page.contains("of %d" % fauna_total),
+		page)
+	var back_button: Button = _find_button(
+		panel, "CodexFilter_back")
+	_check("back page toggle exists thumb-sized",
+		back_button != null
+			and back_button.custom_minimum_size.y >= 44.0)
+	back_button.pressed.emit()
+	await get_tree().process_frame
+	page = "\n".join(_label_texts(panel))
+	_check("back page carries the census denominators",
+		panel.state_filter() == "back"
+			and page.contains("of %d" % flora_total)
+			and page.contains("of %d" % fauna_total)
+			and not page.contains("Lantern Fern"),
+		page)
+	all_button.pressed.emit()
+	await get_tree().process_frame
+	page = "\n".join(_label_texts(panel))
+	_check("leaving back page drops denominators again",
+		not page.contains("of %d" % flora_total)
+			and page.contains("Lantern Fern"))
 	panel.set_state_filter("nonsense")
 	_check("unknown filter falls back to all",
 		panel.state_filter() == "all")
