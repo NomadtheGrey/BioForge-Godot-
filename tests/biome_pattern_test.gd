@@ -172,6 +172,7 @@ func _ready() -> void:
 			"descriptor_pattern", "node_density",
 			"source_density", "transport_falloff",
 			"litter_contribution", "side_litter",
+			"rect_center - 50.0",
 			"pos_x_pos_z_rect", "wind_dir"]:
 		_check("shader has " + marker, code.contains(marker))
 	_check("shader still at rest", not code.contains("TIME"))
@@ -187,6 +188,13 @@ func _ready() -> void:
 	_check("large flecks survive longest",
 		BioForgeBiomePatterns.fleck_survival_score(0.4, 1.0)
 			< BioForgeBiomePatterns.fleck_survival_score(0.4, 0.0))
+	# Buffy's far seeds were slightly small: large
+	# flecks must survive thinning much longer than
+	# small ones, so the last flecks are large and few.
+	_check("large flecks survive much longer",
+		BioForgeBiomePatterns.fleck_survival_score(0.4, 1.0)
+			< BioForgeBiomePatterns.fleck_survival_score(
+				0.4, 0.0) * 0.45)
 	_check("survival score reaches none",
 		BioForgeBiomePatterns.fleck_survival_score(0.99, 1.0)
 			> 0.5)

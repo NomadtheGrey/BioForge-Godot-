@@ -71,6 +71,21 @@ extends RefCounted
 ##   both families' litter. Variants keep the family
 ##   pattern; tint/strength arrive through zone_info.
 ##
+## Buffy counted the whole-fleck build and found a
+## tide line of seeds: seed count doubling in the
+## columns touching the border, seam back through
+## density instead of absence. Cause: dropping source
+## nodes were a global field, so a node sitting just
+## across the border in neighbour country gathered
+## home litter toward the line and density peaked AT
+## the border. Fix: dropping sources live in home
+## country — nodes outside the home rect do not shed.
+## A border-hugging tree inside home still throws
+## across; a tree that is not there does not gather.
+## Large-fleck survival also strengthened (Buffy's
+## far seeds were slightly small): last flecks large
+## and few, more so.
+##
 ## Numbers are DRAFT until Adam's eye on his laptop.
 ## Slope stretch on steep faces is the known cost of
 ## world-xz sampling; triplanar is a later knob if his
@@ -178,7 +193,7 @@ const ZONE_HALF := 50.0
 ## flecks are large and few, never a residue of dots.
 static func fleck_survival_score(gate_hash: float,
 		size_rank: float) -> float:
-	return gate_hash * (1.25 - 0.5 * clampf(size_rank, 0.0, 1.0))
+	return gate_hash * (1.45 - 0.9 * clampf(size_rank, 0.0, 1.0))
 
 
 ## Fleck radius from its size rank alone. Density and
@@ -691,7 +706,7 @@ vec3 dressed_ground(vec4 fam, vec4 tint, vec2 local, vec2 p) {
 // law in distance from the nearest strong node — a
 // gather with a shape, not an even scatter with holes.
 float node_density(vec2 p, float reach, float power,
-		float seed) {
+		float seed, vec2 rect_center) {
 	float spacing = max(reach * 1.7, 8.0);
 	float core = max(reach * 0.52, 2.5);
 	vec2 cell = floor(p / spacing);
@@ -701,6 +716,18 @@ float node_density(vec2 p, float reach, float power,
 			vec2 g = cell + vec2(float(i), float(j));
 			vec2 node = (g + vec2(hash21(g + seed),
 				hash21(g + seed + 19.19))) * spacing;
+			// Dropping sources live in home country. A
+			// node across the border gathering home
+			// litter toward the line is Buffy's tide
+			// line of seeds — density peaking AT the
+			// border, seam through density. Skip it:
+			// a tree that is not there does not gather.
+			if (node.x < rect_center.x - 50.0
+					|| node.x > rect_center.x + 50.0
+					|| node.y < rect_center.y - 50.0
+					|| node.y > rect_center.y + 50.0) {
+				continue;
+			}
 			float strength = mix(0.30, 1.0,
 				smoothstep(0.15, 0.9,
 					hash21(g + seed + 7.7)));
@@ -718,13 +745,15 @@ float node_density(vec2 p, float reach, float power,
 // point clamped into the home rect, so a border-hugging
 // source throws across and a deep source does not.
 float source_density(vec2 p, int family, vec4 source,
-		vec4 shape, float slope_factor) {
+		vec4 shape, float slope_factor,
+		vec2 rect_center) {
 	int transport = int(source.w + 0.5);
 	float seed = float(family) * 23.7;
 	float field = 0.0;
 	if (transport == 0) {
 		// Dropping: gather under source nodes.
-		field = node_density(p, source.x, source.z, seed);
+		field = node_density(p, source.x, source.z, seed,
+			rect_center);
 	} else if (transport == 1) {
 		// Drifting: streaks elongated along the wind.
 		vec2 perp = vec2(-wind_dir.y, wind_dir.x);
@@ -805,7 +834,7 @@ vec3 litter_flecks(vec2 p, float scale, float density,
 	vec2 cell = floor(q);
 	float gate = hash21(cell + seed);
 	float size_rank = hash21(cell + seed + 31.31);
-	float score = gate * (1.25 - 0.5 * size_rank);
+	float score = gate * (1.45 - 0.9 * size_rank);
 	if (score >= density) {
 		return vec3(0.0, 0.5, 0.0);
 	}
@@ -845,7 +874,7 @@ void litter_contribution(vec2 p, vec2 rect_center,
 		* slope_factor;
 	float density = shape.x
 		* source_density(clamped, family, source, shape,
-			slope_factor)
+			slope_factor, rect_center)
 		* transport_falloff(p, family, source, dist_out,
 			dir_out, win, downhill)
 		* weight;
