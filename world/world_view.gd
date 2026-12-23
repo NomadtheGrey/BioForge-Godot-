@@ -2448,6 +2448,13 @@ func _step_structures(record: Dictionary, _delta: float) -> void:
 ## paintTerrainColors). Mesh and collision share the one
 ## 2.5 m grid (BioForgeTerrain); seating queries stay
 ## exact. Flora stays non-solid (web law).
+##
+## Dressing (Adam 2026-12-23): the ground material is the
+## layered biome-pattern shader (BioForgeBiomePatterns) —
+## fine grain, second scale + macro mottle, litter flecks,
+## tint+pattern cross-fading to neighbours over the same
+## 9 m the heights use. Mesh vertex colours still carry
+## the unsoftened web paint law as fallback/oracle.
 func _build_ground(parent: Node3D, data: Dictionary) -> void:
 	var coords: Vector2i = data["coords"]
 	var ground := MeshInstance3D.new()
@@ -2455,7 +2462,8 @@ func _build_ground(parent: Node3D, data: Dictionary) -> void:
 	ground.mesh = BioForgeTerrain.ground_mesh(
 		world_seed, coords, data["tint"],
 		float(data["tint_strength"]))
-	ground.material_override = _ground_material()
+	ground.material_override = BioForgeBiomePatterns \
+		.material_for(world_seed, coords, data)
 	parent.add_child(ground)
 
 	var body := StaticBody3D.new()
@@ -2947,16 +2955,6 @@ func _multi_mesh(
 			"color": item["color"],
 		})
 	return _bucket_mesh(mesh_key, authored)
-
-
-func _ground_material() -> StandardMaterial3D:
-	if _materials.has("ground"):
-		return _materials["ground"]
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 0.85 # web terrainMaterial
-	_materials["ground"] = material
-	return material
 
 
 ## Shared unit meshes (radius/height 1, centered): instance
