@@ -121,7 +121,8 @@ static func grid_height_at(grid: PackedFloat32Array, local: Vector2) -> float:
 ## (web paintTerrainColors shape, carried from the flat
 ## phase), normals from the grid so slopes shade.
 static func ground_mesh(
-	world_seed: String, coords: Vector2i, tint: Color
+	world_seed: String, coords: Vector2i, tint: Color,
+	tint_strength: float
 ) -> ArrayMesh:
 	var grid := height_grid(world_seed, coords)
 	var half := BioForgeWorldGen.ZONE_SIZE * 0.5
@@ -132,7 +133,13 @@ static func ground_mesh(
 	vertices.resize(VERTS * VERTS)
 	normals.resize(VERTS * VERTS)
 	colors.resize(VERTS * VERTS)
-	# Web quadrant bases (paintTerrainColors), DRAFT blend.
+	# Web quadrant bases (paintTerrainColors, verbatim):
+	# four dark sectors, biome tint leaned over them at
+	# the family's own strength (meadow 0.25 — home
+	# ground mostly feels like itself). Terrain painting
+	# proper (Adam 2026-12-23): the old 0.85 lerp toward
+	# a pre-brightened invented ground colour washed the
+	# sectors out to flat bright green; web never did that.
 	var quadrants := {
 		"nw": Color.html("1e122b"), "ne": Color.html("0e2c2c"),
 		"sw": Color.html("2a1a08"), "se": Color.html("191838"),
@@ -160,7 +167,7 @@ static func ground_mesh(
 				base = quadrants["ne"]
 			if lx <= 0.0 and lz > 0.0:
 				base = quadrants["sw"]
-			var color := base.lerp(tint, 0.85) # DRAFT tint strength
+			var color := base.lerp(tint, tint_strength)
 			var dist := Vector2(lx, lz).length()
 			if dist < 12.0:
 				color = color.lerp(

@@ -67,7 +67,7 @@ func _test_terrain() -> void:
 		str(between) + " vs " + str(exact_between))
 	# Mesh + shape build with real displacement.
 	var mesh := BioForgeTerrain.ground_mesh(
-		seed_text, Vector2i.ZERO, Color(0.2, 0.4, 0.2))
+		seed_text, Vector2i.ZERO, Color(0.2, 0.4, 0.2), 0.25)
 	var arrays := mesh.surface_get_arrays(0)
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var ymin := INF
