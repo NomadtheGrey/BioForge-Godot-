@@ -1,12 +1,13 @@
 extends Node
-## Driven proof for layered biome ground patterns
-## (Adam 2026-12-23): every family has a pattern row,
-## hybrid margins blend both families, variants keep the
-## family pattern, neighbour uniforms ride the material
-## so borders cross-fade, and the shader carries the
-## three layers Adam named (fine grain, second scale +
-## macro mottle, litter) over the web paint law, and
-## litter scatter thins away from its sources.
+## Driven proof for layered biome ground patterns and
+## the whole-fleck litter revision (Adam + Buffy
+## 2026-12-23): every family has a pattern row with a
+## transport kind, hybrid margins blend both families,
+## neighbour + diagonal uniforms ride the material,
+## litter lands whole and thins by count (never fade,
+## never shrink, largest survive longest), transport
+## falloffs behave per kind, and the shader carries
+## the three layers Adam named over the web paint law.
 ## Run: godot --headless --path . \
 ##   res://tests/biome_pattern_test.tscn
 
@@ -42,21 +43,59 @@ func _ready() -> void:
 			order_matches = false
 	_check("pattern order matches biome data", order_matches)
 	# Every row is sane: intensity near 1, litter alpha
-	# a fleck strength, never a coat of paint.
+	# a constant fleck strength, transport kind known,
+	# population numbers in range.
 	var rows_sane := true
+	var transports_seen: Dictionary = {}
 	for fam_id: String in BioForgeBiomePatterns.FAMILY_ORDER:
 		var row: Dictionary = \
 			BioForgeBiomePatterns.PATTERN_ROWS[fam_id]
 		var intensity := float(row["intensity"])
 		var litter: Color = row["litter"]
+		var transport := String(row["transport"])
+		transports_seen[transport] = true
 		if intensity < 0.5 or intensity > 1.25:
 			rows_sane = false
 		if litter.a <= 0.0 or litter.a > 0.85:
 			rows_sane = false
-		var reach := float(row.get("source_reach", 0.0))
-		if reach < 4.0 or reach > 24.0:
+		if not BioForgeBiomePatterns.TRANSPORT_IDS.has(transport):
+			rows_sane = false
+		if float(row["density"]) <= 0.0 \
+				or float(row["density"]) > 1.0:
+			rows_sane = false
+		if float(row["scale"]) < 0.5 \
+				or float(row["scale"]) > 4.0:
+			rows_sane = false
+		if float(row["size"]) <= 0.0 \
+				or float(row["size"]) > 0.6:
+			rows_sane = false
+		if float(row["source_reach"]) < 4.0 \
+				or float(row["source_reach"]) > 24.0:
+			rows_sane = false
+		if float(row["tail_reach"]) <= 0.0 \
+				or float(row["tail_reach"]) > 40.0:
+			rows_sane = false
+		if float(row["floor"]) < 0.0 \
+				or float(row["floor"]) > 0.6:
 			rows_sane = false
 	_check("pattern rows sane", rows_sane)
+	# All five transport kinds are in use somewhere.
+	_check("five transport kinds in use",
+		transports_seen.size() == 5, str(transports_seen.keys()))
+	# Buffy's two brightness faults, answered in rows:
+	# ember ash has contrast of its own; fungal spore is
+	# no longer confetti-bright.
+	var ember: Color = BioForgeBiomePatterns \
+		.PATTERN_ROWS["ember"]["litter"]
+	var ember_luma := 0.299 * ember.r + 0.587 * ember.g \
+		+ 0.114 * ember.b
+	_check("ember ash has own brightness",
+		ember_luma > 0.45 and ember.a >= 0.5,
+		str([ember, ember_luma]))
+	var fungal: Color = BioForgeBiomePatterns \
+		.PATTERN_ROWS["fungal"]["litter"]
+	_check("fungal spore dimmed",
+		fungal.b < 0.75 and fungal.a <= 0.42, str(fungal))
 	# Home descriptor: meadow, no secondary.
 	var home := BioForgeWorldGen.zone_info(
 		seed_text, Vector2i.ZERO)
@@ -65,6 +104,8 @@ func _ready() -> void:
 		int(home_desc["primary"]) == 0
 		and float(home_desc["secondary_weight"]) == 0.0,
 		str(home_desc))
+	_check("home litter drops",
+		String(home_desc["transport"]) == "dropping")
 	# Hybrid descriptor blends both families half/half.
 	var hybrid_info := {
 		"family": "meadow", "tint": Color.GREEN,
@@ -82,24 +123,31 @@ func _ready() -> void:
 	# Unknown family falls back to meadow, never crashes.
 	_check("unknown family falls back",
 		BioForgeBiomePatterns.pattern_index("nope") == 0)
-	# Material carries centre + four neighbours, so the
-	# 9 m border cross-fade is continuous both sides.
+	# Material carries centre + all eight neighbours, so
+	# grain corners and litter carryover are continuous.
 	var material := BioForgeBiomePatterns.material_for(
 		seed_text, Vector2i.ZERO, home)
 	_check("material has shader", material.shader != null)
 	var uniforms_ok := true
 	for side: String in ["center", "pos_x", "neg_x",
-			"pos_z", "neg_z"]:
+			"pos_z", "neg_z", "pos_x_pos_z", "pos_x_neg_z",
+			"neg_x_pos_z", "neg_x_neg_z"]:
 		for suffix: String in ["_family", "_tint", "_litter",
-			"_source"]:
+			"_source", "_shape", "_litter2", "_source2",
+			"_shape2", "_rect"]:
 			if material.get_shader_parameter(
 					side + suffix) == null:
 				uniforms_ok = false
-	_check("neighbour uniforms present", uniforms_ok)
+	_check("neighbour + diagonal uniforms present", uniforms_ok)
 	var centre_uniform: Vector2 = \
 		material.get_shader_parameter("zone_center")
 	_check("zone centre uniform at origin",
 		centre_uniform == Vector2.ZERO, str(centre_uniform))
+	var wind: Vector2 = material.get_shader_parameter("wind_dir")
+	_check("prevailing wind is a unit vector",
+		absf(wind.length() - 1.0) < 0.001, str(wind))
+	_check("prevailing wind seeded stable",
+		BioForgeBiomePatterns.prevailing_wind(seed_text) == wind)
 	# Neighbour descriptor agrees with a direct zone_info
 	# read of that neighbour (no stale family at borders).
 	var east := BioForgeWorldGen.zone_info(
@@ -110,45 +158,97 @@ func _ready() -> void:
 		int(east_family.x) == BioForgeBiomePatterns \
 			.pattern_index(String(east["family"])),
 		str(east_family) + " vs " + String(east["family"]))
+	# Diagonal rect offset points at the diagonal centre.
+	var diag_rect: Vector4 = \
+		material.get_shader_parameter("pos_x_pos_z_rect")
+	_check("diagonal rect offset",
+		diag_rect.x == 100.0 and diag_rect.y == 100.0,
+		str(diag_rect))
 	# Shader carries Adam's three layers + border law +
-	# web paint base, and no time motion at rest.
+	# whole-fleck litter machinery, still at rest.
 	var code := BioForgeBiomePatterns.shader_code()
 	for marker: String in ["pattern_raw", "pattern_layered",
-			"litter_flecks", "paint_base", "50.0 - 9.0",
-			"descriptor_pattern", "source_proximity",
-			"source_thinning"]:
+			"litter_flecks", "paint_base", "41.0, 50.0",
+			"descriptor_pattern", "node_density",
+			"source_density", "transport_falloff",
+			"litter_contribution", "side_litter",
+			"pos_x_pos_z_rect", "wind_dir"]:
 		_check("shader has " + marker, code.contains(marker))
 	_check("shader still at rest", not code.contains("TIME"))
-	# Source thinning curve: full at a source, sparse
-	# floor far away, monotonic between, clamped outside.
-	var at_source := BioForgeBiomePatterns.litter_thinning(1.0)
-	var far_away := BioForgeBiomePatterns.litter_thinning(0.0)
-	var midway := BioForgeBiomePatterns.litter_thinning(0.5)
-	_check("litter full at source",
-		absf(at_source - 1.0) < 0.001, str(at_source))
-	_check("litter thins to sparse floor",
-		absf(far_away - BioForgeBiomePatterns.LITTER_FLOOR)
-			< 0.001 and far_away > 0.0, str(far_away))
-	_check("litter thinning monotonic",
-		far_away < midway and midway < at_source,
-		str([far_away, midway, at_source]))
-	_check("litter thinning clamped",
-		BioForgeBiomePatterns.litter_thinning(2.0) == at_source
-		and BioForgeBiomePatterns.litter_thinning(-1.0)
-			== far_away)
-	# Descriptor carries the family's source reach, and
-	# the material's source uniform agrees with it.
-	_check("descriptor carries source reach",
-		absf(float(home_desc["source_reach"]) - 11.0) < 0.001,
-		str(home_desc))
-	var centre_source: Vector4 = \
-		material.get_shader_parameter("center_source")
-	_check("source uniform matches descriptor",
-		absf(centre_source.x
-			- float(home_desc["source_reach"])) < 0.001
-		and absf(centre_source.y
-			- BioForgeBiomePatterns.LITTER_FLOOR) < 0.001,
-		str(centre_source))
+	# Litter no longer rides the grain blend: the old
+	# density-scaled fleck size is gone from the shader.
+	_check("no density-scaled fleck size",
+		not code.contains("mix(0.85, 1.3"))
+	# Whole flecks: size depends on size rank alone,
+	# large flecks survive thinning longest.
+	_check("fleck size grows with rank",
+		BioForgeBiomePatterns.fleck_size(0.3, 1.0)
+			> BioForgeBiomePatterns.fleck_size(0.3, 0.0))
+	_check("large flecks survive longest",
+		BioForgeBiomePatterns.fleck_survival_score(0.4, 1.0)
+			< BioForgeBiomePatterns.fleck_survival_score(0.4, 0.0))
+	_check("survival score reaches none",
+		BioForgeBiomePatterns.fleck_survival_score(0.99, 1.0)
+			> 0.5)
+	# Transport falloffs: full at home, less -> none
+	# outward, each kind behaving as Adam described.
+	for transport: String in ["dropping", "drifting",
+			"weathering", "washing", "creeping"]:
+		var at_home := BioForgeBiomePatterns.transport_falloff(
+			transport, 0.0, 10.0, 2.5, 0.8, 1.0, 1.0)
+		# Creeping stays full behind its front, then falls;
+		# sample it past the front shoulder.
+		var near_dist := 7.0 if transport == "creeping" else 3.0
+		var near := BioForgeBiomePatterns.transport_falloff(
+			transport, near_dist, 10.0, 2.5, 0.8, 1.0, 1.0)
+		var far := BioForgeBiomePatterns.transport_falloff(
+			transport, 30.0, 10.0, 2.5, 0.8, 1.0, 1.0)
+		_check(transport + " falloff full->less->none",
+			at_home == 1.0 and near < at_home and far < near
+			and far >= 0.0,
+			str([at_home, near, far]))
+	# Dropping is Adam's 1/r^2-ish: quarter-ish at core.
+	var drop_core := BioForgeBiomePatterns.transport_falloff(
+		"dropping", 3.8, 3.8, 2.5)
+	_check("dropping half at tail reach",
+		absf(drop_core - 0.5) < 0.001, str(drop_core))
+	# Drifting: far downwind, near-nothing upwind.
+	var drift_down := BioForgeBiomePatterns.transport_falloff(
+		"drifting", 15.0, 22.0, 1.35, 0.5, 1.0)
+	var drift_up := BioForgeBiomePatterns.transport_falloff(
+		"drifting", 15.0, 22.0, 1.35, 0.5, -1.0)
+	_check("ash drifts downwind not upwind",
+		drift_down > 0.2 and drift_up < 0.01,
+		str([drift_down, drift_up]))
+	# Weathering: abrupt tail, lengthened downhill.
+	var shard_flat := BioForgeBiomePatterns.transport_falloff(
+		"weathering", 4.0, 1.7, 3.0, 0.5, 0.0, 0.0)
+	var shard_slide := BioForgeBiomePatterns.transport_falloff(
+		"weathering", 4.0, 1.7, 3.0, 0.5, 0.0, 1.0)
+	_check("shards stop short, slide downhill",
+		shard_flat < 0.1 and shard_slide > shard_flat * 3.0,
+		str([shard_flat, shard_slide]))
+	# Washing crosses only downhill.
+	var wash_down := BioForgeBiomePatterns.transport_falloff(
+		"washing", 5.0, 9.0, 2.0, 0.5, 0.0, 1.0)
+	var wash_up := BioForgeBiomePatterns.transport_falloff(
+		"washing", 5.0, 9.0, 2.0, 0.5, 0.0, -1.0)
+	_check("washing downhill only",
+		wash_down > 0.5 and wash_up < 0.05,
+		str([wash_down, wash_up]))
+	# Creeping: fungus wins some borders, loses others.
+	var creep_win := BioForgeBiomePatterns.transport_falloff(
+		"creeping", 8.0, 16.0, 2.0, 1.0)
+	var creep_lose := BioForgeBiomePatterns.transport_falloff(
+		"creeping", 8.0, 16.0, 2.0, 0.0)
+	_check("fungus wins some, loses others",
+		creep_win > 0.5 and creep_lose == 0.0,
+		str([creep_win, creep_lose]))
+	_check("border win same from both sides",
+		BioForgeBiomePatterns.border_win(seed_text,
+			Vector2i.ZERO, Vector2i(1, 0), "fungal")
+		== BioForgeBiomePatterns.border_win(seed_text,
+			Vector2i(1, 0), Vector2i.ZERO, "fungal"))
 	# Border blend width is the landform's 9 m.
 	_check("border blend is 9 m",
 		absf(BioForgeBiomePatterns.BORDER_BLEND - 9.0) < 0.001)
