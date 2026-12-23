@@ -142,9 +142,10 @@ func _beat(snapshot: Dictionary) -> void:
 		"zx": int(snapshot["zx"]), "zz": int(snapshot["zz"]),
 		"night": night,
 		"day_index": int(snapshot["day_index"]),
-		# Comet/shower wait on the sky roster (Shelf 1
-		# dome dressing); the director's leans stand.
-		"comet": false, "shower": false,
+		# Comet/shower ride the sky calendar (Shelf 1
+		# dome dressing, landed 2026-12-22).
+		"comet": bool(snapshot.get("comet", false)),
+		"shower": bool(snapshot.get("shower", false)),
 		"depth": int(snapshot["depth"]),
 		"in_ruin": bool(snapshot["in_ruin"]),
 		"scar": scar, "hearth": hearth,
