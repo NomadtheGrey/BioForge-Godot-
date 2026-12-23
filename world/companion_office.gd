@@ -671,12 +671,24 @@ func step_sheds(
 	entity["byproduct_timer"] = byproduct_timer
 
 
-static func _drop_position(
+## Where a shed lands: on the ground under the creature,
+## the same seating death drops use. This used to return
+## y = 0, which buried sheds under any terrain above the
+## datum (and floated them over dips) — the drops existed
+## and even vacuumed into the pouch, Jonah just could not
+## see them (Adam, 2026-12-22). Instances keep their flat
+## floor, exactly as _creature_ground_y rules.
+func _drop_position(
 	record: Dictionary, creature: Dictionary
 ) -> Vector3:
 	var center: Vector3 = (record["node"] as Node3D).position
 	var local: Vector2 = creature["local_position"]
-	return center + Vector3(local.x, 0.0, local.y)
+	var at := center + Vector3(local.x, 0.0, local.y)
+	var data: Dictionary = record.get("data", {})
+	if world == null or bool(data.get("instance", false)):
+		return at
+	at.y = world.ground_height_at_world(at)
+	return at
 
 
 ## Hearth Dog clocks: decide countdown + digestion while

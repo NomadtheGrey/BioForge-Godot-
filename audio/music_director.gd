@@ -22,11 +22,9 @@ extends RefCounted
 ##     director stops scheduling and fades its bus to
 ##     zero. The silence is a place.
 ##   — The hearth warms the motif.
-##   — Sky leans per family (comet/shower). Godot's sky
-##     has no comet roster yet (Shelf 1 dome dressing
-##     is the named follow-up), so the conductor passes
-##     comet/shower false until the sky grows them; the
-##     leans stand ready in the table.
+##   — Sky leans per family (comet/shower), fed live
+##     from the sky calendar since Shelf 1 dome
+##     dressing landed (2026-12-22).
 ##
 ## This module decides WHAT to sing and WHEN. The synth
 ## core owns how anything sounds; the conductor
