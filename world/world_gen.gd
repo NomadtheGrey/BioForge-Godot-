@@ -29,7 +29,8 @@ extends RefCounted
 ## This module owns facts only; the view builds meshes.
 ##
 ## Zone dictionary shape: {coords, family, family_name, variant,
-##   hybrid, name, kind_label, hops, weather, ground_color,
+##   hybrid, name, kind_label, hops, weather, tint,
+##   tint_strength,
 ##   flora_density, fauna_density, flora, fauna}
 ## Entity dictionary shape: {id, species, name, local_position,
 ##   rotation, scale, speed, def, target, state, is_tamed, health,
@@ -361,11 +362,12 @@ static func zone_info(world_seed: String, coords: Vector2i) -> Dictionary:
 		kind_label = String(hybrid["def"]["name"])
 
 	# Face tint: variant replaces family; hybrid blends or carries
-	# its explicit tint (biomes.ts hybridTint). Ground dress is
-	# DRAFT: family ground leaning toward the face tint.
+	# its explicit tint (biomes.ts hybridTint). This tint and
+	# its strength ARE the terrain paint (web paintTerrainColors:
+	# dark quadrant sectors leaned toward the tint) — they reach
+	# the mesh un-brightened (Adam 2026-12-23).
 	var tint: Color = family_def["tint"]
 	var tint_strength: float = family_def["tint_strength"]
-	var ground: Color = family_def["ground"]
 	var flora_density: float = family_def["flora_density"]
 	var fauna_density: float = family_def["fauna_density"]
 	if not variant.is_empty():
@@ -379,7 +381,6 @@ static func zone_info(world_seed: String, coords: Vector2i) -> Dictionary:
 		if String(hybrid_def["tint_hex"]).is_empty():
 			tint = (tint + Color(secondary_def["tint"])) * 0.5
 			tint_strength = (tint_strength + float(secondary_def["tint_strength"])) * 0.5
-			ground = (ground + Color(secondary_def["ground"])) * 0.5
 		if not String(hybrid_def["tint_hex"]).is_empty():
 			tint = Color.html(String(hybrid_def["tint_hex"]))
 			tint_strength = float(hybrid_def["tint_strength"])
@@ -387,12 +388,6 @@ static func zone_info(world_seed: String, coords: Vector2i) -> Dictionary:
 			* float(hybrid_def["flora_mult"])
 		fauna_density = (fauna_density + float(secondary_def["fauna_density"])) * 0.5 \
 			* float(hybrid_def["fauna_mult"])
-
-	var tint_rng := _stream(world_seed, "ground-tint", coords, false)
-	var ground_color := ground.lerp(tint, tint_strength * 0.55)
-	ground_color = ground_color.lerp(
-		ground_color.lightened(0.12), tint_rng.range_float(0.0, 0.35)
-	)
 
 	return {
 		"coords": coords,
@@ -404,7 +399,8 @@ static func zone_info(world_seed: String, coords: Vector2i) -> Dictionary:
 		"kind_label": kind_label,
 		"hops": zone_hops(coords),
 		"weather": weather_at(world_seed, coords),
-		"ground_color": ground_color,
+		"tint": tint,
+		"tint_strength": tint_strength,
 		"flora_density": flora_density,
 		"fauna_density": fauna_density,
 		"placeholder": false,

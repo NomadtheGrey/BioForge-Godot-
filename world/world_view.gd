@@ -2453,7 +2453,8 @@ func _build_ground(parent: Node3D, data: Dictionary) -> void:
 	var ground := MeshInstance3D.new()
 	ground.name = "Ground"
 	ground.mesh = BioForgeTerrain.ground_mesh(
-		world_seed, coords, data["ground_color"])
+		world_seed, coords, data["tint"],
+		float(data["tint_strength"]))
 	ground.material_override = _ground_material()
 	parent.add_child(ground)
 
