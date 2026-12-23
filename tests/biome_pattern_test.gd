@@ -5,7 +5,8 @@ extends Node
 ## family pattern, neighbour uniforms ride the material
 ## so borders cross-fade, and the shader carries the
 ## three layers Adam named (fine grain, second scale +
-## macro mottle, litter) over the web paint law.
+## macro mottle, litter) over the web paint law, and
+## litter scatter thins away from its sources.
 ## Run: godot --headless --path . \
 ##   res://tests/biome_pattern_test.tscn
 
@@ -52,6 +53,9 @@ func _ready() -> void:
 			rows_sane = false
 		if litter.a <= 0.0 or litter.a > 0.85:
 			rows_sane = false
+		var reach := float(row.get("source_reach", 0.0))
+		if reach < 4.0 or reach > 24.0:
+			rows_sane = false
 	_check("pattern rows sane", rows_sane)
 	# Home descriptor: meadow, no secondary.
 	var home := BioForgeWorldGen.zone_info(
@@ -86,7 +90,8 @@ func _ready() -> void:
 	var uniforms_ok := true
 	for side: String in ["center", "pos_x", "neg_x",
 			"pos_z", "neg_z"]:
-		for suffix: String in ["_family", "_tint", "_litter"]:
+		for suffix: String in ["_family", "_tint", "_litter",
+			"_source"]:
 			if material.get_shader_parameter(
 					side + suffix) == null:
 				uniforms_ok = false
@@ -110,9 +115,40 @@ func _ready() -> void:
 	var code := BioForgeBiomePatterns.shader_code()
 	for marker: String in ["pattern_raw", "pattern_layered",
 			"litter_flecks", "paint_base", "50.0 - 9.0",
-			"descriptor_pattern"]:
+			"descriptor_pattern", "source_proximity",
+			"source_thinning"]:
 		_check("shader has " + marker, code.contains(marker))
 	_check("shader still at rest", not code.contains("TIME"))
+	# Source thinning curve: full at a source, sparse
+	# floor far away, monotonic between, clamped outside.
+	var at_source := BioForgeBiomePatterns.litter_thinning(1.0)
+	var far_away := BioForgeBiomePatterns.litter_thinning(0.0)
+	var midway := BioForgeBiomePatterns.litter_thinning(0.5)
+	_check("litter full at source",
+		absf(at_source - 1.0) < 0.001, str(at_source))
+	_check("litter thins to sparse floor",
+		absf(far_away - BioForgeBiomePatterns.LITTER_FLOOR)
+			< 0.001 and far_away > 0.0, str(far_away))
+	_check("litter thinning monotonic",
+		far_away < midway and midway < at_source,
+		str([far_away, midway, at_source]))
+	_check("litter thinning clamped",
+		BioForgeBiomePatterns.litter_thinning(2.0) == at_source
+		and BioForgeBiomePatterns.litter_thinning(-1.0)
+			== far_away)
+	# Descriptor carries the family's source reach, and
+	# the material's source uniform agrees with it.
+	_check("descriptor carries source reach",
+		absf(float(home_desc["source_reach"]) - 11.0) < 0.001,
+		str(home_desc))
+	var centre_source: Vector4 = \
+		material.get_shader_parameter("center_source")
+	_check("source uniform matches descriptor",
+		absf(centre_source.x
+			- float(home_desc["source_reach"])) < 0.001
+		and absf(centre_source.y
+			- BioForgeBiomePatterns.LITTER_FLOOR) < 0.001,
+		str(centre_source))
 	# Border blend width is the landform's 9 m.
 	_check("border blend is 9 m",
 		absf(BioForgeBiomePatterns.BORDER_BLEND - 9.0) < 0.001)
