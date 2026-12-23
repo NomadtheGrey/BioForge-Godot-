@@ -5,3 +5,4 @@
 # phantom changes in version control (the Roguelike lesson, 2026-11-28).
 # They regenerate on import; exports do not need them committed.
 *.import
+*.uid

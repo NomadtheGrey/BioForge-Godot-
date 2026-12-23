@@ -1,10 +1,10 @@
 ; Engine configuration file.
-; It's best edited using the editor UI and not directly.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
 ;
-; BioForge — the Godot conversion (Adam's decision, 2026-12-13).
-; The web build (NomadtheGrey/BioForge) stays live as the reference
-; implementation; this project re-grows it slice by slice. See
-; CONVERSION.md for the checklist and CODE_MANIFESTO.md for the law.
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
 
 config_version=5
 
@@ -21,8 +21,6 @@ GaitDropin="*res://world/gait_dropin.gd"
 
 [display]
 
-window/size/viewport_width=1152
-window/size/viewport_height=648
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
