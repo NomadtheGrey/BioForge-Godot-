@@ -229,17 +229,19 @@ static var _grove_tiles: Dictionary = {}
 
 ## One zone's dealt-grove acceptance, baked. Texel
 ## (i, j) holds grove_acceptance_at at that texel's
-## centre in zone-local metres — the exact field the
-## flora scatter dealt against, not a lookalike.
+## centre in zone-local metres — the bonus/stand grove
+## field most canopy dealt against (grove sweep), not a
+## lookalike. Census keeps the web field; litter follows
+## the majority canopy or dark ground lies.
 static func grove_tile(world_seed: String,
 		coords: Vector2i, info: Dictionary) -> Image:
-	var key := "%s|%d,%d" % [world_seed, coords.x, coords.y]
+	var key := "%s|%d,%d|bonus_flora" % [world_seed, coords.x, coords.y]
 	if _grove_tiles.has(key):
 		return _grove_tiles[key] as Image
 	if _grove_tiles.size() >= 32:
 		_grove_tiles.clear()
 	var values := BioForgeWorldGen.grove_acceptance_grid(
-		world_seed, coords, info, "flora", GROVE_TILE)
+		world_seed, coords, info, "bonus_flora", GROVE_TILE)
 	var bytes := PackedByteArray()
 	bytes.resize(GROVE_TILE * GROVE_TILE)
 	for k in range(values.size()):

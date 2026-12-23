@@ -280,7 +280,7 @@ func _ready() -> void:
 				-50.0 + (float(j) + 0.5) * texel)
 			var dealt: float = BioForgeWorldGen \
 				.grove_acceptance_at(seed_text,
-					Vector2i.ZERO, home, "flora", local)
+					Vector2i.ZERO, home, "bonus_flora", local)
 			var baked := tile.get_pixel(i, j).r
 			bake_worst = maxf(bake_worst,
 				absf(baked - clampf(dealt, 0.0, 1.0)))

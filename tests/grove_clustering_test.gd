@@ -153,9 +153,9 @@ func _ready() -> void:
 			ember_census_ok = false
 	_check("ember census affinity gate holds", ember_census_ok)
 
-	# Bonus flora gathers: mean grove acceptance at dealt
-	# flora beats the zone's own grid mean by a real margin
-	# in the three wild proof zones.
+	# Bonus flora gathers: mean bonus-grove acceptance at
+	# dealt flora beats the zone's own grid mean by a real
+	# margin in the three wild proof zones.
 	var zones: Array = [
 		[Vector2i(-1, 1), rootwood],
 		[Vector2i(-1, -1), fungal],
@@ -169,19 +169,70 @@ func _ready() -> void:
 		for ix in range(20):
 			for iz in range(20):
 				grid_total += BioForgeWorldGen.grove_acceptance_at(
-					seed_text, coords, info, "flora",
+					seed_text, coords, info, "bonus_flora",
 					Vector2(-47.5 + 5.0 * float(ix), -47.5 + 5.0 * float(iz)))
 		var grid_mean: float = grid_total / 400.0
 		var flora_total: float = 0.0
 		var flora_rows: Array = data["flora"]
 		for entity: Dictionary in flora_rows:
 			flora_total += BioForgeWorldGen.grove_acceptance_at(
-				seed_text, coords, info, "flora", entity["local_position"])
+				seed_text, coords, info, "bonus_flora", entity["local_position"])
 		var flora_mean: float = flora_total / float(flora_rows.size())
 		_check("flora gathers in groves at " + str(coords),
 			flora_mean > grid_mean + 0.08,
 			"flora=" + str(snappedf(flora_mean, 0.001))
 			+ " grid=" + str(snappedf(grid_mean, 0.001)))
+
+
+	# Grove sweep pass line (Buffy, counted 2026-12-23):
+	# rootwood + fungal pair counts at 9 m / 13.5 m against
+	# random >= 1.5 / 1.3, nearest-neighbour R <= 0.85,
+	# flora on dark bonus-grove ground <= 16%. Census
+	# exactness above is the parity half of the same claim.
+	for zone_row: Array in [[Vector2i(-1, 1), rootwood],
+			[Vector2i(-1, -1), fungal]]:
+		var coords: Vector2i = zone_row[0]
+		var data: Dictionary = zone_row[1]
+		var info := BioForgeWorldGen.zone_info(seed_text, coords)
+		var points: Array[Vector2] = []
+		for entity: Dictionary in data["flora"]:
+			points.append(entity["local_position"])
+		var n: float = float(points.size())
+		var pairs_9: int = 0
+		var pairs_13: int = 0
+		var nn_total: float = 0.0
+		for i in range(points.size()):
+			var nearest: float = 999.0
+			for j in range(points.size()):
+				if i == j:
+					continue
+				var dist: float = points[i].distance_to(points[j])
+				nearest = minf(nearest, dist)
+				if j > i and dist <= 40.0 / 4.45:
+					pairs_9 += 1
+				if j > i and dist <= 60.0 / 4.45:
+					pairs_13 += 1
+			nn_total += nearest
+		var pair_9_ratio: float = float(pairs_9) / \
+			(n * (n - 1.0) * 0.5 * PI * pow(40.0 / 4.45, 2.0) / 10000.0)
+		var pair_13_ratio: float = float(pairs_13) / \
+			(n * (n - 1.0) * 0.5 * PI * pow(60.0 / 4.45, 2.0) / 10000.0)
+		var nn_r: float = (nn_total / n) / (50.0 / sqrt(n))
+		var dark_count: int = 0
+		for point: Vector2 in points:
+			if BioForgeWorldGen.grove_acceptance_at(
+					seed_text, coords, info, "bonus_flora", point) < 0.5:
+				dark_count += 1
+		var dark_share: float = float(dark_count) / n
+		_check("grove sweep pass line at " + str(coords),
+			pair_9_ratio >= 1.5 and pair_13_ratio >= 1.3
+			and nn_r <= 0.85 and dark_share <= 0.16,
+			"pair9=" + str(snappedf(pair_9_ratio, 0.01))
+			+ " pair13=" + str(snappedf(pair_13_ratio, 0.01))
+			+ " R=" + str(snappedf(nn_r, 0.01))
+			+ " dark=" + str(snappedf(dark_share, 0.01))
+			+ " bonus_relaxed="
+			+ str(int(data.get("bonus_relaxed_placements", -1))))
 
 	# Determinism: same seed, same groves, every visit.
 	var rootwood_again := BioForgeWorldGen.generate_zone(seed_text, Vector2i(-1, 1))

@@ -65,6 +65,31 @@ const FAUNA_CLUSTER_SCALE := 22.0
 const CLUSTER_THRESHOLD := 0.32
 const CLUSTER_SLOPE := 0.28
 const CLUSTER_MAX_ATTEMPTS_MULT := 200
+# Grove sweep (Adam + Buffy, 2026-12-23): the web field
+# empties clearings but groves never fill (pair counts ~1.1,
+# nearest-neighbour R ~1.05). Map sweep verdict: acceptance
+# alone cannot pass -- species spacing is a regularity law
+# holding R near 1 however rare groves get. Bonus/stand
+# flora (never census, parity untouched) therefore deals
+# on a rare/wide row: 30 m scale, threshold at the zone's
+# own 65th field percentile (yes-region ~1/3 in every
+# zone), sharp slope, and grove-pack spacing (full spacing
+# in clearings, up to 40% tighter in grove hearts so
+# hearts can fill). Numbers DRAFT, Buffy counts the map.
+const GROVE_ROWS := {
+	"flora": {"stream": "flora", "scale": FLORA_CLUSTER_SCALE,
+		"threshold": CLUSTER_THRESHOLD, "slope": CLUSTER_SLOPE,
+		"quantile": 0.0, "pack_relax": 0.0,
+		"density_key": "flora_density"},
+	"fauna": {"stream": "fauna", "scale": FAUNA_CLUSTER_SCALE,
+		"threshold": CLUSTER_THRESHOLD, "slope": CLUSTER_SLOPE,
+		"quantile": 0.0, "pack_relax": 0.0,
+		"density_key": "fauna_density"},
+	"bonus_flora": {"stream": "flora", "scale": 30.0,
+		"threshold": CLUSTER_THRESHOLD, "slope": 0.04,
+		"quantile": 0.65, "pack_relax": 0.4,
+		"density_key": "flora_density"},
+}
 const BIOME_HOME_BONUS := 1.5 # biomes.ts
 
 
@@ -499,20 +524,25 @@ static func generate_zone(world_seed: String, coords: Vector2i) -> Dictionary:
 	var fauna_positions: Array[Vector2] = []
 	var counter := [0]
 
-	# One flora grove field for the whole zone: census, bonus
-	# flora, and named stands gather in the same groves, so a
-	# clearing stays a clearing instead of each dealing pass
-	# salting it back in.
+	# Census deals on the web flora field, byte-for-byte.
+	# Bonus flora and named stands deal on the rare/wide
+	# grove-sweep field (same field seed and offsets, so
+	# bonus groves grow in census country, wider and rarer).
 	var flora_groves := _grove_context(world_seed, coords, info, "flora")
 	info["relaxed_placements"] = _deal_census(
 		world_seed, coords, info, flora_groves,
 		flora, fauna, flora_positions, fauna_positions, counter)
+	info["bonus_relaxed_placements"] = 0
 	if not is_home:
-		_deal_radar(world_seed, coords, info, flora_groves, flora, fauna, flora_positions, fauna_positions, counter)
-		_deal_variant_stands(world_seed, coords, info, flora_groves, flora, fauna, flora_positions, fauna_positions, counter)
+		var bonus_groves := _grove_context(
+			world_seed, coords, info, "bonus_flora")
+		_deal_radar(world_seed, coords, info, bonus_groves, flora, fauna, flora_positions, fauna_positions, counter)
+		_deal_variant_stands(world_seed, coords, info, bonus_groves, flora, fauna, flora_positions, fauna_positions, counter)
 		_deal_bonus_fauna(world_seed, coords, info, fauna, fauna_positions, counter)
-		_deal_bonus_flora(world_seed, coords, info, flora_groves, flora, flora_positions, counter)
-		_deal_family_stands(world_seed, coords, info, flora_groves, flora, flora_positions, counter)
+		_deal_bonus_flora(world_seed, coords, info, bonus_groves, flora, flora_positions, counter)
+		_deal_family_stands(world_seed, coords, info, bonus_groves, flora, flora_positions, counter)
+		info["bonus_relaxed_placements"] = int(
+			bonus_groves.get("relaxed", 0))
 
 	# Parity P5 batch 1: world-dealt structures + starter
 	# homestead, dealt last over the living surface exactly as
@@ -1229,23 +1259,43 @@ static func _grove_context(
 	world_seed: String, coords: Vector2i, info: Dictionary,
 	kind: String
 ) -> Dictionary:
+	var row: Dictionary = GROVE_ROWS.get(kind, GROVE_ROWS["fauna"])
+	var stream_kind := String(row["stream"])
 	var field_seed: int = _web_stream_seed(
-		world_seed, kind + ":cluster-field", coords)
+		world_seed, stream_kind + ":cluster-field", coords)
 	var offset := Vector2(
-		float(_web_stream_seed(world_seed, kind + ":ox", coords) % 200) - 100.0,
-		float(_web_stream_seed(world_seed, kind + ":oz", coords) % 200) - 100.0)
-	var scale: float = FAUNA_CLUSTER_SCALE
-	var density: float = float(info["fauna_density"])
-	if kind == "flora":
-		scale = FLORA_CLUSTER_SCALE
-		density = float(info["flora_density"])
+		float(_web_stream_seed(world_seed, stream_kind + ":ox", coords) % 200) - 100.0,
+		float(_web_stream_seed(world_seed, stream_kind + ":oz", coords) % 200) - 100.0)
+	var field := _cluster_field(field_seed)
+	var scale: float = float(row["scale"])
+	var threshold: float = float(row["threshold"])
+	var quantile: float = float(row["quantile"])
+	if quantile > 0.0:
+		# Per-zone quantile threshold: yes-region is the
+		# same share of every zone, whatever country the
+		# field window landed in. 2 m grid, as swept.
+		var samples: Array[float] = []
+		for ix in range(50):
+			for iz in range(50):
+				var pos := Vector2(
+					-49.0 + 2.0 * float(ix),
+					-49.0 + 2.0 * float(iz))
+				var noise_value: float = field.sample(
+					pos.x / scale + offset.x,
+					pos.y / scale + offset.y)
+				samples.append((noise_value + 1.0) * 0.5)
+		samples.sort()
+		threshold = samples[int(quantile * float(samples.size()))]
 	return {
-		"field": _cluster_field(field_seed),
+		"field": field,
 		"offset": offset,
 		"scale": scale,
-		"density": density,
+		"density": float(info[String(row["density_key"])]),
+		"threshold": threshold,
+		"slope": float(row["slope"]),
+		"pack_relax": float(row["pack_relax"]),
+		"relaxed": 0,
 	}
-
 
 static func _cluster_field(seed_value: int) -> ClusterField:
 	if _cluster_cache.has(seed_value):
@@ -1269,7 +1319,10 @@ static func _grove_acceptance(context: Dictionary, pos: Vector2) -> float:
 	var noise_value: float = field.sample(
 		pos.x / scale + offset.x, pos.y / scale + offset.y)
 	var t: float = (noise_value + 1.0) * 0.5
-	var grove: float = _smooth01((t - CLUSTER_THRESHOLD) / CLUSTER_SLOPE)
+	var threshold: float = float(
+		context.get("threshold", CLUSTER_THRESHOLD))
+	var slope: float = float(context.get("slope", CLUSTER_SLOPE))
+	var grove: float = _smooth01((t - threshold) / slope)
 	return clampf(grove * density, 0.0, 1.0)
 
 
@@ -1364,23 +1417,42 @@ static func _place_clustered(
 	rng: WebRng, context: Dictionary, existing: Array[Vector2],
 	min_spacing: float, min_radius: float, limit: float
 ) -> Vector2:
+	var pack_relax: float = float(context.get("pack_relax", 0.0))
+	var best_peak := Vector2.ZERO
+	var best_peak_acceptance := -1.0
 	for attempt in range(CLUSTER_MAX_ATTEMPTS_MULT):
 		var candidate := Vector2(
 			rng.range_float(-limit, limit),
 			rng.range_float(-limit, limit))
-		if rng.next_float() > _grove_acceptance(context, candidate):
-			continue
+		var roll: float = rng.next_float()
+		var acceptance: float = _grove_acceptance(context, candidate)
 		if candidate.length() < min_radius:
 			continue
+		# Grove-pack spacing: full species spacing in
+		# clearings, tighter in grove hearts, so a grove
+		# can fill instead of spacing itself back to
+		# scatter. Census rows carry pack_relax 0.
+		var effective_spacing: float = min_spacing \
+			* (1.0 - pack_relax * acceptance)
 		var crowded: bool = false
 		for other: Vector2 in existing:
-			if candidate.distance_to(other) < min_spacing:
+			if candidate.distance_to(other) < effective_spacing:
 				crowded = true
 		if crowded:
 			continue
+		if acceptance > best_peak_acceptance:
+			best_peak_acceptance = acceptance
+			best_peak = candidate
+		if roll > acceptance:
+			continue
 		return candidate
+	if pack_relax > 0.0 and best_peak_acceptance >= 0.0:
+		# Starved quota fills at the best grove point seen,
+		# never uniform-salted into a clearing, and counts
+		# itself so tuning can see the valve engage.
+		context["relaxed"] = int(context.get("relaxed", 0)) + 1
+		return best_peak
 	return _place(rng, existing, min_spacing, min_radius, limit)
-
 
 ## Species onto points (worldGen.ts assignSpecies): wild
 ## specialists pick first, each taking a weighted-random
