@@ -157,6 +157,13 @@ var _chips: Dictionary = {}
 var _collapse_button: Button
 var _health_now := 100.0
 var _stamina_now := 100.0
+# Adam 2026-12-23 HUD-in-the-way pass: notifications
+# pop up then quietly retire; touch seats belong to
+# touch/small screens, not the desktop picture.
+var _status_left := 0.0
+var _touch_seen := false
+var _prompt_text := ""
+var _shield_held := false
 
 
 func _ready() -> void:
@@ -850,7 +857,8 @@ func set_left_hand(text: String, shield_held: bool,
 		_flash_descriptor_hand()
 	_hand_seen = true
 	_hand_last_text = text
-	_brace_button.visible = shield_held
+	_shield_held = shield_held
+	_refresh_touch_seats()
 	_set_badge(_left_hand_badge, badge_count)
 	_graft_dot.visible = grafted
 	_lodestone_dot.visible = lodestone
@@ -948,6 +956,13 @@ func show_toast(text: String) -> void:
 
 func set_status(text: String) -> void:
 	_status.text = text
+	# Pop up, then quietly go away (Adam 2026-12-23,
+	# harvest line): a notification is news, not
+	# furniture. Empty text retires it at once.
+	_status_left = 5.5 if not text.is_empty() else 0.0
+	_status.modulate.a = 1.0
+	_status.visible = _panel_is_shown("notifications") \
+		and _status_left > 0.0
 	_cap_top_labels()
 
 
@@ -967,9 +982,11 @@ func set_vitals(health: float, stamina: float) -> void:
 
 ## Doorway prompt text, or "" to hide prompt + USE button.
 func set_prompt(text: String) -> void:
+	_prompt_text = text
 	_prompt.text = text
 	_prompt.visible = not text.is_empty()
-	_use_button.visible = not text.is_empty()
+	_size_prompt_and_readout()
+	_refresh_touch_seats()
 
 
 ## Render the tool bar, web tile parity: the drawn
@@ -1028,6 +1045,7 @@ func set_tools(
 			int(badges.get(index, -1)))
 		_tool_dots[index].visible = active
 	_tool_readout.text = readout
+	_size_prompt_and_readout()
 	# Selection flash (web): a NEW active tool speaks
 	# for ~3 s. The first render stays quiet.
 	if _active_tool_index >= 0 \
@@ -1119,6 +1137,9 @@ func set_pouch(title: String, lines: Array) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and not _touch_seen:
+		_touch_seen = true
+		_refresh_touch_seats()
 	# A grip drag owns its pointer: the same finger
 	# must not also swing the camera (touch parity).
 	if not _drag_id.is_empty():
@@ -1616,7 +1637,9 @@ func _refresh_furniture_visibility() -> void:
 		and not (small and _expanded_chip != "vitals")
 	_zone_label.visible = _panel_is_shown("zone") \
 		and not (small and _expanded_chip != "zone")
-	_status.visible = _panel_is_shown("notifications")
+	_status.visible = _panel_is_shown("notifications") \
+		and _status_left > 0.0
+	_refresh_touch_seats()
 	$ControlsHint.visible = _panel_is_shown("controls") \
 		and not small
 	$Crosshair.visible = _panel_is_shown("reticle")
@@ -1669,6 +1692,64 @@ func _refresh_furniture_visibility() -> void:
 	tracker_chip.offset_bottom = 160.0 + tracker_off.y
 	_refresh_chip_texts()
 	_refresh_descriptor()
+
+
+## Touch seats (MOVE / JUMP / USE / BRACE) show on
+## small screens, mobile builds, or once a real touch
+## lands — never as desktop furniture (Adam
+## 2026-12-23: "Move and Use don't need to be there
+## at all"; phone keeps its own controls).
+func touch_controls_wanted() -> bool:
+	return _touch_seen or is_small_screen(_viewport_size) \
+		or OS.has_feature("mobile") \
+		or OS.has_feature("web_android") \
+		or OS.has_feature("web_ios")
+
+
+func _refresh_touch_seats() -> void:
+	if _move_button == null or _use_button == null:
+		return
+	var wanted := touch_controls_wanted()
+	_move_button.visible = wanted
+	_jump_button.visible = wanted
+	_use_button.visible = wanted \
+		and not _prompt_text.is_empty()
+	if _brace_button != null:
+		_brace_button.visible = wanted and _shield_held
+
+
+## Prompt + tool readout hug their words (Adam
+## 2026-12-23: neither bar needs to be that wide).
+## Caps keep long lines honest with ellipsis.
+func _size_prompt_and_readout() -> void:
+	if _prompt == null or _tool_readout == null:
+		return
+	var small := is_small_screen(_viewport_size)
+	var w := _viewport_size.x
+	var hotbar_off: Vector2 = _applied_offsets.get(
+		"hotbar", Vector2.ZERO)
+	_prompt.add_theme_font_size_override("font_size",
+		16 if small else 20)
+	var prompt_w := clampf(
+		_label_text_width(_prompt, 16 if small else 20)
+			+ 36.0,
+		120.0, minf(460.0, w - 24.0))
+	if small:
+		_prompt.offset_left = -w / 2.0 + 12.0
+		_prompt.offset_right = _prompt.offset_left + prompt_w
+	else:
+		_prompt.offset_left = -prompt_w / 2.0
+		_prompt.offset_right = prompt_w / 2.0
+	_tool_readout.add_theme_font_size_override("font_size",
+		13 if small else 16)
+	var readout_w := clampf(
+		_label_text_width(_tool_readout,
+			13 if small else 16) + 32.0,
+		110.0, minf(420.0, w - 24.0))
+	_tool_readout.offset_left = -readout_w / 2.0 \
+		+ hotbar_off.x
+	_tool_readout.offset_right = readout_w / 2.0 \
+		+ hotbar_off.x
 
 
 func _refresh_tracker_visibility() -> void:
@@ -1787,15 +1868,10 @@ func _size_furniture() -> void:
 		+ hotbar_off.y
 	_tool_bar.offset_bottom = (-94.0 if small else -50.0) \
 		+ hotbar_off.y
-	var readout_w := minf(700.0, w - 24.0)
-	_tool_readout.offset_left = -readout_w / 2.0 + hotbar_off.x
-	_tool_readout.offset_right = readout_w / 2.0 + hotbar_off.x
 	_tool_readout.offset_top = (-186.0 if small else -152.0) \
 		+ hotbar_off.y
 	_tool_readout.offset_bottom = (-156.0 if small else -122.0) \
 		+ hotbar_off.y
-	_tool_readout.add_theme_font_size_override("font_size",
-		13 if small else 16)
 	_left_hand_button.offset_right = _left_hand_button.offset_left \
 		+ (216.0 if small else 300.0)
 	# Small: the hand rides above the descriptor so
@@ -1815,13 +1891,7 @@ func _size_furniture() -> void:
 		_descriptor.offset_right = desc_w / 2.0
 	_descriptor.offset_top = -284.0 if small else -340.0
 	_descriptor.offset_bottom = -164.0 if small else -238.0
-	var prompt_w := minf(600.0, w - 24.0)
-	if small:
-		_prompt.offset_left = -w / 2.0 + 252.0
-		_prompt.offset_right = w / 2.0 - 12.0
-	else:
-		_prompt.offset_left = -prompt_w / 2.0
-		_prompt.offset_right = prompt_w / 2.0
+	_size_prompt_and_readout()
 	_prompt.offset_top = -356.0 if small else -186.0
 	_prompt.offset_bottom = -324.0 if small else -154.0
 	_stance_button.offset_top = -360.0 if small else -232.0
@@ -1994,6 +2064,13 @@ func _heal_furniture() -> void:
 
 
 func _process(delta: float) -> void:
+	# Notification fade: full voice, then quiet exit.
+	if _status_left > 0.0:
+		_status_left -= delta
+		_status.modulate.a = clampf(
+			_status_left / 1.5, 0.0, 1.0)
+		if _status_left <= 0.0:
+			_status.visible = false
 	# Hand-sensation toast fade (Adam 2026-12-21).
 	if _toast_left > 0.0 and _toast_label != null:
 		_toast_left -= delta

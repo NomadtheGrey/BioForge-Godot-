@@ -229,6 +229,44 @@ func _ready() -> void:
 	_check("tap flashes descriptor",
 		hud.descriptor_text().contains("Harvest Glove"),
 		hud.descriptor_text())
+	# --- Adam 2026-12-23: HUD out of the way ---
+	hud.apply_responsive(Vector2(1280, 720))
+	hud.set_prompt("E \u2014 Bio-Forge Workbench")
+	hud.set_status("Harvest Successful \u2014 Collected Glow Spores")
+	_check("desktop hides touch MOVE/JUMP/USE",
+		not hud._move_button.visible
+		and not hud._jump_button.visible
+		and not hud._use_button.visible
+		and hud._prompt.visible)
+	_check("prompt hugs its words",
+		hud._prompt.offset_right - hud._prompt.offset_left
+			< 460.0,
+		str(hud._prompt.offset_right
+			- hud._prompt.offset_left))
+	hud._tool_readout.text = "Harvest Glove"
+	hud._size_prompt_and_readout()
+	_check("tool readout hugs its words",
+		hud._tool_readout.offset_right
+			- hud._tool_readout.offset_left < 300.0,
+		str(hud._tool_readout.offset_right
+			- hud._tool_readout.offset_left))
+	_check("notification stands, then retires",
+		(hud.get_node("Status") as Label).visible)
+	hud._process(6.0)
+	_check("notification quietly goes away",
+		not (hud.get_node("Status") as Label).visible)
+	_check("minimap is a veil, not a wall",
+		BioForgeMinimapPanel.MAP_ALPHA < 0.5
+		and BioForgeMinimapPanel.VEIL_ALPHA < 0.5)
+	hud.apply_responsive(Vector2(480, 800))
+	_check("phone keeps MOVE/JUMP/USE seats",
+		hud._move_button.visible
+		and hud._jump_button.visible
+		and hud._use_button.visible)
+	hud.set_prompt("")
+	_check("USE rests with no prompt",
+		not hud._use_button.visible
+		and not hud._prompt.visible)
 	hud.apply_responsive(Vector2(1280, 720))
 	_check("desktop restores full cards, no chips",
 		(hud.get_node("Vitals") as Control).visible
