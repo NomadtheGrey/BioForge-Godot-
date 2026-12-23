@@ -71,7 +71,10 @@ const CLUSTER_MAX_ATTEMPTS_MULT := 200
 # alone cannot pass -- species spacing is a regularity law
 # holding R near 1 however rare groves get. Bonus/stand
 # flora (never census, parity untouched) therefore deals
-# on a rare/wide row: 30 m scale, threshold at the zone's
+# on a rare/wide row: 22 m scale (30 m dealt rootwood
+# as one 31-of-51 chain across a 49x56 m box -- Buffy
+# counted it a belt, not stands; 22 m breaks the field
+# into separate stands, pass line held both zones), threshold at the zone's
 # own 65th field percentile (yes-region ~1/3 in every
 # zone), sharp slope, and grove-pack spacing (full spacing
 # in clearings, up to 40% tighter in grove hearts so
@@ -85,7 +88,7 @@ const GROVE_ROWS := {
 		"threshold": CLUSTER_THRESHOLD, "slope": CLUSTER_SLOPE,
 		"quantile": 0.0, "pack_relax": 0.0,
 		"density_key": "fauna_density"},
-	"bonus_flora": {"stream": "flora", "scale": 30.0,
+	"bonus_flora": {"stream": "flora", "scale": 22.0,
 		"threshold": CLUSTER_THRESHOLD, "slope": 0.04,
 		"quantile": 0.65, "pack_relax": 0.4,
 		"density_key": "flora_density"},

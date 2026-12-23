@@ -234,6 +234,61 @@ func _ready() -> void:
 			+ " bonus_relaxed="
 			+ str(int(data.get("bonus_relaxed_placements", -1))))
 
+	# Rootwood chain break (Buffy, counted 2026-12-23):
+	# at 9 m single link the biggest group must be at
+	# most 45% of the zone flora, no group box longer
+	# than 40 m, and at least 3 groups of 4+ -- stands,
+	# not one chain with beads.
+	var chain_points: Array[Vector2] = []
+	for entity: Dictionary in rootwood["flora"]:
+		chain_points.append(entity["local_position"])
+	var parent: Array[int] = []
+	for i in range(chain_points.size()):
+		parent.append(i)
+	for i in range(chain_points.size()):
+		for j in range(i + 1, chain_points.size()):
+			if chain_points[i].distance_to(chain_points[j]) <= 9.0:
+				var root_i: int = i
+				while parent[root_i] != root_i:
+					root_i = parent[root_i]
+				var root_j: int = j
+				while parent[root_j] != root_j:
+					root_j = parent[root_j]
+				parent[root_i] = root_j
+	var groups: Dictionary = {}
+	for i in range(chain_points.size()):
+		var root: int = i
+		while parent[root] != root:
+			root = parent[root]
+		if not groups.has(root):
+			groups[root] = []
+		(groups[root] as Array).append(chain_points[i])
+	var largest_share: float = 0.0
+	var longest_box: float = 0.0
+	var stands: int = 0
+	for members: Array in groups.values():
+		largest_share = maxf(largest_share,
+			float(members.size()) / float(chain_points.size()))
+		if members.size() >= 4:
+			stands += 1
+		var min_x: float = 999.0
+		var max_x: float = -999.0
+		var min_y: float = 999.0
+		var max_y: float = -999.0
+		for point: Vector2 in members:
+			min_x = minf(min_x, point.x)
+			max_x = maxf(max_x, point.x)
+			min_y = minf(min_y, point.y)
+			max_y = maxf(max_y, point.y)
+		longest_box = maxf(longest_box,
+			maxf(max_x - min_x, max_y - min_y))
+	_check("rootwood reads as stands, not a chain",
+		largest_share <= 0.45 and longest_box <= 40.0
+			and stands >= 3,
+		"largest=" + str(snappedf(largest_share, 0.01))
+		+ " box=" + str(snappedf(longest_box, 0.1))
+		+ " stands=" + str(stands))
+
 	# Determinism: same seed, same groves, every visit.
 	var rootwood_again := BioForgeWorldGen.generate_zone(seed_text, Vector2i(-1, 1))
 	var deterministic: bool = true
