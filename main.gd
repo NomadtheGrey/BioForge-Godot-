@@ -178,6 +178,7 @@ func _ready() -> void:
 	_viewmodel.set_color_scheme(_settings.gauntlet_color_scheme())
 	_viewmodel.set_menu_hidden(true)
 	_sky.setup(_player.camera(), _environment.environment)
+	_sky.set_sky_world(_world.world_seed)
 	_sky.set_world_day_float(_world.world_day_float())
 	add_child(_weather)
 	_weather.setup(_player.camera(), _sky)
@@ -294,11 +295,12 @@ func _ready() -> void:
 			_sky.set_phase(phase)
 			_update_zone_label(_zone_coords))
 	_playtest_panel.shower_requested.connect(func() -> void:
+		_sky.call_shower_tonight()
 		_sky.set_phase(0.0)
 		_update_zone_label(_zone_coords)
 		_hud.set_status("Playtest — Nightfall called for "
-			+ "the shower watch. The seeded shower's sky "
-			+ "visual is a named seam, not faked."))
+			+ "the shower watch. This block's own seeded "
+			+ "shower is dealt tonight."))
 	_playtest_panel.heal_requested.connect(func() -> void:
 		_player.health = BioForgePlayerController.MAX_HEALTH
 		_player.stamina = BioForgePlayerController.MAX_STAMINA
@@ -475,6 +477,7 @@ func _process(delta: float) -> void:
 			and String(_panel_target["structure"]["type"]) \
 				in ["culture_vat", "holding_pen"]:
 		_refresh_base_panel()
+	_sky.set_sky_world(_world.world_seed)
 	_sky.set_world_day_float(_world.world_day_float())
 	_update_zone_label(_zone_coords)
 	# Visor dark-gate + radar follow the sky/country.
@@ -542,6 +545,8 @@ func _audio_snapshot() -> Dictionary:
 		"secondary": String(hybrid.get("secondary", "")),
 		"phase": _sky.phase,
 		"day_index": int(floor(_world.world_day_float())),
+		"comet": _sky.comet_visible(),
+		"shower": _sky.shower_tonight(),
 		"depth": _world.instance_depth(),
 		"in_ruin": _world.instance_kind() == "ruin",
 		"player_x": _player.global_position.x,
@@ -2330,6 +2335,14 @@ func _update_zone_label(coords: Vector2i) -> void:
 	_weather.set_country(String(sky_read["mode"]),
 		float(sky_read["intensity"]),
 		String(data.get("family", "")))
+	var hybrid_read: Dictionary = data.get("hybrid", {})
+	var biome_id := String(data.get("family", ""))
+	if not hybrid_read.is_empty():
+		biome_id += "|" + String(hybrid_read.get("secondary", ""))
+	_sky.set_sky_zone(biome_id,
+		int(BioForgeBiomeData.family(
+			String(data.get("family", ""))).get("tier", 0)),
+		BioForgeWorldGen.zone_hops(coords))
 	var display := BioForgeWorldGen.display_coords(coords)
 	# Helmet KNOW read tiers (web zoneHudLabels): no lens,
 	# no name — the land keeps its secret until read.
@@ -2814,6 +2827,7 @@ func _on_world_sync(payload: Dictionary) -> void:
 	_player.death_armed = _world.combat_armed
 	_sky.set_phase(float(
 		payload.get("dayNightCycle", _sky.phase)))
+	_sky.set_sky_world(_world.world_seed)
 	_sky.set_world_day_float(_world.world_day_float())
 	var host_pos: Variant = payload.get(
 		"hostPosition", [])
@@ -3625,6 +3639,7 @@ func _apply_record(record: Dictionary) -> void:
 	_sky.clear_ruin_gloom()
 	_sky.set_phase(float(record.get(
 		"day_night_phase", BioForgeSky.FRESH_PHASE)))
+	_sky.set_sky_world(_world.world_seed)
 	_sky.set_world_day_float(_world.world_day_float())
 	_tutorial_state = record.get("tutorial", {})
 	_hud.tutorial_panel.from_dict(_tutorial_state, false)

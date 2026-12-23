@@ -19,7 +19,10 @@ extends Node3D
 ## main owns the pouch. step() returns what was picked up
 ## and main adds it (overflow respawns here with a holdoff).
 ## Drop state is save-ready plain data ({item_id, count,
-## x, z}) — persistence itself rides the saves slice.
+## x, y, z}) — persistence itself rides the saves slice.
+## The y is optional in old saves (absent reads as 0);
+## new saves carry it so a drop on a slope reloads on
+## that slope instead of sinking to the datum.
 
 const MAGNET_RADIUS := 5.0 # web standing numbers
 const MAGNET_SPEED := 3.5
@@ -164,6 +167,7 @@ func to_dict() -> Dictionary:
 			"item_id": String(drop["item_id"]),
 			"count": int(drop["count"]),
 			"x": float(drop["x"]),
+			"y": float(drop["y"]),
 			"z": float(drop["z"]),
 		})
 	return {"drops": out}
