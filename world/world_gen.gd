@@ -1284,6 +1284,30 @@ static func grove_acceptance_at(
 		_grove_context(world_seed, coords, info, kind), pos)
 
 
+## The same acceptance over an n x n grid of texel
+## centres spanning the zone, row-major (z rows).
+## One context for the whole grid: the litter grove
+## atlas bakes 64 x 64 per zone, and rebuilding the
+## context per sample cost ~89 ms a tile.
+static func grove_acceptance_grid(
+	world_seed: String, coords: Vector2i, info: Dictionary,
+	kind: String, n: int
+) -> PackedFloat32Array:
+	var context := _grove_context(
+		world_seed, coords, info, kind)
+	var values := PackedFloat32Array()
+	values.resize(n * n)
+	var texel := ZONE_SIZE / float(n)
+	for j in range(n):
+		for i in range(n):
+			var local := Vector2(
+				-ZONE_HALF_EXTENT + (float(i) + 0.5) * texel,
+				-ZONE_HALF_EXTENT + (float(j) + 0.5) * texel)
+			values[j * n + i] = _grove_acceptance(
+				context, local)
+	return values
+
+
 static func _smooth01(t: float) -> float:
 	var c: float = clampf(t, 0.0, 1.0)
 	return c * c * (3.0 - 2.0 * c)

@@ -260,6 +260,56 @@ func _ready() -> void:
 	# Border blend width is the landform's 9 m.
 	_check("border blend is 9 m",
 		absf(BioForgeBiomePatterns.BORDER_BLEND - 9.0) < 0.001)
+	# Grove alignment: the baked tile IS the dealt
+	# acceptance field at texel centres (8-bit bake,
+	# so within one step), not a lookalike field.
+	var tile := BioForgeBiomePatterns.grove_tile(
+		seed_text, Vector2i.ZERO, home)
+	_check("grove tile size",
+		tile.get_width() == BioForgeBiomePatterns.GROVE_TILE
+		and tile.get_height()
+			== BioForgeBiomePatterns.GROVE_TILE)
+	var texel := 100.0 \
+		/ float(BioForgeBiomePatterns.GROVE_TILE)
+	var bake_matches := true
+	var bake_worst := 0.0
+	for j in range(0, BioForgeBiomePatterns.GROVE_TILE, 7):
+		for i in range(0, BioForgeBiomePatterns.GROVE_TILE, 5):
+			var local := Vector2(
+				-50.0 + (float(i) + 0.5) * texel,
+				-50.0 + (float(j) + 0.5) * texel)
+			var dealt: float = BioForgeWorldGen \
+				.grove_acceptance_at(seed_text,
+					Vector2i.ZERO, home, "flora", local)
+			var baked := tile.get_pixel(i, j).r
+			bake_worst = maxf(bake_worst,
+				absf(baked - clampf(dealt, 0.0, 1.0)))
+			if absf(baked - clampf(dealt, 0.0, 1.0)) > 0.01:
+				bake_matches = false
+	_check("grove bake matches dealt acceptance",
+		bake_matches, str(bake_worst))
+	# Gather shape: clearings shed ~nothing, grove
+	# hearts shed full, monotonic between.
+	_check("grove gather shape",
+		BioForgeBiomePatterns.grove_litter_field(0.0) == 0.0
+		and BioForgeBiomePatterns.grove_litter_field(1.0) == 1.0
+		and BioForgeBiomePatterns.grove_litter_field(0.5)
+			> BioForgeBiomePatterns.grove_litter_field(0.3)
+		and BioForgeBiomePatterns.grove_litter_field(0.5)
+			< BioForgeBiomePatterns.grove_litter_field(0.8))
+	# Material binds the atlas and turns grove_mix on,
+	# so in-game litter gathers on dealt groves; the
+	# implied node field is fallback only.
+	_check("material binds grove atlas",
+		material.get_shader_parameter("grove_map") != null
+		and float(material.get_shader_parameter(
+			"grove_mix")) == 1.0
+		and float(material.get_shader_parameter(
+			"grove_span")) == 300.0)
+	for marker: String in ["grove_map", "grove_acceptance",
+			"grove_litter_field", "grove_mix",
+			"rect_center - 48.4"]:
+		_check("shader has " + marker, code.contains(marker))
 
 	if _failures.is_empty():
 		print("BIOME PATTERN TEST PASS ", _checks, "/", _checks)
