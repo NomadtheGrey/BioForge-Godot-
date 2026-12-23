@@ -17,9 +17,14 @@ extends RefCounted
 ## stream names, so the same seed string deals the same family,
 ## variant, hybrid, and name here as in the web build.
 ##
-## Honest limits: placement scatter is best-effort spacing, not
-## the web cluster-field groves; cave/ruin/structure scenery is
-## later slices. Parity P3 (2026-12-13): pond/river-gated
+## Grove law (Adam, 2026-12-23): census flora/fauna port the
+## web cluster-field scatter and species-by-point assignment
+## exactly — points deal first into groves and clearings, then
+## far specialists pick their points first. Bonus flora and
+## named flora stands ride the same flora field so trees and
+## bushes gather into places instead of salting the zone; pond
+## flora, rings, spirals, heart points, and bonus fauna keep
+## their own placement laws. Parity P3 (2026-12-13): pond/river-gated
 ## species deal again — BioForgeWaterField ports the web
 ## landform field as math only (terrain parked, grid-look), so
 ## the same seed deals the same ponds/rivers/liquids, and the
@@ -48,8 +53,19 @@ const SPAWN_CLEAR_FLORA := 2.5
 const SPAWN_CLEAR_FAUNA := 3.0
 const FERN_RING_MIN_RADIUS := 6.0
 const FERN_RING_MAX_RADIUS := 16.0
-const CENSUS_LIMIT := 46.0 # DRAFT margin inside the 100 m zone
 const BONUS_LIMIT := 44.0 # web bonus scatter bound (worldGen.ts)
+# Web cluster-field knobs (worldGen.ts): one grove is roughly
+# the scale in metres; threshold is where acceptance starts and
+# slope softens its edge. Census counts are promises, so the
+# scatter gets 200 attempts per wanted point before relaxing.
+const FLORA_CENSUS_COUNT := 8
+const FAUNA_CENSUS_COUNT := 5
+const FLORA_CLUSTER_SCALE := 14.0
+const FAUNA_CLUSTER_SCALE := 22.0
+const CLUSTER_THRESHOLD := 0.32
+const CLUSTER_SLOPE := 0.28
+const CLUSTER_MAX_ATTEMPTS_MULT := 200
+const BIOME_HOME_BONUS := 1.5 # biomes.ts
 
 
 ## The web PRNG (mulberry32), ported bit-exact: 32-bit state,
@@ -93,6 +109,73 @@ class WebRng:
 
 	func _imul(a: int, b: int) -> int:
 		return (a * b) & 0xffffffff
+
+
+## The web cluster field (worldGen.ts createClusterField over
+## motion.ts createNoise2D): two seeded value-noise lattices,
+## one broad octave for grove placement and one smaller for
+## ragged edges, renormalized toward [-1, 1]. The web builds
+## each 65,536-value lattice up front; a zone only samples a
+## few hundred lattice points, and mulberry32 state advances
+## by a constant, so each point's draw is computed directly
+## at its index — identical values, no lattice tax per zone.
+class ClusterField:
+	extends RefCounted
+	var _broad_seed: int
+	var _detail_seed: int
+	var _broad_cache: Dictionary = {}
+	var _detail_cache: Dictionary = {}
+
+	func _init(seed_value: int) -> void:
+		_broad_seed = seed_value & 0xffffffff
+		_detail_seed = (seed_value ^ 0x9e3779b9) & 0xffffffff
+
+	func sample(x: float, z: float) -> float:
+		var value: float = _noise(_broad_seed, _broad_cache, x, z) \
+			+ 0.5 * _noise(_detail_seed, _detail_cache, x * 2.1, z * 2.1)
+		return value / 1.5
+
+	func _noise(seed_value: int, cache: Dictionary, x: float, z: float) -> float:
+		var xi: int = floori(x)
+		var zi: int = floori(z)
+		var fx: float = _smooth01(x - float(xi))
+		var fz: float = _smooth01(z - float(zi))
+		var top: float = lerpf(
+			_at(seed_value, cache, xi, zi),
+			_at(seed_value, cache, xi + 1, zi), fx)
+		var bottom: float = lerpf(
+			_at(seed_value, cache, xi, zi + 1),
+			_at(seed_value, cache, xi + 1, zi + 1), fx)
+		return lerpf(top, bottom, fz)
+
+	func _at(seed_value: int, cache: Dictionary, ix: int, iz: int) -> float:
+		var index: int = ((iz & 255) << 8) | (ix & 255)
+		if cache.has(index):
+			return float(cache[index])
+		var value: float = _draw_at(seed_value, index) * 2.0 - 1.0
+		cache[index] = value
+		return value
+
+	# Mulberry32 draw at an index: state before draw i is
+	# seed + i * increment, then the usual increment and mix.
+	func _draw_at(seed_value: int, index: int) -> float:
+		var state: int = (seed_value \
+			+ (index + 1) * 0x6d2b79f5) & 0xffffffff
+		var t: int = state
+		t = ((t ^ (t >> 15)) * (t | 1)) & 0xffffffff
+		t = (t ^ ((t + (((t ^ (t >> 7)) * (t | 61)) \
+			& 0xffffffff)) & 0xffffffff)) & 0xffffffff
+		return float((t ^ (t >> 14)) & 0xffffffff) / 4294967296.0
+
+	func _smooth01(t: float) -> float:
+		var c: float = clampf(t, 0.0, 1.0)
+		return c * c * (3.0 - 2.0 * c)
+
+
+# Small field cache: a 3x3 neighbourhood needs at most a
+# handful of flora/fauna fields, each holding only the
+# lattice points its zone actually sampled.
+static var _cluster_cache: Dictionary = {}
 
 
 static func hash_text(text: String) -> int:
@@ -416,13 +499,20 @@ static func generate_zone(world_seed: String, coords: Vector2i) -> Dictionary:
 	var fauna_positions: Array[Vector2] = []
 	var counter := [0]
 
-	_deal_census(world_seed, coords, info, flora, fauna, flora_positions, fauna_positions, counter)
+	# One flora grove field for the whole zone: census, bonus
+	# flora, and named stands gather in the same groves, so a
+	# clearing stays a clearing instead of each dealing pass
+	# salting it back in.
+	var flora_groves := _grove_context(world_seed, coords, info, "flora")
+	info["relaxed_placements"] = _deal_census(
+		world_seed, coords, info, flora_groves,
+		flora, fauna, flora_positions, fauna_positions, counter)
 	if not is_home:
-		_deal_radar(world_seed, coords, info, flora, fauna, flora_positions, fauna_positions, counter)
-		_deal_variant_stands(world_seed, coords, info, flora, fauna, flora_positions, fauna_positions, counter)
+		_deal_radar(world_seed, coords, info, flora_groves, flora, fauna, flora_positions, fauna_positions, counter)
+		_deal_variant_stands(world_seed, coords, info, flora_groves, flora, fauna, flora_positions, fauna_positions, counter)
 		_deal_bonus_fauna(world_seed, coords, info, fauna, fauna_positions, counter)
-		_deal_bonus_flora(world_seed, coords, info, flora, flora_positions, counter)
-		_deal_family_stands(world_seed, coords, info, flora, flora_positions, counter)
+		_deal_bonus_flora(world_seed, coords, info, flora_groves, flora, flora_positions, counter)
+		_deal_family_stands(world_seed, coords, info, flora_groves, flora, flora_positions, counter)
 
 	# Parity P5 batch 1: world-dealt structures + starter
 	# homestead, dealt last over the living surface exactly as
@@ -447,42 +537,80 @@ static func generate_zone(world_seed: String, coords: Vector2i) -> Dictionary:
 
 static func _deal_census(
 	world_seed: String, coords: Vector2i, info: Dictionary,
+	flora_groves: Dictionary,
 	flora: Array[Dictionary], fauna: Array[Dictionary],
 	flora_positions: Array[Vector2], fauna_positions: Array[Vector2],
 	counter: Array
-) -> void:
-	var is_home := coords == Vector2i.ZERO
-	var flora_rng := _stream(world_seed, "flora:census", coords, false)
-	var fauna_rng := _stream(world_seed, "fauna:census", coords, false)
+) -> int:
+	var is_home: bool = coords == Vector2i.ZERO
+	# Web stream names and home legacy rule (worldGen.ts):
+	# independent dice per job, so re-rolling positions never
+	# reshuffles species and decoration touches neither.
+	var flora_pos_rng := _web_stream(world_seed, "flora:position:hybrid", coords)
+	var fauna_pos_rng := _web_stream(world_seed, "fauna:position:hybrid", coords)
+	var flora_species_rng := _web_stream(world_seed, "flora:species", coords)
+	var fauna_species_rng := _web_stream(world_seed, "fauna:species", coords)
+	var decor_rng := _web_stream(world_seed, "decorate", coords)
+	var fern_rng := _web_stream(world_seed, "flora:fern-ring", coords)
+
 	# Lantern ferns first, on their ring (web guarantee by
-	# construction), in every zone as in the web dealing.
-	for index in range(2):
-		var fern_pos := _place_fern(flora_rng, flora_positions)
-		flora_positions.append(fern_pos)
-		flora.append(_flora_entity("lantern_fern", fern_pos, flora_rng, info, counter, 1.0))
+	# construction); the grove scatter treats them as blockers
+	# so nothing crowds the spawn light out.
+	var fern_points := _fern_ring_points(fern_rng)
+	var flora_census: Array[Dictionary] = []
 	for census: Dictionary in BioForgeSpeciesData.FLORA_CENSUS:
 		if String(census["id"]) == "lantern_fern":
 			continue
-		if not is_home and not _affinity_matches(census["biomes"], info):
-			continue
-		for index in range(int(census["count"])):
-			var pos := _place(flora_rng, flora_positions, FLORA_MIN_SPACING, SPAWN_CLEAR_FLORA, CENSUS_LIMIT)
-			flora_positions.append(pos)
-			flora.append(_flora_entity(String(census["id"]), pos, flora_rng, info, counter, 1.0))
+		if is_home or _affinity_matches(census["biomes"], info):
+			flora_census.append(census)
+	var fauna_census: Array[Dictionary] = []
 	for census: Dictionary in BioForgeSpeciesData.FAUNA_CENSUS:
-		if not is_home and not _affinity_matches(census["biomes"], info):
-			continue
-		for index in range(int(census["count"])):
-			var pos := _place(fauna_rng, fauna_positions, FAUNA_MIN_SPACING, SPAWN_CLEAR_FAUNA, CENSUS_LIMIT)
-			fauna_positions.append(pos)
-			fauna.append(_fauna_entity(
-				String(census["id"]), pos, fauna_rng, info, counter,
-				float(census["speed"]), float(census["jitter"])
-			))
+		if is_home or _affinity_matches(census["biomes"], info):
+			fauna_census.append(census)
+
+	# Points first, species second — the web order. Targets
+	# stay at the full census size even where affinity leaves
+	# slots undealt, so the grove point set itself is the same
+	# country the web deals on this seed.
+	var fauna_groves := _grove_context(world_seed, coords, info, "fauna")
+	var flora_scatter := _scatter_clustered(
+		flora_pos_rng, flora_groves,
+		FLORA_CENSUS_COUNT - 2, FLORA_MIN_SPACING,
+		SPAWN_CLEAR_FLORA, fern_points)
+	var fauna_scatter := _scatter_clustered(
+		fauna_pos_rng, fauna_groves,
+		FAUNA_CENSUS_COUNT, FAUNA_MIN_SPACING,
+		SPAWN_CLEAR_FAUNA, [])
+	var flora_points: Array[Vector2] = flora_scatter["points"]
+	var fauna_points: Array[Vector2] = fauna_scatter["points"]
+	var flora_dealt := _assign_census_species(
+		flora_points, flora_census, flora_species_rng, info)
+	var fauna_dealt := _assign_census_species(
+		fauna_points, fauna_census, fauna_species_rng, info)
+
+	for fern_pos: Vector2 in fern_points:
+		flora_positions.append(fern_pos)
+		flora.append(_flora_entity(
+			"lantern_fern", fern_pos, decor_rng, info, counter, 1.0))
+	for dealt: Dictionary in flora_dealt:
+		var census: Dictionary = dealt["def"]
+		var pos: Vector2 = dealt["point"]
+		flora_positions.append(pos)
+		flora.append(_flora_entity(
+			String(census["id"]), pos, decor_rng, info, counter, 1.0))
+	for dealt: Dictionary in fauna_dealt:
+		var census: Dictionary = dealt["def"]
+		var pos: Vector2 = dealt["point"]
+		fauna_positions.append(pos)
+		fauna.append(_fauna_entity(
+			String(census["id"]), pos, decor_rng, info, counter,
+			float(census["speed"]), float(census["jitter"])))
+	return int(flora_scatter["relaxed"]) + int(fauna_scatter["relaxed"])
 
 
 static func _deal_radar(
 	world_seed: String, coords: Vector2i, info: Dictionary,
+	flora_groves: Dictionary,
 	flora: Array[Dictionary], fauna: Array[Dictionary],
 	flora_positions: Array[Vector2], fauna_positions: Array[Vector2],
 	counter: Array
@@ -492,7 +620,7 @@ static func _deal_radar(
 	if String(info["family"]) == "wetland":
 		_deal_stand(world_seed, coords, info, "flora:echoreed",
 			[{"id": "echo_reed", "count": 2, "spacing": 1.2, "min_radius": 8.0, "scale": 1.0}],
-			flora, flora_positions, counter)
+			flora_groves, flora, flora_positions, counter)
 	if String(info["family"]) == "meadow" or String(info["family"]) == "fungal":
 		var rng := _stream(world_seed, "fauna:vesper", coords, false)
 		var pos := _place(rng, fauna_positions, 3.0, 10.0, BONUS_LIMIT)
@@ -502,6 +630,7 @@ static func _deal_radar(
 
 static func _deal_variant_stands(
 	world_seed: String, coords: Vector2i, info: Dictionary,
+	flora_groves: Dictionary,
 	flora: Array[Dictionary], fauna: Array[Dictionary],
 	flora_positions: Array[Vector2], fauna_positions: Array[Vector2],
 	counter: Array
@@ -512,7 +641,7 @@ static func _deal_variant_stands(
 		var signature := String(BioForgeSpeciesData.HYBRID_SIGNATURE[String(hybrid["secondary"])])
 		_deal_stand(world_seed, coords, info, "flora:hybridstand",
 			[{"id": signature, "count": 5, "spacing": 2.0, "min_radius": 0.0, "scale": 1.1}],
-			flora, flora_positions, counter)
+			flora_groves, flora, flora_positions, counter)
 		return
 	match String(variant.get("id", "")):
 		"fungal_hollow":
@@ -520,17 +649,17 @@ static func _deal_variant_stands(
 				{"id": "antenna_shroom", "count": 5, "spacing": 2.4, "min_radius": 10.0, "scale": 2.2},
 				{"id": "visor_shroom", "count": 4, "spacing": 2.4, "min_radius": 10.0, "scale": 2.2},
 				{"id": "shelf_shroom", "count": 3, "spacing": 2.4, "min_radius": 10.0, "scale": 2.2},
-			], flora, flora_positions, counter)
+			], flora_groves, flora, flora_positions, counter)
 		"mycelium_web":
 			_deal_web_ring(world_seed, coords, info, flora, flora_positions, counter)
 		"glowfen":
 			_deal_stand(world_seed, coords, info, "flora:glowfen",
 				[{"id": "glow_fungus", "count": 6, "spacing": 1.7, "min_radius": 0.0, "scale": 1.5}],
-				flora, flora_positions, counter)
+				flora_groves, flora, flora_positions, counter)
 		"mirror_marsh":
 			_deal_stand(world_seed, coords, info, "flora:mirrorlily",
 				[{"id": "mirror_lily", "count": 8, "spacing": 2.2, "min_radius": 8.0, "scale": 1.25}],
-				flora, flora_positions, counter)
+				flora_groves, flora, flora_positions, counter)
 			var moth_rng := _stream(world_seed, "fauna:mirrormoth", coords, false)
 			for index in range(3):
 				var pos := _place(moth_rng, fauna_positions, 4.0, 10.0, BONUS_LIMIT)
@@ -539,23 +668,24 @@ static func _deal_variant_stands(
 		"ember_scar":
 			_deal_stand(world_seed, coords, info, "flora:cinderbloom",
 				[{"id": "cinder_bloom", "count": 6, "spacing": 2.0, "min_radius": 8.0, "scale": 1.35}],
-				flora, flora_positions, counter)
+				flora_groves, flora, flora_positions, counter)
 		"obsidian_garden":
 			_deal_stand(world_seed, coords, info, "flora:obsidianbloom",
 				[{"id": "obsidian_bloom", "count": 6, "spacing": 2.0, "min_radius": 8.0, "scale": 1.25}],
-				flora, flora_positions, counter)
+				flora_groves, flora, flora_positions, counter)
 		"saltglass_prism":
 			_deal_stand(world_seed, coords, info, "flora:prismreed",
 				[{"id": "prism_reed", "count": 7, "spacing": 2.0, "min_radius": 8.0, "scale": 1.3}],
-				flora, flora_positions, counter)
+				flora_groves, flora, flora_positions, counter)
 		"frost_fangs":
 			_deal_stand(world_seed, coords, info, "flora:rimespire",
 				[{"id": "rime_spire", "count": 6, "spacing": 2.2, "min_radius": 8.0, "scale": 1.45}],
-				flora, flora_positions, counter)
+				flora_groves, flora, flora_positions, counter)
 
 
 static func _deal_family_stands(
 	world_seed: String, coords: Vector2i, info: Dictionary,
+	flora_groves: Dictionary,
 	flora: Array[Dictionary], flora_positions: Array[Vector2],
 	counter: Array
 ) -> void:
@@ -571,7 +701,7 @@ static func _deal_family_stands(
 				target = 4
 			_deal_stand(world_seed, coords, info, "flora:heartroot",
 				[{"id": "heartroot", "count": target, "spacing": 2.4, "min_radius": 8.0, "scale": 1.4}],
-				flora, flora_positions, counter)
+				flora_groves, flora, flora_positions, counter)
 		"precursor":
 			_deal_spiral(world_seed, coords, info, flora, flora_positions, counter)
 		"living":
@@ -584,7 +714,7 @@ static func _deal_family_stands(
 				dusk_count = 7
 			_deal_stand(world_seed, coords, info, "flora:duskgrass",
 				[{"id": "dusk_grass", "count": dusk_count, "spacing": 1.3, "min_radius": 0.0, "scale": 1.2}],
-				flora, flora_positions, counter)
+				flora_groves, flora, flora_positions, counter)
 			# One heartbloom at the valley's heart point, every
 			# Living zone (zones.ts livingHeartAt).
 			var heart_rng := _stream(world_seed, "zone-livingheart", coords, true)
@@ -604,7 +734,7 @@ static func _deal_family_stands(
 				reed_count = 5
 			_deal_stand(world_seed, coords, info, "flora:stormcatcher",
 				[{"id": "stormcatcher", "count": reed_count, "spacing": 1.4, "min_radius": 0.0, "scale": 1.2}],
-				flora, flora_positions, counter)
+				flora_groves, flora, flora_positions, counter)
 		"bone":
 			var grave_count := 4
 			if variant_id == "marrow_flats":
@@ -615,7 +745,7 @@ static func _deal_family_stands(
 				grave_count = 5
 			_deal_stand(world_seed, coords, info, "flora:gravebloom",
 				[{"id": "gravebloom", "count": grave_count, "spacing": 1.4, "min_radius": 0.0, "scale": 1.15}],
-				flora, flora_positions, counter)
+				flora_groves, flora, flora_positions, counter)
 
 
 static func _deal_bonus_fauna(
@@ -711,6 +841,7 @@ static func _deal_bonus_fauna(
 
 static func _deal_bonus_flora(
 	world_seed: String, coords: Vector2i, info: Dictionary,
+	flora_groves: Dictionary,
 	flora: Array[Dictionary], flora_positions: Array[Vector2],
 	counter: Array
 ) -> void:
@@ -729,7 +860,9 @@ static func _deal_bonus_flora(
 		var rng := _stream(world_seed, "flora:bonus:" + String(def["id"]), coords, false)
 		if ponds.is_empty():
 			for index in range(int(def["count"])):
-				var pos := _place(rng, flora_positions, float(def["spacing"]), float(def["min_radius"]), BONUS_LIMIT)
+				var pos := _place_clustered(
+					rng, flora_groves, flora_positions,
+					float(def["spacing"]), float(def["min_radius"]), BONUS_LIMIT)
 				flora_positions.append(pos)
 				flora.append(_flora_entity(
 					String(def["id"]), pos, rng, info, counter, float(def["scale"])
@@ -817,16 +950,17 @@ static func _wild_pressure_density(info: Dictionary) -> float:
 static func _deal_stand(
 	world_seed: String, coords: Vector2i, info: Dictionary,
 	stream_name: String, stands: Array,
+	flora_groves: Dictionary,
 	flora: Array[Dictionary], flora_positions: Array[Vector2],
 	counter: Array
 ) -> void:
 	var rng := _stream(world_seed, stream_name, coords, false)
 	for stand: Dictionary in stands:
 		for index in range(int(stand["count"])):
-			var pos := _place(
-				rng, flora_positions, float(stand["spacing"]),
-				float(stand["min_radius"]), BONUS_LIMIT
-			)
+			var pos := _place_clustered(
+				rng, flora_groves, flora_positions,
+				float(stand["spacing"]),
+				float(stand["min_radius"]), BONUS_LIMIT)
 			flora_positions.append(pos)
 			flora.append(_flora_entity(
 				String(stand["id"]), pos, rng, info, counter, float(stand["scale"])
@@ -1070,24 +1204,265 @@ static func _place(
 	return best
 
 
-static func _place_fern(rng: WebRng, existing: Array[Vector2]) -> Vector2:
-	for attempt in range(160):
-		var angle := rng.next_float() * TAU
-		var radius := rng.range_float(FERN_RING_MIN_RADIUS, FERN_RING_MAX_RADIUS)
-		var candidate := Vector2(cos(angle), sin(angle)) * radius
-		var clear := true
+## The guaranteed lantern ferns on a seeded ring around spawn
+## (worldGen.ts placeFernRing): the second fern sits roughly
+## opposite the first, so spawn has grown light on two sides.
+static func _fern_ring_points(rng: WebRng) -> Array[Vector2]:
+	var radius_one: float = rng.range_float(
+		FERN_RING_MIN_RADIUS, FERN_RING_MAX_RADIUS)
+	var angle_one: float = rng.next_float() * TAU
+	var radius_two: float = rng.range_float(
+		FERN_RING_MIN_RADIUS, FERN_RING_MAX_RADIUS)
+	var angle_two: float = angle_one + PI \
+		+ (rng.next_float() * 1.2 - 0.6)
+	return [
+		Vector2(cos(angle_one), sin(angle_one)) * radius_one,
+		Vector2(cos(angle_two), sin(angle_two)) * radius_two,
+	]
+
+
+## One zone's grove field for a kind: web field seed, web
+## offsets, family scale, and the zone's density (variant and
+## hybrid already folded into info by zone_info, exactly as
+## worldGen.ts folds them into its density factor).
+static func _grove_context(
+	world_seed: String, coords: Vector2i, info: Dictionary,
+	kind: String
+) -> Dictionary:
+	var field_seed: int = _web_stream_seed(
+		world_seed, kind + ":cluster-field", coords)
+	var offset := Vector2(
+		float(_web_stream_seed(world_seed, kind + ":ox", coords) % 200) - 100.0,
+		float(_web_stream_seed(world_seed, kind + ":oz", coords) % 200) - 100.0)
+	var scale: float = FAUNA_CLUSTER_SCALE
+	var density: float = float(info["fauna_density"])
+	if kind == "flora":
+		scale = FLORA_CLUSTER_SCALE
+		density = float(info["flora_density"])
+	return {
+		"field": _cluster_field(field_seed),
+		"offset": offset,
+		"scale": scale,
+		"density": density,
+	}
+
+
+static func _cluster_field(seed_value: int) -> ClusterField:
+	if _cluster_cache.has(seed_value):
+		return _cluster_cache[seed_value] as ClusterField
+	if _cluster_cache.size() >= 8:
+		_cluster_cache.clear()
+	var field := ClusterField.new(seed_value)
+	_cluster_cache[seed_value] = field
+	return field
+
+
+## How grove-worthy a point is (worldGen.ts acceptP): field
+## depth through a soft threshold, multiplied by biome
+## density — groves thicken in fertile country and thin on
+## harsh ground, whatever the noise said.
+static func _grove_acceptance(context: Dictionary, pos: Vector2) -> float:
+	var field := context["field"] as ClusterField
+	var offset: Vector2 = context["offset"]
+	var scale: float = float(context["scale"])
+	var density: float = float(context["density"])
+	var noise_value: float = field.sample(
+		pos.x / scale + offset.x, pos.y / scale + offset.y)
+	var t: float = (noise_value + 1.0) * 0.5
+	var grove: float = _smooth01((t - CLUSTER_THRESHOLD) / CLUSTER_SLOPE)
+	return clampf(grove * density, 0.0, 1.0)
+
+
+## Public read of the same acceptance, for tests and for any
+## later surface (litter sources) that wants to gather where
+## the groves actually are instead of imagining its own.
+static func grove_acceptance_at(
+	world_seed: String, coords: Vector2i, info: Dictionary,
+	kind: String, pos: Vector2
+) -> float:
+	return _grove_acceptance(
+		_grove_context(world_seed, coords, info, kind), pos)
+
+
+static func _smooth01(t: float) -> float:
+	var c: float = clampf(t, 0.0, 1.0)
+	return c * c * (3.0 - 2.0 * c)
+
+
+## Web scatterClustered, draw order included: propose, roll
+## acceptance, then spawn-clear, then spacing. The census is
+## a promise, so a spacing-starved quota fills ignoring
+## spacing — and counts the relaxed points, so tuning can
+## see the safety valve engage.
+static func _scatter_clustered(
+	rng: WebRng, context: Dictionary, target: int,
+	min_spacing: float, spawn_clear: float,
+	blockers: Array[Vector2]
+) -> Dictionary:
+	var points: Array[Vector2] = []
+	var attempts: int = 0
+	var max_attempts: int = target * CLUSTER_MAX_ATTEMPTS_MULT
+	while points.size() < target and attempts < max_attempts:
+		attempts += 1
+		var candidate := Vector2(
+			rng.range_float(-ZONE_HALF_EXTENT, ZONE_HALF_EXTENT),
+			rng.range_float(-ZONE_HALF_EXTENT, ZONE_HALF_EXTENT))
+		if rng.next_float() > _grove_acceptance(context, candidate):
+			continue
+		if candidate.length() < spawn_clear:
+			continue
+		var crowded: bool = false
+		for other: Vector2 in points:
+			if candidate.distance_to(other) < min_spacing:
+				crowded = true
+		for other: Vector2 in blockers:
+			if candidate.distance_to(other) < min_spacing:
+				crowded = true
+		if crowded:
+			continue
+		points.append(candidate)
+	var relaxed: int = 0
+	while points.size() < target:
+		var candidate := Vector2(
+			rng.range_float(-ZONE_HALF_EXTENT, ZONE_HALF_EXTENT),
+			rng.range_float(-ZONE_HALF_EXTENT, ZONE_HALF_EXTENT))
+		if candidate.length() < spawn_clear:
+			continue
+		points.append(candidate)
+		relaxed += 1
+	return {"points": points, "relaxed": relaxed}
+
+
+## One bonus/stand plant into the same groves: same acceptance
+## law, species spacing and min-radius kept, count promised
+## by the uniform fallback if the field starves the quota.
+static func _place_clustered(
+	rng: WebRng, context: Dictionary, existing: Array[Vector2],
+	min_spacing: float, min_radius: float, limit: float
+) -> Vector2:
+	for attempt in range(CLUSTER_MAX_ATTEMPTS_MULT):
+		var candidate := Vector2(
+			rng.range_float(-limit, limit),
+			rng.range_float(-limit, limit))
+		if rng.next_float() > _grove_acceptance(context, candidate):
+			continue
+		if candidate.length() < min_radius:
+			continue
+		var crowded: bool = false
 		for other: Vector2 in existing:
-			if candidate.distance_to(other) < FLORA_MIN_SPACING:
-				clear = false
-		if clear:
-			return candidate
-	return Vector2(FERN_RING_MIN_RADIUS, 0.0)
+			if candidate.distance_to(other) < min_spacing:
+				crowded = true
+		if crowded:
+			continue
+		return candidate
+	return _place(rng, existing, min_spacing, min_radius, limit)
+
+
+## Species onto points (worldGen.ts assignSpecies): wild
+## specialists pick first, each taking a weighted-random
+## remaining point. Weight zero means cannot live here and
+## is excluded while any legal point remains; the tiny floor
+## applies only when no legal point is left, because the
+## census is a promise.
+static func _assign_census_species(
+	points: Array[Vector2], census: Array[Dictionary],
+	rng: WebRng, info: Dictionary
+) -> Array[Dictionary]:
+	var remaining: Array[Vector2] = points.duplicate()
+	var ordered: Array[Dictionary] = census.duplicate()
+	# Selection sort by far-near descending, stable for ties:
+	# census tables are five rows, clarity beats cleverness.
+	for i in range(ordered.size()):
+		var best_index: int = i
+		for j in range(i + 1, ordered.size()):
+			var best_spread: float = float(ordered[best_index]["far"]) \
+				- float(ordered[best_index]["near"])
+			var spread: float = float(ordered[j]["far"]) \
+				- float(ordered[j]["near"])
+			if spread > best_spread:
+				best_index = j
+		if best_index != i:
+			var held: Dictionary = ordered[i]
+			ordered[i] = ordered[best_index]
+			ordered[best_index] = held
+	var dealt: Array[Dictionary] = []
+	for def: Dictionary in ordered:
+		for index in range(int(def["count"])):
+			if remaining.is_empty():
+				break
+			var weights: Array[float] = []
+			var any_legal: bool = false
+			for point: Vector2 in remaining:
+				var weight: float = maxf(
+					_census_weight(def, point, info), 0.0)
+				weights.append(weight)
+				if weight > 0.0:
+					any_legal = true
+			var total: float = 0.0
+			for i in range(weights.size()):
+				if not any_legal:
+					weights[i] = 0.0001
+				total += weights[i]
+			var roll: float = rng.next_float() * total
+			var pick: int = 0
+			while pick < weights.size() - 1 and roll > weights[pick]:
+				roll -= weights[pick]
+				pick += 1
+			dealt.append({"def": def, "point": remaining[pick]})
+			remaining.remove_at(pick)
+	return dealt
+
+
+## Distance affinity times biome fit (worldGen.ts
+## distanceWeight x biomeWeightFactor, hybrid taking the
+## better of its two families).
+static func _census_weight(
+	def: Dictionary, pos: Vector2, info: Dictionary
+) -> float:
+	var max_dist: float = sqrt(2.0) * ZONE_HALF_EXTENT
+	var ramp: float = _smooth01(pos.length() / max_dist)
+	var distance_weight: float = float(def["base_weight"]) * lerpf(
+		float(def["near"]), float(def["far"]), ramp)
+	var biomes: Array = def["biomes"]
+	var factor: float = _biome_weight_factor(
+		biomes, String(info["family"]))
+	var hybrid: Dictionary = info["hybrid"]
+	if not hybrid.is_empty():
+		factor = maxf(factor, _biome_weight_factor(
+			biomes, String(hybrid["secondary"])))
+	return distance_weight * factor
+
+
+static func _biome_weight_factor(biomes: Array, family: String) -> float:
+	if biomes.has("*"):
+		return 1.0
+	if biomes.has(family):
+		return BIOME_HOME_BONUS
+	return 0.0
+
+
+## Web stream seeding for census/grove jobs (worldGen.ts
+## stream): spawn zone keeps legacy names, every other zone
+## mixes its coordinates in with @. Identity and bonus
+## streams below keep their established Godot forms.
+static func _web_stream_seed(
+	world_seed: String, stream_name: String, coords: Vector2i
+) -> int:
+	if coords == Vector2i.ZERO:
+		return hash_text(world_seed + ":" + stream_name)
+	return hash_text(
+		world_seed + ":" + stream_name
+		+ "@" + str(coords.x) + "," + str(coords.y))
+
+
+static func _web_stream(
+	world_seed: String, stream_name: String, coords: Vector2i
+) -> WebRng:
+	return WebRng.new(_web_stream_seed(world_seed, stream_name, coords))
 
 
 ## Web stream seeding: identity streams hash
-## "seed:stream:zx,zz"; dealing streams hash "seed:stream@zx,zz"
-## (spawn zone keeps legacy names in the web build — home census
-## here is dealt by its own stream either way).
+## "seed:stream:zx,zz"; dealing streams hash "seed:stream@zx,zz".
 static func _stream(world_seed: String, stream_name: String, coords: Vector2i, identity: bool) -> WebRng:
 	if identity:
 		return WebRng.new(hash_text(
