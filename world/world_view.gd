@@ -743,6 +743,70 @@ func audio_facts(coords: Vector2i) -> Dictionary:
 	}
 
 
+## Every live light source in the standing records,
+## ground-seated, for the pooled lighting system
+## (world/light_pool.gd; Adam 2026-12-22 rebuild).
+## Surface: every loaded zone's flora and structures
+## (web gathered its live meshes the same way).
+## Instance: the cavern/ruin record only — the
+## surface stands down underground, as its node
+## hides. Flora seat on their plant origin (terrain
+## or pond surface or instance floor, already
+## resolved at build); structures on their ground
+## plus a story per level (web placement formula).
+func light_sources() -> Array:
+	var records: Array = []
+	if in_instance():
+		records.append(_instance["record"])
+	else:
+		for record: Dictionary in _zones.values():
+			records.append(record)
+	var sources: Array = []
+	for record: Dictionary in records:
+		var origin := (record["node"] as Node3D).position
+		var data: Dictionary = record.get("data", {})
+		var instance := bool(data.get("instance", false))
+		var coords: Vector2i = data.get("coords", Vector2i.ZERO)
+		for plant: Dictionary in record.get("plants", []):
+			var spec := BioForgeLightPool.flora_spec(
+				String(plant["species"]),
+				int(plant.get("growth_stage", 3)))
+			if spec.is_empty():
+				continue
+			var plant_origin: Vector3 = plant["origin"]
+			sources.append({
+				"id": "flora:" + String(
+					plant["entity"].get("id", "")),
+				"pos": origin + plant_origin
+					+ Vector3(0.0, float(spec["y"]), 0.0),
+				"color": spec["color"],
+				"intensity": float(spec["intensity"]),
+				"distance": float(spec["distance"]),
+				"gesture": String(spec["gesture"]),
+			})
+		for structure: Dictionary in data.get("structures", []):
+			var spec := BioForgeLightPool.structure_spec(structure)
+			if spec.is_empty():
+				continue
+			var pos: Vector2 = structure.get(
+				"local_position", Vector2.ZERO)
+			var ground_y := 0.0
+			if not instance:
+				ground_y = _ground_local(coords, pos) \
+					+ float(structure.get("level", 0)) \
+					* BioForgeStructures.STORY_HEIGHT
+			sources.append({
+				"id": "struct:" + String(structure.get("id", "")),
+				"pos": origin + Vector3(pos.x,
+					ground_y + float(spec["y"]), pos.y),
+				"color": spec["color"],
+				"intensity": float(spec["intensity"]),
+				"distance": float(spec["distance"]),
+				"gesture": String(spec["gesture"]),
+			})
+	return sources
+
+
 func _process(delta: float) -> void:
 	step_simulation(delta)
 	if orbit_enabled:
@@ -3815,8 +3879,8 @@ func _free_record(record: Dictionary) -> void:
 ## Build one cavern level as a record in the zone shape:
 ## shell scenery + doorways through the part buckets, flora
 ## and citizens through the life buckets, wall/floor/ceiling
-## solids, portal + heart lights (web lightSpecs numbers,
-## Godot energies DRAFT re-based).
+## solids, the Heart's own light. Portal and fungus light
+## rides the pool (world/light_pool.gd).
 func _build_cavern_record(cavern: Dictionary, depth: int) -> Dictionary:
 	var flora := BioForgeCavern.deal_flora(cavern, depth)
 	# The player's garden comes back (web plantedBack): merged
@@ -3856,7 +3920,7 @@ func _build_cavern_record(cavern: Dictionary, depth: int) -> Dictionary:
 			"structure": structure,
 		})
 	var structures_built := _build_part_entries(node, entries)
-	_build_cavern_lights(node, cavern, data["structures"])
+	_build_cavern_heart_light(node, cavern)
 	var flora_built := _build_flora(node, data, Vector2i.ZERO)
 	var built := _build_fauna(node, data, Vector2i.ZERO)
 	var heart: Vector2i = cavern["heart"]
@@ -3966,39 +4030,28 @@ func _build_cavern_shell(node: Node3D, cavern: Dictionary) -> Array:
 	return [body]
 
 
-## Portal + heart lights (web lightSpecs + buildCavern heart
-## light): color/range/height web, energy DRAFT re-based to
-## Godot omni units. Real visibility underground comes from
-## these and the fungus glow.
-func _build_cavern_lights(
-	node: Node3D, cavern: Dictionary, structures: Array
+## The cavern Heart's own light (web buildCavern:
+## a dedicated PointLight 9 / 11 at the heart, not a
+## pooled source — the sanctuary's lamp stands apart
+## from the fungus economy). Portal lights retired
+## 2026-12-22: cave_exit/descent/vine_shaft are
+## pooled structure sources now (world/light_pool.gd),
+## as the web always had them. Energy DRAFT re-base.
+func _build_cavern_heart_light(
+	node: Node3D, cavern: Dictionary
 ) -> void:
-	var specs := {
-		"cave_exit": ["a855f7", 4.5, 1.4],
-		"cave_descent": ["7c3aed", 4.5, 0.8],
-		"vine_shaft": ["34d399", 4.5, 2.0],
-	}
-	for structure: Dictionary in structures:
-		var spec: Array = specs.get(String(structure["type"]), [])
-		if spec.is_empty():
-			continue
-		var pos: Vector2 = structure["local_position"]
-		var light := OmniLight3D.new()
-		light.light_color = Color.html(String(spec[0]))
-		light.omni_range = float(spec[1])
-		light.light_energy = 1.6
-		light.position = Vector3(pos.x, float(spec[2]), pos.y)
-		node.add_child(light)
 	var heart: Vector2i = cavern["heart"]
-	if heart.x >= 0:
-		var local := BioForgeCavern.cell_to_local(
-			heart.x, heart.y, int(cavern["width"]), int(cavern["height"]))
-		var heart_light := OmniLight3D.new()
-		heart_light.light_color = Color.html("ec4899")
-		heart_light.omni_range = 11.0
-		heart_light.light_energy = 2.2
-		heart_light.position = Vector3(local.x, 1.4, local.y)
-		node.add_child(heart_light)
+	if heart.x < 0:
+		return
+	var local := BioForgeCavern.cell_to_local(
+		heart.x, heart.y, int(cavern["width"]),
+		int(cavern["height"]))
+	var heart_light := OmniLight3D.new()
+	heart_light.light_color = Color.html("ec4899")
+	heart_light.omni_range = 11.0
+	heart_light.light_energy = 2.2
+	heart_light.position = Vector3(local.x, 1.4, local.y)
+	node.add_child(heart_light)
 
 
 # ---------------------------------------------------------------------
@@ -4077,7 +4130,8 @@ func exit_ruin() -> Dictionary:
 
 ## Build the ruin as a record in the zone shape: scenery +
 ## feature structures through the part buckets, wall/rubble
-## solids, feature lights. No flora, no fauna — web ruins
+## solids. Feature light rides the pool. No flora, no
+## fauna — web ruins
 ## hold no citizens; overgrowth is scenery. has_heart false:
 ## the artifact heart is a prize, not a sanctuary.
 func _build_ruin_record(ruin: Dictionary) -> Dictionary:
@@ -4109,7 +4163,6 @@ func _build_ruin_record(ruin: Dictionary) -> Dictionary:
 			"structure": structure,
 		})
 	var structures_built := _build_part_entries(node, entries)
-	_build_ruin_lights(node, structures)
 	return {
 		"social_ctx": BioForgeSocialMotion.zone_context(data),
 		"data": data,
@@ -4227,28 +4280,10 @@ func _ruin_wall_touches_open(
 	return false
 
 
-## Feature lights (web lightSpecs): color/range/height web,
-## energy DRAFT re-based to Godot omni units, cavern pattern.
-func _build_ruin_lights(node: Node3D, structures: Array) -> void:
-	var specs := {
-		"ruin_exit": ["2dd4bf", 4.5, 1.4],
-		"precursor_cache": ["67e8f9", 3.0, 0.8],
-		"artifact_heart": ["fb7185", 5.5, 1.5],
-		"portal_ring": ["a78bfa", 10.0, 2.4],
-		"the_scar": ["dc2645", 6.0, 0.6],
-		"ruin_glyph": ["a5b4fc", 3.0, 1.1],
-	}
-	for structure: Dictionary in structures:
-		var spec: Array = specs.get(String(structure["type"]), [])
-		if spec.is_empty():
-			continue
-		var pos: Vector2 = structure["local_position"]
-		var light := OmniLight3D.new()
-		light.light_color = Color.html(String(spec[0]))
-		light.omni_range = float(spec[1])
-		light.light_energy = 1.6
-		light.position = Vector3(pos.x, float(spec[2]), pos.y)
-		node.add_child(light)
+## Ruin feature lights retired 2026-12-22: exit,
+## cache, artifact heart, portal ring, scar, and
+## glyphs are pooled structure sources now
+## (world/light_pool.gd), as the web always had them.
 
 
 ## --- Shared co-op remote appliers (parity landing 6).

@@ -106,8 +106,13 @@ var _release_target: Dictionary = {}
 # wires derivations onto player/sky/drops; the piece
 # owns its state (items/equipment.gd).
 var _equipment := BioForgeEquipment.new()
-var _lantern_light: OmniLight3D
-var _brow_light: OmniLight3D
+# Pooled dynamic lighting (Adam 2026-12-22 rebuild):
+# flora/structure light plus the held lantern and
+# visor brow-glow, merged into cells feeding twelve
+# real lights (world/light_pool.gd). The lantern and
+# brow no longer own private OmniLights — they are
+# pool sources, as the web always had them.
+var _light_pool := BioForgeLightPool.new()
 var _glyph_markers: Node3D
 var _glyph_key := ""
 var _charge_rings: Array[MeshInstance3D] = []
@@ -182,6 +187,8 @@ func _ready() -> void:
 	_sky.set_world_day_float(_world.world_day_float())
 	add_child(_weather)
 	_weather.setup(_player.camera(), _sky)
+	add_child(_light_pool)
+	_light_pool.setup(_world)
 	_player.vitals_changed.connect(_hud.set_vitals)
 	_player.zone_changed.connect(_on_player_zone_changed)
 	_player.died.connect(_respawn_at_refuge)
@@ -249,7 +256,7 @@ func _ready() -> void:
 	_hud.brace_changed.connect(_on_brace_changed)
 	_hud.stance_tapped.connect(_toggle_stance)
 	_forge.equipment = _equipment
-	_build_held_lights()
+	_build_charge_rings()
 	add_child(_drops)
 	_world.drop_source = _drops
 	_equipment.auto_fill(_inventory)
@@ -463,7 +470,7 @@ func _process(delta: float) -> void:
 		if not bool(hit["died"]):
 			_hud.set_status("Striker — the shot lands on the "
 				+ species_name + ".")
-	_update_held_lights()
+	_feed_light_pool()
 	# The world's clock (web HUD day/night row): Day is the
 	# wall-clock age, the dial is the sun's phase. Refreshed on
 	# the same once-a-second tick the web panel recomputes on.
@@ -2321,6 +2328,7 @@ func _update_zone_label(coords: Vector2i) -> void:
 	# and family motes (world/weather_field.gd).
 	_weather.set_indoors(_world.in_instance())
 	if _world.in_instance():
+		_light_pool.set_zone_mults(1.0, 1.0)
 		var instance_label := _world.instance_stratum()
 		if _world.instance_kind() == "cavern":
 			instance_label += " · Depth " + str(_world.instance_depth())
@@ -2330,6 +2338,11 @@ func _update_zone_label(coords: Vector2i) -> void:
 		_hud.set_zone_label(instance_label)
 		return
 	var data := _world.zone_data(coords)
+	var variant_read: Dictionary = data.get("variant", {})
+	var light_mults := BioForgeLightPool.variant_mults(
+		String(variant_read.get("id", "")))
+	_light_pool.set_zone_mults(
+		float(light_mults[0]), float(light_mults[1]))
 	var sky_read := BioForgeWorldGen.weather_sky_at(
 		_world.world_seed, coords)
 	_weather.set_country(String(sky_read["mode"]),
@@ -3430,24 +3443,13 @@ func _work_striker() -> void:
 		+ "country lets it fall harmless.")
 
 
-## Held lights: lantern omni (hand only, ground-lit —
-## flat grid stands in for terrain height, seam named)
-## + biolume brow-glow + charge-sight rings (warning
-## sources ride the variant-effects batch; rings stand
-## built and dark until a warning arms them).
-func _build_held_lights() -> void:
-	_lantern_light = OmniLight3D.new()
-	_lantern_light.light_color = BioForgeEquipment.LANTERN_COLOR
-	_lantern_light.omni_range = BioForgeEquipment.LANTERN_RANGE
-	_lantern_light.light_energy = 3.2 # DRAFT re-base of web 90
-	_lantern_light.visible = false
-	add_child(_lantern_light)
-	_brow_light = OmniLight3D.new()
-	_brow_light.light_color = BioForgeEquipment.VISOR_GLOW_COLOR
-	_brow_light.omni_range = BioForgeEquipment.VISOR_GLOW_RANGE
-	_brow_light.light_energy = 0.7 # DRAFT re-base of web 10
-	_brow_light.visible = false
-	add_child(_brow_light)
+## Charge-sight rings (warning sources ride the
+## variant-effects batch; rings stand built and dark
+## until a warning arms them). The held lantern and
+## biolume brow-glow retired their private lights
+## 2026-12-22 — both feed the pool now
+## (_feed_light_pool), as the web always had them.
+func _build_charge_rings() -> void:
 	_glyph_markers = Node3D.new()
 	add_child(_glyph_markers)
 	# Charge Sight rings (web geometry/colors): amber zot
@@ -3471,45 +3473,63 @@ func _build_held_lights() -> void:
 		add_child(ring)
 		_charge_rings.append(ring)
 
-
-func _update_held_lights() -> void:
-	var lit := _equipment.lamp_lit()
-	_lantern_light.visible = lit
-	if lit:
-		var pos := _player.global_position \
-			+ Vector3(0.0, BioForgeEquipment.LANTERN_HEIGHT, 0.0)
-		_lantern_light.omni_range = \
-			BioForgeEquipment.LANTERN_RANGE
-		_lantern_light.light_energy = 3.2
+func _feed_light_pool() -> void:
+	var sources: Array = []
+	# The LEFT HAND lantern (web heldLightActive): a
+	# carried lantern-fern glued to the player, merged
+	# and culled like any source — at distance ~0 it
+	# always claims a pool light. Braced, the
+	# lamp-shield throws it forward of the bearer:
+	# same pool, longer reach (web 90/38, braced
+	# 120/46, thrown 2.5 m). Ground-seated per the
+	# ground-light rule; instances keep their floor.
+	if _equipment.lamp_lit():
+		var pos := _player.global_position
+		var distance := BioForgeEquipment.LANTERN_RANGE
+		var intensity := BioForgeEquipment.LANTERN_INTENSITY
 		if _equipment.raised:
-			# Braced lamp-shield throws the light forward.
 			var forward := -_player.global_transform.basis.z
 			forward.y = 0.0
-			pos += forward.normalized() \
-				* BioForgeEquipment.LANTERN_BRACED_THROW
-			_lantern_light.omni_range = \
-				BioForgeEquipment.LANTERN_BRACED_RANGE
-			_lantern_light.light_energy = 4.4
-		_lantern_light.global_position = pos
+			if forward.length() > 0.001:
+				pos += forward.normalized() \
+					* BioForgeEquipment.LANTERN_BRACED_THROW
+			distance = BioForgeEquipment.LANTERN_BRACED_RANGE
+			intensity = BioForgeEquipment.LANTERN_BRACED_INTENSITY
+		var ground_y := pos.y
+		if not _world.in_instance():
+			ground_y = _world.ground_height_at_world(pos)
+		sources.append({
+			"id": "held:lantern",
+			"pos": Vector3(pos.x,
+				ground_y + BioForgeEquipment.LANTERN_HEIGHT,
+				pos.z),
+			"color": BioForgeEquipment.LANTERN_COLOR,
+			"intensity": intensity,
+			"distance": distance,
+			# Sway in intensity only — position already
+			# rides the walk (web gesture note).
+			"gesture": "sway",
+		})
+	# The BIOLUME VISOR (web biolumeVisorActive): a dim
+	# living glow at the brow, burning only where the
+	# world is actually dark — cave, ruin, deep night.
+	# An instrument, not a creature: gesture none.
 	var dark := _world.in_instance() \
 		or _sky.dayness() < BioForgeEquipment.VISOR_DARK_DAYNESS
-	_brow_light.visible = dark \
-		and _equipment.biolume_visor_worn(_inventory)
-	if _brow_light.visible:
-		_brow_light.global_position = _player.global_position \
-			+ Vector3(0.0, 1.7, 0.0)
-	# Charge rings stay dark until a warning source arms
-	# them (storm zot / living grab, variant batch).
-	for ring: MeshInstance3D in _charge_rings:
-		ring.visible = false
-
-
-# --- Save session (slice 9) ---
-#
-# Web useSaveSession shape: boot gate, library verbs,
-# saveNow as the ONE funnel (autosave, quit, manual,
-# first save) with the cloud mirror riding it. A session
-# with no save attached simply never writes.
+	if dark and _equipment.biolume_visor_worn(_inventory):
+		var pos := _player.global_position
+		var ground_y := pos.y
+		if not _world.in_instance():
+			ground_y = _world.ground_height_at_world(pos)
+		sources.append({
+			"id": "visor:biolume",
+			"pos": Vector3(pos.x, ground_y + 1.7, pos.z),
+			"color": BioForgeEquipment.VISOR_GLOW_COLOR,
+			"intensity": BioForgeEquipment.VISOR_GLOW_INTENSITY,
+			"distance": BioForgeEquipment.VISOR_GLOW_RANGE,
+			"gesture": "none",
+		})
+	_light_pool.feed_extra(sources, _player.global_position)
 
 func _now_ms() -> int:
 	return int(Time.get_unix_time_from_system() * 1000.0)
