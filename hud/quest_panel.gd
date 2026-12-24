@@ -25,6 +25,12 @@ var _tracker_title: Label
 var _tracker_body: Label
 var _tracker_id: String = ""
 var _show_toggle: CheckBox
+# Quiet tracker (Adam 2026-12-23): one line at rest,
+# full card on hover/tap or briefly when it changes.
+var _tracker_body_full := ""
+var _tracker_hover := false
+var _tracker_tapped := false
+var _tracker_flash_left := 0.0
 
 
 static func pretty(item_id: String) -> String:
@@ -110,6 +116,18 @@ func _ready() -> void:
 	_tracker_body = Label.new()
 	_tracker_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tcol.add_child(_tracker_body)
+	_tracker.mouse_entered.connect(func() -> void:
+		_tracker_hover = true
+		_apply_tracker_text())
+	_tracker.mouse_exited.connect(func() -> void:
+		_tracker_hover = false
+		_apply_tracker_text())
+	_tracker.gui_input.connect(
+		func(event: InputEvent) -> void:
+			if event is InputEventMouseButton \
+					and (event as InputEventMouseButton).pressed:
+				_tracker_tapped = not _tracker_tapped
+				_apply_tracker_text())
 
 
 func tracker_card() -> PanelContainer:
@@ -129,6 +147,44 @@ func tracker_title_text() -> String:
 
 func tracker_body_text() -> String:
 	return _tracker_body.text
+
+
+func tracker_expanded() -> bool:
+	return _tracker_hover or _tracker_tapped \
+		or _tracker_flash_left > 0.0
+
+
+## Resting tracker is title + next step (first body
+## line); expanded shows every line. Height follows
+## so the card never clips its own words.
+func _apply_tracker_text() -> void:
+	if tracker_expanded():
+		_tracker_body.text = _tracker_body_full
+	else:
+		var lines := _tracker_body_full.split("\n")
+		_tracker_body.text = lines[0] \
+			if not lines.is_empty() else ""
+	_tracker.offset_bottom = _tracker.offset_top \
+		+ (118.0 if tracker_expanded() else 64.0)
+
+
+func _set_tracker(id: String, title: String,
+		body: String) -> void:
+	if title != _tracker_title.text \
+			or body != _tracker_body_full:
+		_tracker_flash_left = 6.0
+	_tracker_id = id
+	_tracker_title.text = title
+	_tracker_body_full = body
+	_tracker.visible = true
+	_apply_tracker_text()
+
+
+func _process(delta: float) -> void:
+	if _tracker_flash_left > 0.0:
+		_tracker_flash_left -= delta
+		if _tracker_flash_left <= 0.0:
+			_apply_tracker_text()
 
 
 func is_open() -> bool:
@@ -344,17 +400,15 @@ func refresh(views: Array, tracked: Dictionary,
 	# chain front on the tracker card.
 	var pinned: Dictionary = extra.get("tracker", {})
 	if not pinned.is_empty() and show_hud:
-		_tracker_id = String(pinned.get("id", ""))
-		_tracker_title.text = "◆ " + String(pinned["title"])
-		_tracker_body.text = String(pinned["body"])
-		_tracker.visible = true
+		_set_tracker(String(pinned.get("id", "")),
+			"◆ " + String(pinned["title"]),
+			String(pinned["body"]))
 		return
 	if tracked.is_empty() or not show_hud:
 		_tracker.visible = false
 		_tracker_id = ""
 		return
 	var tdef: Dictionary = tracked["def"]
-	_tracker_id = String(tdef["id"])
-	_tracker_title.text = "◆ " + String(tdef["title"])
-	_tracker_body.text = _gather_lines(tracked)
-	_tracker.visible = true
+	_set_tracker(String(tdef["id"]),
+		"◆ " + String(tdef["title"]),
+		_gather_lines(tracked))

@@ -49,6 +49,13 @@ var _hover_text := ""
 
 const HEADER_H := 34.0
 const FOOTER_H := 24.0
+# Adam 2026-12-23: the game stays visible through
+# the minimap. Membrane is a veil, not a wall; the
+# held loupe deepens it a little to read by.
+const VEIL_ALPHA := 0.30
+const MAP_ALPHA := 0.38
+const LOUPE_VEIL_ALPHA := 0.52
+const LOUPE_MAP_ALPHA := 0.62
 
 
 func _ready() -> void:
@@ -88,6 +95,7 @@ func _mini_button(text: String, slot: int,
 	button.tooltip_text = tip
 	button.custom_minimum_size = Vector2(52, 26)
 	button.add_theme_font_size_override("font_size", 12)
+	button.modulate.a = 0.78
 	# Anchored right; slots count back from the edge.
 	button.anchor_left = 1.0
 	button.anchor_right = 1.0
@@ -204,9 +212,12 @@ func _draw() -> void:
 	var rect := _map_rect()
 	# Membrane, not a screen: dark grown surface, amber
 	# growth rings, vein spokes wandering off centre.
+	# Translucent veil — country shows through.
 	draw_rect(Rect2(Vector2.ZERO, size),
-		Color(0.05, 0.07, 0.03, 0.92))
-	draw_rect(rect, Color(0.09, 0.14, 0.06, 0.97))
+		Color(0.05, 0.07, 0.03,
+			LOUPE_VEIL_ALPHA if _loupe else VEIL_ALPHA))
+	draw_rect(rect, Color(0.09, 0.14, 0.06,
+		LOUPE_MAP_ALPHA if _loupe else MAP_ALPHA))
 	var center := rect.get_center()
 	var amber := Color(0.98, 0.72, 0.25)
 	if _mode == "radar":

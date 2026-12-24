@@ -176,7 +176,7 @@ func _ready() -> void:
 		zone.offset_right
 			<= BioForgeHud.zone_label_max_right(
 				Vector2(1280, 720))
-		and zone.offset_right < 1280.0 - 184.0,
+		and zone.offset_right < 1280.0 - 168.0,
 		str(zone.offset_right))
 	_check("zone label clips with ellipsis",
 		zone.clip_text
@@ -216,8 +216,12 @@ func _ready() -> void:
 		str(bar.offset_right - bar.offset_left))
 	var thumbs_ok := true
 	for button: Button in hud._tool_buttons:
+		# Left Hand tile shares the row now, so at
+		# 360 wide tool tiles trade width (36) for
+		# keeping the whole row on screen; height
+		# stays a full thumb.
 		if button.custom_minimum_size.y < 44.0 \
-				or button.custom_minimum_size.x < 44.0:
+				or button.custom_minimum_size.x < 36.0:
 			thumbs_ok = false
 	_check("tool tiles stay thumb-sized small", thumbs_ok)
 	_check("chips stay thumb-sized",
@@ -229,6 +233,44 @@ func _ready() -> void:
 	_check("tap flashes descriptor",
 		hud.descriptor_text().contains("Harvest Glove"),
 		hud.descriptor_text())
+	# --- Adam 2026-12-23: HUD out of the way ---
+	hud.apply_responsive(Vector2(1280, 720))
+	hud.set_prompt("E \u2014 Bio-Forge Workbench")
+	hud.set_status("Harvest Successful \u2014 Collected Glow Spores")
+	_check("desktop hides touch MOVE/JUMP/USE",
+		not hud._move_button.visible
+		and not hud._jump_button.visible
+		and not hud._use_button.visible
+		and hud._prompt.visible)
+	_check("prompt hugs its words",
+		hud._prompt.offset_right - hud._prompt.offset_left
+			< 460.0,
+		str(hud._prompt.offset_right
+			- hud._prompt.offset_left))
+	hud._tool_readout.text = "Harvest Glove"
+	hud._size_prompt_and_readout()
+	_check("tool readout hugs its words",
+		hud._tool_readout.offset_right
+			- hud._tool_readout.offset_left < 300.0,
+		str(hud._tool_readout.offset_right
+			- hud._tool_readout.offset_left))
+	_check("notification stands, then retires",
+		(hud.get_node("Status") as Label).visible)
+	hud._process(6.0)
+	_check("notification quietly goes away",
+		not (hud.get_node("Status") as Label).visible)
+	_check("minimap is a veil, not a wall",
+		BioForgeMinimapPanel.MAP_ALPHA < 0.5
+		and BioForgeMinimapPanel.VEIL_ALPHA < 0.5)
+	hud.apply_responsive(Vector2(480, 800))
+	_check("phone keeps MOVE/JUMP/USE seats",
+		hud._move_button.visible
+		and hud._jump_button.visible
+		and hud._use_button.visible)
+	hud.set_prompt("")
+	_check("USE rests with no prompt",
+		not hud._use_button.visible
+		and not hud._prompt.visible)
 	hud.apply_responsive(Vector2(1280, 720))
 	_check("desktop restores full cards, no chips",
 		(hud.get_node("Vitals") as Control).visible
@@ -236,6 +278,163 @@ func _ready() -> void:
 		and not (hud._chips["vitals"] as Button).visible
 		and hud._tool_buttons[0].custom_minimum_size
 			== Vector2(88, 68))
+	# --- Adam 2026-12-23: right rail tightened,
+	# portrait scaling (CSS-clamp metrics) ---
+	var rail := BioForgeHud.rail_metrics(Vector2(1152, 648))
+	_check("desktop rail narrower/shorter than 160x48 slab",
+		float(rail["width"]) < 160.0
+		and float(rail["seat"]) < 44.0
+		and float(rail["margin"]) < 24.0,
+		str(rail))
+	hud.apply_responsive(Vector2(1152, 648))
+	var options_door: Button = hud._session_buttons[1]
+	_check("rail door wears tightened metrics",
+		options_door.offset_right - options_door.offset_left
+			< 160.0
+		and options_door.offset_bottom
+			- options_door.offset_top < 44.0
+		and options_door.text == "OPTIONS [O]",
+		options_door.text)
+	hud.apply_responsive(Vector2(1024, 600))
+	_check("narrow rail drops key hint, keeps door word",
+		options_door.text == "OPTIONS", options_door.text)
+	hud.apply_responsive(Vector2(1280, 720))
+	_check("widening restores key hint",
+		options_door.text == "OPTIONS [O]",
+		options_door.text)
+	# Portrait keys off aspect: a tall tablet (and the
+	# expand-stretch portrait canvas) rests as chips,
+	# never the full desktop rail.
+	_check("portrait tablet reads small by aspect",
+		BioForgeHud.is_small_screen(Vector2(900, 1200))
+		and BioForgeHud.is_small_screen(Vector2(1152, 2048))
+		and not BioForgeHud.is_small_screen(
+			Vector2(1280, 720)))
+	hud.set_session_visible(true)
+	hud.apply_responsive(Vector2(480, 800))
+	_check("portrait rail rests as MENU chip",
+		(hud._chips["session"] as Button).visible
+		and not options_door.visible)
+	hud.toggle_chip("session")
+	var expanded_w := options_door.offset_right \
+		- options_door.offset_left
+	_check("expanded portrait rail capped, thumb seats",
+		options_door.visible
+		and expanded_w <= 480.0 * 0.38
+		and options_door.offset_bottom
+			- options_door.offset_top >= 44.0,
+		str(expanded_w))
+	hud.toggle_chip("session")
+	hud.apply_responsive(Vector2(1280, 720))
+	# --- Adam 2026-12-23: Left Hand beside toolbar ---
+	var hand := hud._left_hand_button
+	_check("left hand tile beside toolbar, same row",
+		absf(hand.offset_right + 8.0
+			- hud._tool_bar.offset_left) < 0.5
+		and hand.offset_top == hud._tool_bar.offset_top
+		and hand.offset_bottom
+			== hud._tool_bar.offset_bottom,
+		str(hand.offset_right - hand.offset_left))
+	# Adam 2026-12-23: same size as the other tiles,
+	# exactly — width and height, not a wider slab.
+	var awake_tile: Button = null
+	for button: Button in hud._tool_buttons:
+		if button.visible:
+			awake_tile = button
+			break
+	_check("left hand exactly one tool tile in size",
+		awake_tile != null
+		and absf((hand.offset_right - hand.offset_left)
+			- awake_tile.custom_minimum_size.x) < 0.5
+		and absf((hand.offset_bottom - hand.offset_top)
+			- awake_tile.custom_minimum_size.y) < 0.5,
+		str(hand.offset_right - hand.offset_left) + "x"
+		+ str(hand.offset_bottom - hand.offset_top))
+	var visible_tools := 0
+	for button: Button in hud._tool_buttons:
+		if button.visible:
+			visible_tools += 1
+	_check("bar reserves no seats for locked tools",
+		absf((hud._tool_bar.offset_right
+			- hud._tool_bar.offset_left)
+			- (float(visible_tools) * 88.0
+				+ float(visible_tools - 1) * 6.0)) < 0.5,
+		str(visible_tools) + " visible, bar "
+			+ str(hud._tool_bar.offset_right
+				- hud._tool_bar.offset_left))
+	hud.apply_responsive(Vector2(480, 800))
+	_check("portrait hand+tools row fits the width",
+		hand.offset_left >= -240.0
+		and hud._tool_bar.offset_right <= 240.0
+		and hand.offset_top == hud._tool_bar.offset_top,
+		str(hand.offset_left) + ".."
+			+ str(hud._tool_bar.offset_right))
+	_check("portrait left hand still one tile in size",
+		awake_tile != null
+		and absf((hand.offset_right - hand.offset_left)
+			- awake_tile.custom_minimum_size.x) < 0.5
+		and absf((hand.offset_bottom - hand.offset_top)
+			- awake_tile.custom_minimum_size.y) < 0.5,
+		str(hand.offset_right - hand.offset_left) + "x"
+		+ str(hand.offset_bottom - hand.offset_top))
+	hud.apply_responsive(Vector2(1280, 720))
+	# --- Adam 2026-12-23: quiet furniture (A) ---
+	_check("title out of play",
+		not (hud.get_node("Title") as Label).visible)
+	_check("vitals wordless slim bars",
+		not (hud.get_node("Vitals/HealthLabel")
+			as Label).visible
+		and not (hud.get_node("Vitals/StaminaLabel")
+			as Label).visible
+		and hud._health_bar.custom_minimum_size.y <= 10.0
+		and hud._health_bar.tooltip_text == "Health")
+	_check("zone line is place + day/time",
+		BioForgeHud.quiet_zone_text(
+			"Unidentified Country · Zone Identifier "
+			+ "not installed — a helmet upgrade reads "
+			+ "the land · Zone 0, 0 · Day 1 · 08:24")
+			== "Unidentified Country · Zone 0, 0 "
+			+ "· Day 1 · 08:24",
+		BioForgeHud.quiet_zone_text(
+			"Unidentified Country · Zone Identifier "
+			+ "not installed — a helmet upgrade reads "
+			+ "the land · Zone 0, 0 · Day 1 · 08:24"))
+	_check("grips rest unless arranging or pointer near",
+		not BioForgeHud.grip_wanted(true, false,
+			Vector2(640, 360), Rect2(24, 16, 300, 38))
+		and BioForgeHud.grip_wanted(true, true,
+			Vector2(640, 360), Rect2(24, 16, 300, 38))
+		and BioForgeHud.grip_wanted(true, false,
+			Vector2(30, 20), Rect2(24, 16, 300, 38))
+		and not BioForgeHud.grip_wanted(false, true,
+			Vector2(30, 20), Rect2(24, 16, 300, 38)))
+	hud._controls_left = 0.1
+	hud._process(0.2)
+	_check("controls hint retires itself",
+		not (hud.get_node("ControlsHint")
+			as Label).visible)
+	hud.set_panel_visible("controls", true)
+	_check("re-asking revives controls hint",
+		(hud.get_node("ControlsHint") as Label).visible
+		and hud._controls_left > 0.0)
+	# Tracker rests at one line, expands on hover.
+	hud.quest_panel._set_tracker("t", "◆ Test",
+		"· Next step 1/2\n· Later step\n✓ Craft: Thing")
+	hud.quest_panel._tracker_flash_left = 0.0
+	hud.quest_panel._apply_tracker_text()
+	_check("tracker rests at one line",
+		hud.quest_panel.tracker_body_text()
+			== "· Next step 1/2"
+		and not hud.quest_panel.tracker_expanded(),
+		hud.quest_panel.tracker_body_text())
+	hud.quest_panel._tracker_hover = true
+	hud.quest_panel._apply_tracker_text()
+	_check("tracker expands on hover",
+		hud.quest_panel.tracker_body_text()
+			.contains("Later step")
+		and hud.quest_panel.tracker_expanded())
+	hud.quest_panel._tracker_hover = false
+	hud.quest_panel._apply_tracker_text()
 
 	print("HUD FINISH TEST: ", _checks - _failures.size(),
 		"/", _checks, " passed")

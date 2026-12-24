@@ -86,6 +86,24 @@ extends RefCounted
 ## far seeds were slightly small): last flecks large
 ## and few, more so.
 ##
+## Grove alignment (Adam, 2026-12-23, after grove
+## clustering landed on WIP): dropping litter no longer
+## gathers under an implied node field. Each zone's
+## dealt-grove acceptance — the same cluster field the
+## flora scatter rolls against
+## (BioForgeWorldGen.grove_acceptance_at) — is baked
+## into a 64x64 tile, nine tiles composed into one
+## atlas per ground material, and the shader samples
+## it where the implied nodes used to be. Leaves now
+## gather where trees/bushes actually dealt and thin
+## in the clearings the dealing left clear. Creeping
+## and washing litter are modulated by the same field
+## (mycelium/reed-bits thick where their flora dealt);
+## drifting and weathering are not — ash and shards
+## have no canopy. The implied node field remains as
+## the shader's fallback when no atlas is bound
+## (bench proofs), selected by grove_mix.
+##
 ## Numbers are DRAFT until Adam's eye on his laptop.
 ## Slope stretch on steep faces is the known cost of
 ## world-xz sampling; triplanar is a later knob if his
@@ -184,6 +202,75 @@ const BORDER_BLEND := 9.0
 
 ## Zone half-extent in metres (100 m zones).
 const ZONE_HALF := 50.0
+
+## Grove-acceptance bake resolution per zone tile.
+## 64 texels over 100 m = 1.5625 m/texel; the flora
+## cluster field's detail octave features are ~6.6 m,
+## so bilinear sampling loses nothing the eye can see.
+const GROVE_TILE := 64
+
+
+## How dealt-grove acceptance shapes litter density,
+## mirrored in the shader's grove_litter_field().
+## Acceptance saturates near 1 in fertile country
+## (density > 1), so the gather contrast lives in
+## the smoothstep shoulder: clearings (acceptance
+## near 0) shed almost nothing, grove hearts shed
+## full. DRAFT numbers for Adam's eye.
+static func grove_litter_field(acceptance: float) -> float:
+	return smoothstep(0.20, 0.95, clampf(acceptance, 0.0, 1.0))
+
+
+# Baked grove tiles by "seed|coords". A 3x3
+# neighbourhood's materials share tiles; each new
+# zone bakes once (4096 acceptance samples).
+static var _grove_tiles: Dictionary = {}
+
+
+## One zone's dealt-grove acceptance, baked. Texel
+## (i, j) holds grove_acceptance_at at that texel's
+## centre in zone-local metres — the bonus/stand grove
+## field most canopy dealt against (grove sweep), not a
+## lookalike. Census keeps the web field; litter follows
+## the majority canopy or dark ground lies.
+static func grove_tile(world_seed: String,
+		coords: Vector2i, info: Dictionary) -> Image:
+	var key := "%s|%d,%d|bonus_flora" % [world_seed, coords.x, coords.y]
+	if _grove_tiles.has(key):
+		return _grove_tiles[key] as Image
+	if _grove_tiles.size() >= 32:
+		_grove_tiles.clear()
+	var values := BioForgeWorldGen.grove_acceptance_grid(
+		world_seed, coords, info, "bonus_flora", GROVE_TILE)
+	var bytes := PackedByteArray()
+	bytes.resize(GROVE_TILE * GROVE_TILE)
+	for k in range(values.size()):
+		bytes[k] = int(roundf(
+			clampf(values[k], 0.0, 1.0) * 255.0))
+	var tile := Image.create_from_data(GROVE_TILE,
+		GROVE_TILE, false, Image.FORMAT_R8, bytes)
+	_grove_tiles[key] = tile
+	return tile
+
+
+## The 3x3 grove atlas for one zone's ground
+## material: centre tile plus all eight neighbours,
+## so litter carryover samples the neighbour's real
+## groves at the border. side_infos maps offset ->
+## zone_info, as material_for already gathered them.
+static func grove_atlas(world_seed: String,
+		coords: Vector2i,
+		side_infos: Dictionary) -> ImageTexture:
+	var atlas := Image.create(GROVE_TILE * 3,
+		GROVE_TILE * 3, false, Image.FORMAT_R8)
+	for offset: Vector2i in side_infos:
+		var tile := grove_tile(world_seed,
+			coords + offset, side_infos[offset])
+		atlas.blit_rect(tile,
+			Rect2i(0, 0, GROVE_TILE, GROVE_TILE),
+			Vector2i((offset.x + 1) * GROVE_TILE,
+				(offset.y + 1) * GROVE_TILE))
+	return ImageTexture.create_from_image(atlas)
 
 
 ## Whole-fleck survival score, mirrored in the shader's
@@ -375,12 +462,14 @@ static func material_for(
 		"neg_x_pos_z": Vector2i(-1, 1),
 		"neg_x_neg_z": Vector2i(-1, -1),
 	}
+	var side_infos: Dictionary = {}
 	for side: String in sides:
 		var offset: Vector2i = sides[side]
 		var side_coords := coords + offset
 		var side_info: Dictionary = info if side == "center" \
 			else BioForgeWorldGen.zone_info(
 				world_seed, side_coords)
+		side_infos[offset] = side_info
 		var desc := descriptor(side_info)
 		material.set_shader_parameter(
 			side + "_family", _family_uniform(desc))
@@ -405,6 +494,17 @@ static func material_for(
 			float(offset.y) * ZONE_HALF * 2.0,
 			border_win(world_seed, coords, side_coords,
 				String(desc["family_id"])), 0.0))
+	# Dealt-grove atlas over the same 3x3: litter
+	# gathers where flora actually dealt. Origin is
+	# the atlas's world-xz min corner, span its width.
+	material.set_shader_parameter("grove_map",
+		grove_atlas(world_seed, coords, side_infos))
+	material.set_shader_parameter("grove_origin",
+		Vector2(center.x, center.z)
+			- Vector2.ONE * ZONE_HALF * 3.0)
+	material.set_shader_parameter("grove_span",
+		ZONE_HALF * 6.0)
+	material.set_shader_parameter("grove_mix", 1.0)
 	return material
 
 
@@ -418,6 +518,13 @@ render_mode cull_back;
 
 uniform vec2 zone_center = vec2(0.0);
 uniform vec2 wind_dir = vec2(1.0, 0.0);
+// Dealt-grove acceptance atlas (3x3 zones). grove_mix
+// 0 = implied node field fallback (bench proofs with
+// no atlas bound); material_for sets it to 1.
+uniform sampler2D grove_map : filter_linear, repeat_disable;
+uniform vec2 grove_origin = vec2(-150.0);
+uniform float grove_span = 300.0;
+uniform float grove_mix = 0.0;
 // Per side (centre + 8 neighbours): family (primary,
 // secondary, secondary weight, grain intensity), tint
 // (rgb linear, strength), litter colour+constant alpha,
@@ -700,11 +807,14 @@ vec3 dressed_ground(vec4 fam, vec4 tint, vec2 local, vec2 p) {
 	return color * mult;
 }
 
-// Dropping source nodes: jittered shed points (trees,
-// colonies, ruin feet implied until groves deal real
-// canopy onto this field). Density is a softened power
-// law in distance from the nearest strong node — a
-// gather with a shape, not an even scatter with holes.
+// Dropping source nodes: jittered shed points. This
+// is the FALLBACK gather, used only when no dealt-
+// grove atlas is bound (grove_mix 0, bench proofs);
+// in game, dropping litter gathers on the grove
+// atlas — where flora actually dealt. Density is a
+// softened power law in distance from the nearest
+// strong node — a gather with a shape, not an even
+// scatter with holes.
 float node_density(vec2 p, float reach, float power,
 		float seed, vec2 rect_center) {
 	float spacing = max(reach * 1.7, 8.0);
@@ -740,6 +850,26 @@ float node_density(vec2 p, float reach, float power,
 	return clamp(best, 0.0, 1.0);
 }
 
+// Dealt-grove acceptance at a point in home country,
+// from the baked atlas. The sample point is inset
+// from the rect edge by just over a texel so bilinear
+// filtering never bleeds the neighbour zone's groves
+// into this family's source density — that coupling
+// is the tide line wearing a new coat.
+float grove_acceptance(vec2 p, vec2 rect_center) {
+	vec2 q = clamp(p, rect_center - 48.4,
+		rect_center + 48.4);
+	return texture(grove_map,
+		(q - grove_origin) / grove_span).r;
+}
+
+// Acceptance -> litter gather shape. Mirrors
+// grove_litter_field() in GDScript.
+float grove_litter_field(float acceptance) {
+	return smoothstep(0.20, 0.95,
+		clamp(acceptance, 0.0, 1.0));
+}
+
 // How much litter a family sheds at a point inside its
 // home country, by transport kind. Evaluated at the
 // point clamped into the home rect, so a border-hugging
@@ -750,10 +880,19 @@ float source_density(vec2 p, int family, vec4 source,
 	int transport = int(source.w + 0.5);
 	float seed = float(family) * 23.7;
 	float field = 0.0;
+	// Where the dealt groves are, in home country.
+	// Dropping gathers there outright; creeping and
+	// washing thicken there; drifting/weathering
+	// ignore it (ash and shards have no canopy).
+	float grove = grove_litter_field(
+		grove_acceptance(p, rect_center));
 	if (transport == 0) {
-		// Dropping: gather under source nodes.
-		field = node_density(p, source.x, source.z, seed,
-			rect_center);
+		// Dropping: gather under the dealt groves.
+		// Implied nodes only when no atlas is bound.
+		field = mix(
+			node_density(p, source.x, source.z, seed,
+				rect_center),
+			grove, grove_mix);
 	} else if (transport == 1) {
 		// Drifting: streaks elongated along the wind.
 		vec2 perp = vec2(-wind_dir.y, wind_dir.x);
@@ -771,12 +910,18 @@ float source_density(vec2 p, int family, vec4 source,
 		field = mix(0.25, 1.0,
 			1.0 - smoothstep(0.32, 0.68, low));
 		field *= 1.0 - 0.45 * slope_factor;
+		// Reed bits gather where the reeds dealt.
+		field *= mix(1.0, mix(0.60, 1.0, grove),
+			grove_mix);
 	} else {
 		// Creeping: a fingered front with a shared edge;
 		// islands ahead of it, full behind it.
 		float front = fbm(p * 0.055 + seed)
 			+ 0.22 * fbm(p * 0.22 + seed + 4.4);
 		field = smoothstep(0.48, 0.60, front);
+		// Mycelium thick where fungal flora dealt.
+		field *= mix(1.0, mix(0.55, 1.0, grove),
+			grove_mix);
 	}
 	return mix(shape.w, 1.0, clamp(field, 0.0, 1.0));
 }
