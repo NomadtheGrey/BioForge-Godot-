@@ -702,10 +702,19 @@ func _ready() -> void:
 	# (Adam 2026-12-23), not alone bottom-left; exact
 	# seat is _size_furniture's, with the bar.
 	_left_hand_button = Button.new()
-	_left_hand_button.text = "LEFT HAND — empty"
+	_left_hand_button.text = "LEFT HAND"
 	_left_hand_button.icon = BioForgeHudIcons.icon(
 		"hand", Color(0.62, 0.70, 0.80))
 	_left_hand_button.expand_icon = true
+	# Same face-over-caption grammar as the tool tiles:
+	# the hand is one tile among equals (Adam
+	# 2026-12-23), not a wide labelled slab.
+	_left_hand_button.icon_alignment = \
+		HORIZONTAL_ALIGNMENT_CENTER
+	_left_hand_button.vertical_icon_alignment = \
+		VERTICAL_ALIGNMENT_TOP
+	_left_hand_button.alignment = \
+		HORIZONTAL_ALIGNMENT_CENTER
 	_left_hand_button.tooltip_text = ""
 	_left_hand_button.clip_text = true
 	_left_hand_button.text_overrun_behavior = \
@@ -716,23 +725,25 @@ func _ready() -> void:
 	_left_hand_button.anchor_right = 0.5
 	_left_hand_button.anchor_top = 1.0
 	_left_hand_button.anchor_bottom = 1.0
-	_left_hand_button.offset_left = -480.0
-	_left_hand_button.offset_right = -340.0
+	_left_hand_button.offset_left = -436.0
+	_left_hand_button.offset_right = -348.0
 	_left_hand_button.offset_top = -118.0
 	_left_hand_button.offset_bottom = -50.0
-	_left_hand_button.add_theme_font_size_override("font_size", 14)
+	_left_hand_button.add_theme_font_size_override("font_size", 12)
 	_left_hand_button.add_theme_constant_override(
-		"icon_max_width", 28)
+		"icon_max_width", 38)
 	_left_hand_badge = Label.new()
 	_left_hand_badge.horizontal_alignment = \
 		HORIZONTAL_ALIGNMENT_CENTER
 	_left_hand_badge.add_theme_font_size_override("font_size", 12)
+	# Top-left, clear of the caption: bottom-right sat
+	# on the caption's last letter at tile width.
 	_left_hand_badge.set_anchors_preset(
-		Control.PRESET_BOTTOM_RIGHT)
-	_left_hand_badge.offset_left = -36.0
-	_left_hand_badge.offset_right = -4.0
-	_left_hand_badge.offset_top = -24.0
-	_left_hand_badge.offset_bottom = -4.0
+		Control.PRESET_TOP_LEFT)
+	_left_hand_badge.offset_left = 4.0
+	_left_hand_badge.offset_right = 36.0
+	_left_hand_badge.offset_top = 4.0
+	_left_hand_badge.offset_bottom = 24.0
 	_left_hand_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_left_hand_badge.visible = false
 	_left_hand_button.add_child(_left_hand_badge)
@@ -867,12 +878,19 @@ func set_left_hand(text: String, shield_held: bool,
 		held_kind: String = "", badge_count: int = -1,
 		descriptor: String = "", grafted: bool = false,
 		lodestone: bool = false) -> void:
-	# Caption is the held piece alone — the full
-	# "LEFT HAND —" prefix squeezed the face out of
-	# the tile; the descriptor carries the full label.
-	_left_hand_button.text = text.trim_prefix(
-		"LEFT HAND — ") if not text.ends_with("empty") \
-		else text
+	# Caption is one tile word, like the tools' GLOVE /
+	# TROWEL: the tile is exactly a tool tile's size
+	# now (Adam 2026-12-23), so the held piece's full
+	# name lives in the descriptor, not squeezed here.
+	if text.ends_with("empty"):
+		_left_hand_button.text = "LEFT HAND"
+	elif shield_held:
+		_left_hand_button.text = "SHIELD"
+	elif held_kind == "lantern":
+		_left_hand_button.text = "LAMP"
+	else:
+		_left_hand_button.text = text.trim_prefix(
+			"LEFT HAND — ").to_upper()
 	_left_hand_button.tooltip_text = ""
 	_hand_descriptor = descriptor
 	# Cycling the hand flashes its descriptor (web) —
@@ -1973,15 +1991,21 @@ func _size_hotbar_row() -> Vector2:
 		if button.visible:
 			visible_tools += 1
 	visible_tools = maxi(visible_tools, 1)
-	var hand_w := 64.0 if small else 140.0
 	var tile_w := 88.0
 	var tile_h := 68.0
 	if small:
+		# The hand counts as one more tile in the
+		# division, so every seat in the row — hand
+		# included — comes out the same width.
 		var gaps := float(visible_tools - 1) * 6.0
 		tile_w = clampf(
-			(w - 16.0 - hand_w - 8.0 - gaps)
-				/ float(visible_tools), 36.0, 72.0)
+			(w - 16.0 - 8.0 - gaps)
+				/ float(visible_tools + 1), 36.0, 72.0)
 		tile_h = 56.0
+	# Adam 2026-12-23: Left Hand about the same size
+	# as the other tiles — exactly the same, both
+	# ways, at every screen size.
+	var hand_w := tile_w
 	for button: Button in _tool_buttons:
 		button.custom_minimum_size = Vector2(tile_w, tile_h)
 	var bar_w := tile_w * float(visible_tools) \
@@ -1996,7 +2020,7 @@ func _size_hotbar_row() -> Vector2:
 	_left_hand_button.offset_top = row_top
 	_left_hand_button.offset_bottom = row_top + tile_h
 	_left_hand_button.add_theme_font_size_override(
-		"font_size", 11 if small else 14)
+		"font_size", 9 if small else 12)
 	_tool_bar.offset_left = _left_hand_button.offset_right \
 		+ 8.0
 	_tool_bar.offset_right = _tool_bar.offset_left + bar_w
