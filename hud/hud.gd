@@ -161,12 +161,27 @@ var _stamina_now := 100.0
 # pop up then quietly retire; touch seats belong to
 # touch/small screens, not the desktop picture.
 var _status_left := 0.0
+# Quiet furniture (Adam 2026-12-23, option A; B MENU
+# fold stays in the pocket): grips/close badges are
+# edit-mode only, the controls hint retires itself,
+# vitals are slim wordless bars, the zone line is
+# place + day/time, the tracker rests at one line.
+const CONTROLS_HINT_SECONDS := 60.0
+var _controls_left := CONTROLS_HINT_SECONDS
 var _touch_seen := false
 var _prompt_text := ""
 var _shield_held := false
 
 
 func _ready() -> void:
+	# Title lives on the start screen, not in play.
+	($Title as Label).visible = false
+	# Vitals: colour carries it — slim bars, no words
+	# standing over them (tooltips keep the names).
+	($Vitals/HealthLabel as Label).visible = false
+	($Vitals/StaminaLabel as Label).visible = false
+	_health_bar.tooltip_text = "Health"
+	_stamina_bar.tooltip_text = "Stamina"
 	# One dress for every button (hud_style.gd): scene
 	# children now, panels main adds later on entry.
 	for child: Node in get_children():
@@ -976,8 +991,29 @@ func set_status(text: String) -> void:
 	_cap_top_labels()
 
 
+## Zone line at rest: place + coords + day/time (and
+## a called/warded mark). The identifier sentence
+## teaches once in How, not standing in play.
+static func quiet_zone_text(text: String) -> String:
+	var keep: Array[String] = []
+	var parts := text.split(" · ")
+	for i in range(parts.size()):
+		var part := String(parts[i]).strip_edges()
+		if i == 0 or (part.begins_with("Zone ") \
+				and part.length() > 5 \
+				and (part.substr(5, 1).is_valid_int() \
+					or part.substr(5, 1) == "-")) \
+				or part.begins_with("Day ") \
+				or part.begins_with("Depth ") \
+				or part.contains("country here is") \
+				or (part.contains(":") \
+					and part.length() <= 5):
+			keep.append(part)
+	return " · ".join(keep)
+
+
 func set_zone_label(text: String) -> void:
-	_zone_label.text = text
+	_zone_label.text = quiet_zone_text(text)
 	_cap_top_labels()
 	_refresh_chip_texts()
 
@@ -1195,6 +1231,10 @@ func _on_use_button_pressed() -> void:
 ## older HUD.
 func set_panel_visible(panel_id: String, shown: bool) -> void:
 	_panel_shown[panel_id] = shown
+	if panel_id == "controls" and shown:
+		# Re-asking for the hint earns it a fresh minute.
+		_controls_left = CONTROLS_HINT_SECONDS
+		($ControlsHint as Label).modulate.a = 1.0
 	_refresh_furniture_visibility()
 
 ## Session seats hide behind the start screen (slice 9):
@@ -1695,7 +1735,7 @@ func _refresh_furniture_visibility() -> void:
 		and _status_left > 0.0
 	_refresh_touch_seats()
 	$ControlsHint.visible = _panel_is_shown("controls") \
-		and not small
+		and not small and _controls_left > 0.0
 	$Crosshair.visible = _panel_is_shown("reticle")
 	var hotbar_shown := _panel_is_shown("hotbar")
 	_tool_bar.visible = hotbar_shown
@@ -1717,12 +1757,12 @@ func _refresh_furniture_visibility() -> void:
 	var session_off := _layout.offset_of("session", orientation)
 	var tracker_off := _layout.offset_of("tracker", orientation)
 	var vitals_chip := _chips["vitals"] as Button
-	vitals_chip.position = Vector2(24, 138) + vitals_off
+	vitals_chip.position = Vector2(24, 96) + vitals_off
 	vitals_chip.size = Vector2(196, 44)
 	vitals_chip.visible = small and _panel_is_shown("vitals") \
 		and _expanded_chip != "vitals"
 	var zone_chip := _chips["zone"] as Button
-	zone_chip.position = Vector2(24, 64) + zone_off
+	zone_chip.position = Vector2(24, 16) + zone_off
 	zone_chip.size = Vector2(
 		minf(320.0, _viewport_size.x - 170.0), 44)
 	zone_chip.visible = small and _panel_is_shown("zone") \
@@ -1867,7 +1907,7 @@ func _cap_top_labels() -> void:
 	var zone_off: Vector2 = _applied_offsets.get(
 		"zone", Vector2.ZERO)
 	_zone_label.offset_left = 24.0 + zone_off.x
-	_zone_label.offset_top = 62.0 + zone_off.y
+	_zone_label.offset_top = 16.0 + zone_off.y
 	_zone_label.offset_bottom = _zone_label.offset_top + 38.0
 	_zone_label.offset_right = _zone_label.offset_left \
 		+ clampf(_label_text_width(_zone_label,
@@ -1878,7 +1918,7 @@ func _cap_top_labels() -> void:
 	var status_off: Vector2 = _applied_offsets.get(
 		"notifications", Vector2.ZERO)
 	_status.offset_left = 24.0 + status_off.x
-	_status.offset_top = 102.0 + status_off.y
+	_status.offset_top = 56.0 + status_off.y
 	_status.offset_bottom = _status.offset_top + 36.0
 	_status.offset_right = _status.offset_left \
 		+ clampf(_label_text_width(_status,
@@ -1887,10 +1927,8 @@ func _cap_top_labels() -> void:
 				- _status.offset_left))
 	_status.add_theme_font_size_override("font_size",
 		13 if small else 15)
-	var title := $Title as Label
-	title.offset_right = minf(title.offset_right, max_right)
-	title.add_theme_font_size_override("font_size",
-		28 if small else 40)
+	# Title is start-screen furniture (quiet pass);
+	# nothing to cap in play.
 
 
 ## Text width at a font size (ellipsis labels report
@@ -2073,13 +2111,13 @@ func _size_furniture() -> void:
 	$Vitals.offset_left = 36.0 + vitals_off.x
 	$Vitals.offset_right = $Vitals.offset_left \
 		+ (220.0 if small else 272.0)
-	$Vitals.offset_top = 138.0 + vitals_off.y
-	$Vitals.offset_bottom = 224.0 + vitals_off.y
-	# Vitals bars shrink with the card on small screens.
+	$Vitals.offset_top = 96.0 + vitals_off.y
+	$Vitals.offset_bottom = 132.0 + vitals_off.y
+	# Slim wordless bars; width shrinks on small screens.
 	_health_bar.custom_minimum_size = Vector2(
-		196.0 if small else 260.0, 18)
+		196.0 if small else 260.0, 10)
 	_stamina_bar.custom_minimum_size = Vector2(
-		196.0 if small else 260.0, 18)
+		196.0 if small else 260.0, 10)
 	# Pouch + tracker cards fit the width they have.
 	var pouch_off: Vector2 = _applied_offsets.get(
 		"pouch", Vector2.ZERO)
@@ -2109,8 +2147,11 @@ func _size_furniture() -> void:
 		tracker.offset_top = 428.0 + tracker_off.y
 	# Natural height; the compacted stack leaves it
 	# clear of the hotbar on short windows.
-	tracker.offset_bottom = tracker.offset_top \
-		+ (140.0 if small else 118.0)
+	# One line at rest; full card only while expanded
+	# (hover/tap/change flash in the quest panel).
+	var tracker_h := (140.0 if small else 118.0) \
+		if quest_panel.tracker_expanded() else 64.0
+	tracker.offset_bottom = tracker.offset_top + tracker_h
 	# Blueprint/carry bars fit small widths.
 	var banner_w := minf(660.0, w - 24.0)
 	_blueprint_bar.offset_left = -banner_w / 2.0
@@ -2194,7 +2235,31 @@ func _heal_furniture() -> void:
 		_apply_layout_offsets()
 
 
+## Grip/close badges show only while arranging:
+## Alt held, a drag under way, or the pointer near
+## the panel's corner (touch tap-near reveals too).
+static func grip_wanted(shown: bool, arranging: bool,
+		pointer: Vector2, rect: Rect2) -> bool:
+	if not shown:
+		return false
+	if arranging:
+		return true
+	return pointer.distance_to(rect.position) <= 56.0 \
+		or pointer.distance_to(
+			Vector2(rect.position.x + rect.size.x,
+				rect.position.y)) <= 56.0
+
+
 func _process(delta: float) -> void:
+	# Controls hint teaches, then retires (How keeps
+	# the full list; Options re-asking revives it).
+	if _controls_left > 0.0:
+		_controls_left -= delta
+		var hint := $ControlsHint as Label
+		hint.modulate.a = clampf(
+			_controls_left / 5.0, 0.0, 1.0)
+		if _controls_left <= 0.0:
+			hint.visible = false
 	# Notification fade: full voice, then quiet exit.
 	if _status_left > 0.0:
 		_status_left -= delta
@@ -2222,8 +2287,13 @@ func _process(delta: float) -> void:
 			_refresh_descriptor()
 	# Tracker card/chip follow quest state live.
 	_refresh_tracker_visibility()
-	# Grips + close badges ride their panel's corner;
-	# a hidden or zero-size panel shows neither.
+	# Grips + close badges ride their panel's corner
+	# in edit mode only — at rest they were ~10 extra
+	# badges shouting over the country (quiet pass).
+	var arranging := Input.is_key_pressed(KEY_ALT) \
+		or not _drag_id.is_empty()
+	var pointer: Vector2 = get_viewport() \
+		.get_mouse_position()
 	for panel_id: String in _drag_groups:
 		var group: Dictionary = _drag_groups[panel_id]
 		var members: Array = group["members"]
@@ -2236,8 +2306,9 @@ func _process(delta: float) -> void:
 		var rect := primary.get_global_rect()
 		var shown := primary.visible and rect.size.x > 0.0 \
 			and rect.size.y > 0.0
-		grip.visible = shown
-		if shown:
+		grip.visible = grip_wanted(shown, arranging,
+			pointer, rect)
+		if grip.visible:
 			# Badges sit OUTSIDE the corner where the
 			# screen allows — a grip over the panel's
 			# first word is a blindfold, not a handle.
@@ -2247,8 +2318,8 @@ func _process(delta: float) -> void:
 				clampf(rect.position.y - 14.0, 2.0,
 					_viewport_size.y - 30.0))
 		if close_button != null:
-			close_button.visible = shown
-			if shown:
+			close_button.visible = grip.visible
+			if close_button.visible:
 				close_button.position = Vector2(
 					clampf(rect.position.x + rect.size.x
 						+ 2.0, 2.0, _viewport_size.x - 30.0),
