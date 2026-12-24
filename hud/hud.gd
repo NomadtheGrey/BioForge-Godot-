@@ -113,6 +113,12 @@ var _tool_bar: HBoxContainer
 var _session_buttons: Array[Button] = []
 var _news_button: Button
 var _quicknav_buttons: Array[Button] = []
+# MENU fold (Adam 2026-12-23, option B out of the
+# pocket): play doors stand in the rail, session
+# doors fold behind one MENU seat on desktop.
+var _menu_button: Button
+var _menu_open := false
+var _news_unread := 0
 var _tool_badges: Array[Label] = []
 var _tool_dots: Array[Label] = []
 var _left_hand_badge: Label
@@ -162,7 +168,7 @@ var _stamina_now := 100.0
 # touch/small screens, not the desktop picture.
 var _status_left := 0.0
 # Quiet furniture (Adam 2026-12-23, option A; B MENU
-# fold stays in the pocket): grips/close badges are
+# fold landed the same evening): grips/close badges are
 # edit-mode only, the controls hint retires itself,
 # vitals are slim wordless bars, the zone line is
 # place + day/time, the tracker rests at one line.
@@ -395,7 +401,8 @@ func _ready() -> void:
 	codex_button.pressed.connect(func() -> void:
 		codex_toggled.emit())
 	add_child(codex_button)
-	_session_buttons.append(codex_button)
+	# Play door (MENU fold): stands in the rail.
+	_quicknav_buttons.append(codex_button)
 	# How-to seat (parity landing 1): tutorial walk +
 	# controls + game info, touch and desktop ([?]).
 	var how_button := Button.new()
@@ -434,7 +441,8 @@ func _ready() -> void:
 	quest_button.pressed.connect(func() -> void:
 		quest_toggled.emit())
 	add_child(quest_button)
-	_session_buttons.append(quest_button)
+	# Play door (MENU fold): stands in the rail.
+	_quicknav_buttons.append(quest_button)
 	# Online seat (parity landing 5): presence host/join.
 	var online_button := Button.new()
 	online_button.text = "ONLINE"
@@ -473,8 +481,14 @@ func _ready() -> void:
 		live_button.text = String(row[1])
 		live_button.tooltip_text = String(row[3])
 		BioForgeHudStyle.dress(live_button, row[2])
-		live_button.offset_left = 24.0
-		live_button.offset_right = 184.0
+		# Right-rail anchors like every other door:
+		# without them the rail sizing's negative
+		# offsets parked these four off-screen left
+		# (found in the MENU-open proof frame).
+		live_button.anchor_left = 1.0
+		live_button.anchor_right = 1.0
+		live_button.offset_left = -184.0
+		live_button.offset_right = -24.0
 		live_button.offset_top = live_y
 		live_button.offset_bottom = live_y + 38.0
 		live_button.add_theme_font_size_override(
@@ -487,6 +501,36 @@ func _ready() -> void:
 		if section == "news":
 			_news_button = live_button
 		live_y += 42.0
+	# MENU seat (Adam 2026-12-23: "The pouch - online
+	# bits, those could all fit nicely onto one HUD
+	# element"): desktop rail rests at five seats —
+	# Pouch, Forge, Codex, Quests, MENU — and the
+	# eight session doors (Save, Options, How,
+	# Online, News, Feedback, Credits, Donate) open
+	# under MENU. Small screens keep their MENU chip
+	# shape; this seat stands down there so there is
+	# never a MENU inside the MENU.
+	_menu_button = Button.new()
+	_menu_button.text = "MENU ▸"
+	_menu_button.tooltip_text = \
+		"Menu — save, options, how, online, news"
+	BioForgeHudStyle.dress(_menu_button,
+		Color(0.55, 0.65, 0.95))
+	_menu_button.anchor_left = 1.0
+	_menu_button.anchor_right = 1.0
+	_menu_button.offset_left = -184.0
+	_menu_button.offset_right = -24.0
+	_menu_button.offset_top = 472.0
+	_menu_button.offset_bottom = 520.0
+	_menu_button.add_theme_font_size_override(
+		"font_size", 18)
+	_menu_button.pressed.connect(toggle_menu)
+	add_child(_menu_button)
+	# Choosing a session door folds the menu back —
+	# the door's own handler runs first (connected
+	# above), the fold second.
+	for button: Button in _session_buttons:
+		button.pressed.connect(_fold_menu)
 	forge_panel = BioForgeForgePanel.new()
 	add_child(forge_panel)
 	base_panel = BioForgeBasePanel.new()
@@ -1259,13 +1303,60 @@ func set_panel_visible(panel_id: String, shown: bool) -> void:
 ## no SAVE before a world is attached.
 func set_session_visible(shown: bool) -> void:
 	_session_shown = shown
+	if not shown:
+		# No open menu waiting behind the start screen.
+		_menu_open = false
+		_refresh_menu_label()
 	_refresh_furniture_visibility()
 
-## The NEWS seat's unread dot, as a count in plain words.
+## The NEWS seat's unread dot, as a count in plain
+## words. The count also rides the folded MENU seat,
+## so folding never hides unread news.
 func set_news_unread(count: int) -> void:
+	_news_unread = maxi(count, 0)
 	if _news_button != null:
 		_news_button.text = "NEWS" if count <= 0 \
 			else "NEWS (" + str(count) + " new)"
+	_refresh_menu_label()
+
+
+## MENU seat words: ▸ folded, ▾ open, unread count
+## while folded ("MENU ▸ (2 new)").
+func _refresh_menu_label() -> void:
+	if _menu_button == null:
+		return
+	var label := "MENU ▾" if _menu_open else "MENU ▸"
+	if not _menu_open and _news_unread > 0:
+		label += " (" + str(_news_unread) + " new)"
+	_menu_button.text = label
+	_menu_button.set_meta("rail_label", label)
+	_menu_button.tooltip_text = \
+		"Menu — fold the session doors back" \
+		if _menu_open else \
+		"Menu — save, options, how, online, news"
+
+
+func menu_is_open() -> bool:
+	return _menu_open
+
+
+## Desktop MENU seat: open the session doors under
+## it, or fold them away. Small screens never show
+## this seat (their MENU chip does this job).
+func toggle_menu() -> void:
+	_menu_open = not _menu_open
+	_refresh_menu_label()
+	_size_furniture()
+	_refresh_furniture_visibility()
+
+
+func _fold_menu() -> void:
+	if not _menu_open:
+		return
+	_menu_open = false
+	_refresh_menu_label()
+	_size_furniture()
+	_refresh_furniture_visibility()
 
 
 ## Panels main adds after _ready (start screen, options)
@@ -1348,6 +1439,8 @@ func set_layout_store(path: String) -> void:
 func reset_layout() -> void:
 	_layout.reset_positions()
 	_expanded_chip = ""
+	_menu_open = false
+	_refresh_menu_label()
 	_healed_at_tick.clear()
 	_apply_layout_offsets()
 	_refresh_furniture_visibility()
@@ -1615,7 +1708,7 @@ func _register_furniture() -> void:
 		[$ControlsHint], true)
 	_register_group("hotbar", "Tool Hotbar & Left Hand",
 		[_tool_bar, _tool_readout, _left_hand_button], true)
-	var session_members: Array = []
+	var session_members: Array = [_menu_button]
 	for button: Button in _session_buttons:
 		session_members.append(button)
 	_register_group("session", "Session Bar",
@@ -1760,12 +1853,28 @@ func _refresh_furniture_visibility() -> void:
 	_tool_readout.visible = hotbar_shown
 	_left_hand_button.visible = hotbar_shown
 	var stack_open := not small or _expanded_chip == "session"
+	# MENU fold: desktop session doors show only
+	# while the menu stands open; small screens keep
+	# the chip accordion (whole stack, no MENU seat).
 	for button: Button in _session_buttons:
 		button.visible = _panel_is_shown("session") \
-			and _session_shown and stack_open
+			and _session_shown \
+			and (stack_open if small else _menu_open)
 	for button: Button in _quicknav_buttons:
 		button.visible = _panel_is_shown("quicknav") \
 			and stack_open
+	if _menu_button != null:
+		_menu_button.visible = not small \
+			and _panel_is_shown("session") \
+			and _session_shown
+	# An open menu is a dropdown: it stands over the
+	# tracker card its lower doors reach, then steps
+	# back down when folded.
+	var menu_z := 1 if (not small and _menu_open) else 0
+	if _menu_button != null:
+		_menu_button.z_index = menu_z
+	for button: Button in _session_buttons:
+		button.z_index = menu_z
 	if not _panel_is_shown("radar"):
 		minimap_panel.visible = false
 	_refresh_tracker_visibility()
@@ -2113,8 +2222,19 @@ func _size_furniture() -> void:
 	var stack: Array = []
 	for button: Button in _quicknav_buttons:
 		stack.append([button, "quicknav"])
-	for button: Button in _session_buttons:
-		stack.append([button, "session"])
+	if small:
+		# Chip-expanded stack: play + session, and
+		# no MENU seat inside the MENU chip.
+		for button: Button in _session_buttons:
+			stack.append([button, "session"])
+	else:
+		# Desktop rest is five seats; the eight
+		# session doors take their seats under MENU
+		# only while it stands open.
+		stack.append([_menu_button, "session"])
+		if _menu_open:
+			for button: Button in _session_buttons:
+				stack.append([button, "session"])
 	for seat in range(stack.size()):
 		var button: Button = stack[seat][0]
 		var off: Vector2 = _applied_offsets.get(
@@ -2124,6 +2244,23 @@ func _size_furniture() -> void:
 		button.offset_top = float(rail["top"]) \
 			+ float(seat) * rail_step + off.y
 		button.offset_bottom = button.offset_top + rail_seat
+	if not small and not _menu_open:
+		# Folded doors park in the MENU seat's rect,
+		# wearing current rail metrics — never a stale
+		# creation-size slab waiting to be shown.
+		for button: Button in _session_buttons:
+			button.offset_left = _menu_button.offset_left
+			button.offset_right = _menu_button.offset_right
+			button.offset_top = _menu_button.offset_top
+			button.offset_bottom = \
+				_menu_button.offset_bottom
+	# Every rail door wears the metrics + label law,
+	# folded or standing, so opening never reshapes.
+	var rail_doors: Array[Button] = []
+	rail_doors.append_array(_quicknav_buttons)
+	rail_doors.append(_menu_button)
+	rail_doors.append_array(_session_buttons)
+	for button: Button in rail_doors:
 		button.add_theme_font_size_override(
 			"font_size", int(rail["font"]))
 		button.add_theme_constant_override(
@@ -2243,10 +2380,15 @@ func _heal_furniture() -> void:
 				== _resize_tick:
 			continue
 		var members: Array = _drag_groups[panel_id]["members"]
-		if members.is_empty():
-			continue
-		var primary := members[0] as Control
-		if not primary.visible:
+		# First VISIBLE member carries the group: the
+		# session group's MENU seat stands while its
+		# doors fold, and vice versa on small screens.
+		var primary: Control = null
+		for member: Control in members:
+			if member.visible:
+				primary = member
+				break
+		if primary == null:
 			continue
 		var nudge := BioForgeHudLayout.heal_nudge(
 			_viewport_rect(primary), _viewport_size)
@@ -2323,10 +2465,16 @@ func _process(delta: float) -> void:
 		var members: Array = group["members"]
 		var grip := group["grip"] as Button
 		var close_button := group["close"] as Button
-		if members.is_empty():
+		var primary: Control = null
+		for member: Control in members:
+			if member.visible:
+				primary = member
+				break
+		if primary == null:
 			grip.visible = false
+			if close_button != null:
+				close_button.visible = false
 			continue
-		var primary := members[0] as Control
 		var rect := primary.get_global_rect()
 		var shown := primary.visible and rect.size.x > 0.0 \
 			and rect.size.y > 0.0
