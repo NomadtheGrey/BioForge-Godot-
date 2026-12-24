@@ -100,14 +100,34 @@ static func _draw(img: Image, face: String, c: Color) -> void:
 				Vector2(48, 22), Vector2(65, 28),
 				Vector2(65, 47), Vector2(48, 72),
 				Vector2(31, 47), Vector2(31, 28)]), light)
-		"lantern": # Left Hand lantern (web Flashlight)
+		"lantern": # Left Hand lantern — a hanging lantern,
+			# not the web's flashlight (Adam, 2026-12-23:
+			# "should we make that more lantern-ey?").
+			# Ring and bail to hang it by, cap roof, glass
+			# cage with the flame inside, base tray.
+			_ring(img, Vector2(48, 13), 7.0, 5.0, dark)
+			_seg(img, Vector2(43, 18), Vector2(34, 31), 5.0, dark)
+			_seg(img, Vector2(53, 18), Vector2(62, 31), 5.0, dark)
 			_poly(img, PackedVector2Array([
-				Vector2(36, 34), Vector2(60, 34),
-				Vector2(54, 52), Vector2(42, 52)]), light)
-			_rrect(img, Rect2(40, 52, 16, 30), 5.0, c)
-			_seg(img, Vector2(48, 16), Vector2(48, 26), 6.0, c)
-			_seg(img, Vector2(24, 22), Vector2(31, 29), 6.0, c)
-			_seg(img, Vector2(72, 22), Vector2(65, 29), 6.0, c)
+				Vector2(36, 42), Vector2(60, 42),
+				Vector2(64, 72), Vector2(32, 72)]), light)
+			_poly(img, PackedVector2Array([
+				Vector2(48, 45), Vector2(57, 60),
+				Vector2(48, 71), Vector2(39, 60)]), dark)
+			_poly(img, PackedVector2Array([
+				Vector2(48, 51), Vector2(54, 61),
+				Vector2(48, 69), Vector2(42, 61)]), c)
+			_disc(img, Vector2(48, 63), 3.5, light)
+			_seg(img, Vector2(36, 42), Vector2(32, 72), 6.0, dark)
+			_seg(img, Vector2(60, 42), Vector2(64, 72), 6.0, dark)
+			_seg(img, Vector2(42, 42), Vector2(41, 72), 4.0, dark)
+			_seg(img, Vector2(54, 42), Vector2(55, 72), 4.0, dark)
+			_poly(img, PackedVector2Array([
+				Vector2(29, 38), Vector2(67, 38),
+				Vector2(58, 27), Vector2(38, 27)]), c)
+			_seg(img, Vector2(28, 39), Vector2(68, 39), 6.0, dark)
+			_rrect(img, Rect2(28, 72, 40, 10), 4.0, c)
+			_seg(img, Vector2(37, 87), Vector2(59, 87), 6.0, dark)
 		"hand": # Left Hand empty / USE (web ✋)
 			_rrect(img, Rect2(30, 42, 38, 42), 14.0, c)
 			for i in range(4):
