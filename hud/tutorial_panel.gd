@@ -28,7 +28,7 @@ const STEPS: Array = [
 		"The top panel names the land you are standing in, and shows the day and the time. Walk in any direction and the land changes. The farther you walk from home, the stranger it gets — and the more dangerous.",
 		"manual"],
 	["tools", "Your tools",
-		"Keys 1 to 7 pick your tool. Right now you have a harvesting glove and a scanner. The tile at bottom-left is your LEFT HAND. It can hold a lamp or a shield. Hold Ctrl and roll the mouse wheel to change what it holds.",
+		"Keys 1 to 7 pick your tool. Right now you have a harvesting glove and a scanner. The tile just left of your tools is your LEFT HAND. It can hold a lamp or a shield. Hold Ctrl and roll the mouse wheel to change what it holds.",
 		"manual"],
 	["harvest", "Pick your first plant",
 		"Walk up to a plant until the prompt names it, then press E (or tap USE) with the Harvest Glove [1]. Whatever you pick lands in your pouch. Try it now — this step finishes itself when you do.",

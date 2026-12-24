@@ -333,9 +333,23 @@ func _ready() -> void:
 			- hud._tool_bar.offset_left) < 0.5
 		and hand.offset_top == hud._tool_bar.offset_top
 		and hand.offset_bottom
-			== hud._tool_bar.offset_bottom
-		and hand.offset_right - hand.offset_left < 300.0,
+			== hud._tool_bar.offset_bottom,
 		str(hand.offset_right - hand.offset_left))
+	# Adam 2026-12-23: same size as the other tiles,
+	# exactly — width and height, not a wider slab.
+	var awake_tile: Button = null
+	for button: Button in hud._tool_buttons:
+		if button.visible:
+			awake_tile = button
+			break
+	_check("left hand exactly one tool tile in size",
+		awake_tile != null
+		and absf((hand.offset_right - hand.offset_left)
+			- awake_tile.custom_minimum_size.x) < 0.5
+		and absf((hand.offset_bottom - hand.offset_top)
+			- awake_tile.custom_minimum_size.y) < 0.5,
+		str(hand.offset_right - hand.offset_left) + "x"
+		+ str(hand.offset_bottom - hand.offset_top))
 	var visible_tools := 0
 	for button: Button in hud._tool_buttons:
 		if button.visible:
@@ -355,6 +369,14 @@ func _ready() -> void:
 		and hand.offset_top == hud._tool_bar.offset_top,
 		str(hand.offset_left) + ".."
 			+ str(hud._tool_bar.offset_right))
+	_check("portrait left hand still one tile in size",
+		awake_tile != null
+		and absf((hand.offset_right - hand.offset_left)
+			- awake_tile.custom_minimum_size.x) < 0.5
+		and absf((hand.offset_bottom - hand.offset_top)
+			- awake_tile.custom_minimum_size.y) < 0.5,
+		str(hand.offset_right - hand.offset_left) + "x"
+		+ str(hand.offset_bottom - hand.offset_top))
 	hud.apply_responsive(Vector2(1280, 720))
 	# --- Adam 2026-12-23: quiet furniture (A) ---
 	_check("title out of play",
