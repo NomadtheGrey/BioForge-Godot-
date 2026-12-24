@@ -79,6 +79,23 @@ const LANTERN_BRACED_RANGE := 46.0
 const LANTERN_BRACED_INTENSITY := 120.0
 const LANTERN_BRACED_THROW := 2.5
 const LANTERN_HEIGHT := 1.6
+## Focused beam riding the same lamp (Adam 2026-12-23:
+## "It could do both" — lantern glow for travelling,
+## a focused beam for searching, not far fetched).
+## The pooled omni above stays the glow, numbers
+## untouched; the beam is a SpotLight3D aimed where
+## the bearer looks (player/lantern_beam.gd). At rest
+## it is broad and soft; braced — the guard already
+## throws the glow forward — it tightens, lengthens
+## and brightens, the searching shape. Godot spot
+## units (energy multiplier, range m, half-angle deg),
+## DRAFT until Adam's laptop eye.
+const LANTERN_BEAM := {
+	"range": 42.0, "angle": 24.0, "energy": 8.0,
+}
+const LANTERN_BEAM_BRACED := {
+	"range": 60.0, "angle": 15.0, "energy": 14.0,
+}
 ## Biolume brow-glow (threeEngine): far weaker than the
 ## lantern, dark country only (dayness < 0.25 / instance).
 const VISOR_GLOW_COLOR := Color(0.561, 0.961, 0.824) # 0x8ff5d2

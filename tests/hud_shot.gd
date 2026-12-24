@@ -1,10 +1,12 @@
 extends Node
 ## Screenshot rig for the HUD finish landing (proof,
 ## not shipped gameplay): desktop 1280 with badges +
-## descriptor up, then small 480 with chips resting.
+## descriptor up and the one-box rail standing, then
+## small 480 with the MENU chip expanded to the same
+## box, then small resting as chips.
 ## Run under a display (xvfb-run):
 ##   godot --path . res://tests/hud_shot.tscn -- \
-##     /abs/desktop.png /abs/small.png
+##     /abs/desktop.png /abs/small.png /abs/menu.png
 
 
 func _ready() -> void:
@@ -13,6 +15,8 @@ func _ready() -> void:
 		else "/tmp/hud-desktop.png"
 	var small_path := args[1] if args.size() > 1 \
 		else "/tmp/hud-small.png"
+	var menu_path := args[2] if args.size() > 2 \
+		else "/tmp/hud-menu.png"
 	# Logical pixels 1:1 so the proof shows the real
 	# 1280 / 480 layouts, not stretch-scaled ones.
 	get_window().content_scale_mode = \
@@ -44,6 +48,7 @@ func _ready() -> void:
 	# minimap?"). Feed the real snapshot, same as play.
 	main._started = true
 	hud.set_minimap(main._minimap_snapshot())
+	hud.set_news_unread(2)
 	hud.apply_responsive(Vector2(1280, 720))
 	hud._tool_buttons[2].mouse_entered.emit()
 	for i in range(5):
@@ -53,6 +58,17 @@ func _ready() -> void:
 		.save_png(desktop_path)
 	print("shot desktop ", desktop_path)
 	get_window().size = Vector2i(480, 800)
+	for i in range(5):
+		await get_tree().process_frame
+	hud.apply_responsive(Vector2(480, 800))
+	hud.toggle_chip("session")
+	for i in range(5):
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image() \
+		.save_png(menu_path)
+	print("shot portrait box ", menu_path)
+	hud.toggle_chip("session")
 	for i in range(5):
 		await get_tree().process_frame
 	hud.apply_responsive(Vector2(480, 800))
