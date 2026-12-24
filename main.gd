@@ -113,6 +113,11 @@ var _equipment := BioForgeEquipment.new()
 # brow no longer own private OmniLights — they are
 # pool sources, as the web always had them.
 var _light_pool := BioForgeLightPool.new()
+# Focused beam half of the Left Hand lamp (Adam
+# 2026-12-23: glow plus beam, both). The glow stays
+# a pool source; the beam is a spot aimed at the
+# look, tightening when braced (player/lantern_beam.gd).
+var _lantern_beam := BioForgeLanternBeam.new()
 var _glyph_markers: Node3D
 var _glyph_key := ""
 var _charge_rings: Array[MeshInstance3D] = []
@@ -192,6 +197,7 @@ func _ready() -> void:
 	_weather.setup(_player.camera(), _sky)
 	add_child(_light_pool)
 	_light_pool.setup(_world)
+	add_child(_lantern_beam)
 	_player.vitals_changed.connect(_hud.set_vitals)
 	_player.zone_changed.connect(_on_player_zone_changed)
 	_player.died.connect(_respawn_at_refuge)
@@ -490,6 +496,7 @@ func _process(delta: float) -> void:
 			_hud.set_status("Striker — the shot lands on the "
 				+ species_name + ".")
 	_feed_light_pool()
+	_step_lantern_beam(delta)
 	# The world's clock (web HUD day/night row): Day is the
 	# wall-clock age, the dial is the sun's phase. Refreshed on
 	# the same once-a-second tick the web panel recomputes on.
@@ -3554,6 +3561,21 @@ func _feed_light_pool() -> void:
 			"gesture": "none",
 		})
 	_light_pool.feed_extra(sources, _player.global_position)
+
+## The beam half of the lamp: seated at the left
+## hand (a scootch left and below the eye, so the
+## cone's heart lands where the look lands without
+## the source sitting inside the camera), aimed
+## along the look. Braced focuses it — same posture
+## that throws the glow forward.
+func _step_lantern_beam(delta: float) -> void:
+	var camera := _player.camera()
+	var basis := camera.global_transform.basis
+	var origin := camera.global_position \
+		- basis.x * 0.28 - basis.y * 0.18
+	_lantern_beam.step(delta,
+		_started and _equipment.lamp_lit(),
+		_equipment.raised, origin, -basis.z)
 
 func _now_ms() -> int:
 	return int(Time.get_unix_time_from_system() * 1000.0)
