@@ -3582,7 +3582,9 @@ func _create_save(
 	_player.set_look_captured(false)
 	# First save right away: the world exists in the
 	# library from minute one (web handleCreateSave).
-	_save_now()
+	# Forced mirror: a new world goes up at once, not
+	# at the coalesce gate's pleasure (KV law).
+	_save_now(true)
 	_hud.set_status("New World Created — " \
 		+ String(meta["name"]) + " · Seed " \
 		+ String(meta["world_seed"]) \
@@ -3797,10 +3799,14 @@ func _build_record() -> Dictionary:
 
 ## The ONE funnel every local save passes through. The
 ## cloud mirror rides it: when the player has turned
-## cloud saves on, the same record also goes up.
+## cloud saves on, the same record also goes up —
+## coalesced to once per 5 minutes per world unless
+## `force_mirror` (manual / quit / first save), per
+## the KV coalesce law in saves/cloud_saves.gd. The
+## local record is written every call, gate or no gate.
 ## Fire-and-forget by law — the local save is the master
 ## and never waits on, or fails for, the mirror.
-func _save_now() -> void:
+func _save_now(force_mirror: bool = false) -> void:
 	if _meta.is_empty() or _guest_session:
 		return
 	var record := _build_record()
@@ -3812,7 +3818,8 @@ func _save_now() -> void:
 		_cloud.cloud_put_save(secret, record,
 			func(ok: Variant) -> void:
 				if bool(ok):
-					_cloud.note_sync_success(_now_ms()))
+					_cloud.note_sync_success(_now_ms()),
+			force_mirror)
 
 
 func _manual_save() -> void:
@@ -3825,7 +3832,8 @@ func _manual_save() -> void:
 		_hud.set_status("Nothing to Save — Pick or start " \
 			+ "a world first; then it autosaves as you play.")
 		return
-	_save_now()
+	# Manual save forces the mirror up now (KV law).
+	_save_now(true)
 	_hud.set_status("World Saved — " + String(_meta["name"]) \
 		+ " was saved just now.")
 
@@ -3834,7 +3842,9 @@ func _manual_save() -> void:
 ## reliable leave signal, same funnel as autosave.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_save_now()
+		# Quit forces the mirror (fire-and-forget, as
+		# before; the gate must not strand the last save).
+		_save_now(true)
 
 
 # --- Live doors + Playtest Kit (parity landing) ---

@@ -38,6 +38,12 @@ func _ready() -> void:
 	hud.set_zone_label("Frost Country · Trail Lens read — "
 		+ "the Frost family; the variant stays the land's "
 		+ "secret · Zone -3, 7 · Day 12 · 06:40")
+	# The minimap only draws from a started game's
+	# snapshot; without this the proof frame silently
+	# lacks the map (Adam 2026-12-23: "Where's the
+	# minimap?"). Feed the real snapshot, same as play.
+	main._started = true
+	hud.set_minimap(main._minimap_snapshot())
 	hud.apply_responsive(Vector2(1280, 720))
 	hud._tool_buttons[2].mouse_entered.emit()
 	for i in range(5):

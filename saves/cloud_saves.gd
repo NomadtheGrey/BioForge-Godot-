@@ -36,6 +36,21 @@ const CLOUD_SAVES_URL := \
 	"https://bioforge-saves.nomadthegrey71.workers.dev"
 const DEFAULT_WORDS_PATH := "user://cloud_words.json"
 
+## THE COALESCE LAW (2026-12-23, KV audit): the local
+## autosave stays 30 s, but the cloud mirror rides it at
+## most once per 5 minutes per world. Free-tier KV allows
+## 1,000 writes/day account-wide and each mirror PUT
+## costs 2 (displaced copy + save; the box no longer
+## rewrites its index on steady autosave). Uncoalesced,
+## one player ate ~285 writes/hour. Manual save, quit,
+## and a world's first save force an immediate trip; the
+## autosave funnel re-offers the freshest record every
+## 30 s, so no pending-record timer is needed — the gate
+## simply lets the first offer past the window through.
+## The cloud copy can lag local by up to 5 minutes on a
+## crash; local-master law already covers that.
+const MIRROR_COALESCE_MS := 300_000
+
 var _words_path: String = DEFAULT_WORDS_PATH
 var _http: HTTPRequest
 # One request in flight at a time; the mirror is
@@ -44,6 +59,27 @@ var _http: HTTPRequest
 var _busy := false
 var _queue: Array = []
 var _pending_callback: Callable
+# Last mirror ATTEMPT per slot (epoch ms). Attempt, not
+# success: a dead network or a spent quota must not turn
+# the 30 s autosave into a 30 s retry drum; manual/quit
+# force past the gate when it matters.
+var _mirror_attempt_ms: Dictionary = {}
+
+
+## True when this offer may go up now; stamps the attempt
+## when it may. Pure apart from the stamp, so the driven
+## test can walk the clock without a network. A slot with
+## no stamp yet is always due — a world's first mirror
+## never waits, forced or not.
+func mirror_gate(slot: String, force: bool, now_ms: int) -> bool:
+	if force:
+		_mirror_attempt_ms[slot] = now_ms
+		return true
+	var last := int(_mirror_attempt_ms.get(slot, 0))
+	if last != 0 and now_ms - last < MIRROR_COALESCE_MS:
+		return false
+	_mirror_attempt_ms[slot] = now_ms
+	return true
 
 
 ## `words_path` is injectable for the driven test.
@@ -214,10 +250,21 @@ func cloud_index(secret: String, callback: Callable) -> void:
 
 ## Send one local record up: callback(true) when the box
 ## took it. Fire-and-forget by law — the local save is
-## the master and never waits on the mirror.
+## the master and never waits on the mirror. `force`
+## (manual save / quit / first save) jumps the coalesce
+## gate; `now_ms` is injectable for the driven test.
 func cloud_put_save(
-	secret: String, record: Dictionary, callback: Callable
+	secret: String, record: Dictionary, callback: Callable,
+	force: bool = false, now_ms: int = -1
 ) -> void:
+	var stamp := now_ms if now_ms >= 0 else int(
+		Time.get_unix_time_from_system() * 1000.0)
+	if not mirror_gate(String(record.get("id", "")), force, stamp):
+		# Coalesced: honest false (the box did not take
+		# this record); the funnel's next offer past the
+		# window carries a fresher one up.
+		callback.call(false)
+		return
 	_enqueue(secret, "/save", HTTPClient.METHOD_PUT,
 		JSON.stringify(build_envelope(record)),
 		func(result: int, code: int, _body: PackedByteArray) -> void:

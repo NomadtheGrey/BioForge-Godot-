@@ -157,9 +157,31 @@ var _chips: Dictionary = {}
 var _collapse_button: Button
 var _health_now := 100.0
 var _stamina_now := 100.0
+# Adam 2026-12-23 HUD-in-the-way pass: notifications
+# pop up then quietly retire; touch seats belong to
+# touch/small screens, not the desktop picture.
+var _status_left := 0.0
+# Quiet furniture (Adam 2026-12-23, option A; B MENU
+# fold stays in the pocket): grips/close badges are
+# edit-mode only, the controls hint retires itself,
+# vitals are slim wordless bars, the zone line is
+# place + day/time, the tracker rests at one line.
+const CONTROLS_HINT_SECONDS := 60.0
+var _controls_left := CONTROLS_HINT_SECONDS
+var _touch_seen := false
+var _prompt_text := ""
+var _shield_held := false
 
 
 func _ready() -> void:
+	# Title lives on the start screen, not in play.
+	($Title as Label).visible = false
+	# Vitals: colour carries it — slim bars, no words
+	# standing over them (tooltips keep the names).
+	($Vitals/HealthLabel as Label).visible = false
+	($Vitals/StaminaLabel as Label).visible = false
+	_health_bar.tooltip_text = "Health"
+	_stamina_bar.tooltip_text = "Stamina"
 	# One dress for every button (hud_style.gd): scene
 	# children now, panels main adds later on entry.
 	for child: Node in get_children():
@@ -675,32 +697,53 @@ func _ready() -> void:
 	add_child(_tool_readout)
 	# Left Hand tile (batch 4): tap cycles owned pieces
 	# forward — the touch path for CTRL+wheel. The tile
-	# names the held piece and its state word.
+	# names the held piece and its state word. It sits
+	# BESIDE the toolbar as one more tile in the row
+	# (Adam 2026-12-23), not alone bottom-left; exact
+	# seat is _size_furniture's, with the bar.
 	_left_hand_button = Button.new()
-	_left_hand_button.text = "LEFT HAND — empty"
+	_left_hand_button.text = "LEFT HAND"
 	_left_hand_button.icon = BioForgeHudIcons.icon(
 		"hand", Color(0.62, 0.70, 0.80))
 	_left_hand_button.expand_icon = true
+	# Same face-over-caption grammar as the tool tiles:
+	# the hand is one tile among equals (Adam
+	# 2026-12-23), not a wide labelled slab.
+	_left_hand_button.icon_alignment = \
+		HORIZONTAL_ALIGNMENT_CENTER
+	_left_hand_button.vertical_icon_alignment = \
+		VERTICAL_ALIGNMENT_TOP
+	_left_hand_button.alignment = \
+		HORIZONTAL_ALIGNMENT_CENTER
 	_left_hand_button.tooltip_text = ""
+	_left_hand_button.clip_text = true
+	_left_hand_button.text_overrun_behavior = \
+		TextServer.OVERRUN_TRIM_ELLIPSIS
 	BioForgeHudStyle.dress(_left_hand_button,
 		Color(0.45, 0.55, 0.68))
+	_left_hand_button.anchor_left = 0.5
+	_left_hand_button.anchor_right = 0.5
 	_left_hand_button.anchor_top = 1.0
 	_left_hand_button.anchor_bottom = 1.0
-	_left_hand_button.offset_left = 24.0
-	_left_hand_button.offset_right = 324.0
-	_left_hand_button.offset_top = -220.0
-	_left_hand_button.offset_bottom = -156.0
-	_left_hand_button.add_theme_font_size_override("font_size", 16)
+	_left_hand_button.offset_left = -436.0
+	_left_hand_button.offset_right = -348.0
+	_left_hand_button.offset_top = -118.0
+	_left_hand_button.offset_bottom = -50.0
+	_left_hand_button.add_theme_font_size_override("font_size", 12)
+	_left_hand_button.add_theme_constant_override(
+		"icon_max_width", 38)
 	_left_hand_badge = Label.new()
 	_left_hand_badge.horizontal_alignment = \
 		HORIZONTAL_ALIGNMENT_CENTER
 	_left_hand_badge.add_theme_font_size_override("font_size", 12)
+	# Top-left, clear of the caption: bottom-right sat
+	# on the caption's last letter at tile width.
 	_left_hand_badge.set_anchors_preset(
-		Control.PRESET_BOTTOM_RIGHT)
-	_left_hand_badge.offset_left = -36.0
-	_left_hand_badge.offset_right = -4.0
-	_left_hand_badge.offset_top = -24.0
-	_left_hand_badge.offset_bottom = -4.0
+		Control.PRESET_TOP_LEFT)
+	_left_hand_badge.offset_left = 4.0
+	_left_hand_badge.offset_right = 36.0
+	_left_hand_badge.offset_top = 4.0
+	_left_hand_badge.offset_bottom = 24.0
 	_left_hand_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_left_hand_badge.visible = false
 	_left_hand_button.add_child(_left_hand_badge)
@@ -835,12 +878,19 @@ func set_left_hand(text: String, shield_held: bool,
 		held_kind: String = "", badge_count: int = -1,
 		descriptor: String = "", grafted: bool = false,
 		lodestone: bool = false) -> void:
-	# Caption is the held piece alone — the full
-	# "LEFT HAND —" prefix squeezed the face out of
-	# the tile; the descriptor carries the full label.
-	_left_hand_button.text = text.trim_prefix(
-		"LEFT HAND — ") if not text.ends_with("empty") \
-		else text
+	# Caption is one tile word, like the tools' GLOVE /
+	# TROWEL: the tile is exactly a tool tile's size
+	# now (Adam 2026-12-23), so the held piece's full
+	# name lives in the descriptor, not squeezed here.
+	if text.ends_with("empty"):
+		_left_hand_button.text = "LEFT HAND"
+	elif shield_held:
+		_left_hand_button.text = "SHIELD"
+	elif held_kind == "lantern":
+		_left_hand_button.text = "LAMP"
+	else:
+		_left_hand_button.text = text.trim_prefix(
+			"LEFT HAND — ").to_upper()
 	_left_hand_button.tooltip_text = ""
 	_hand_descriptor = descriptor
 	# Cycling the hand flashes its descriptor (web) —
@@ -850,7 +900,8 @@ func set_left_hand(text: String, shield_held: bool,
 		_flash_descriptor_hand()
 	_hand_seen = true
 	_hand_last_text = text
-	_brace_button.visible = shield_held
+	_shield_held = shield_held
+	_refresh_touch_seats()
 	_set_badge(_left_hand_badge, badge_count)
 	_graft_dot.visible = grafted
 	_lodestone_dot.visible = lodestone
@@ -948,11 +999,39 @@ func show_toast(text: String) -> void:
 
 func set_status(text: String) -> void:
 	_status.text = text
+	# Pop up, then quietly go away (Adam 2026-12-23,
+	# harvest line): a notification is news, not
+	# furniture. Empty text retires it at once.
+	_status_left = 5.5 if not text.is_empty() else 0.0
+	_status.modulate.a = 1.0
+	_status.visible = _panel_is_shown("notifications") \
+		and _status_left > 0.0
 	_cap_top_labels()
 
 
+## Zone line at rest: place + coords + day/time (and
+## a called/warded mark). The identifier sentence
+## teaches once in How, not standing in play.
+static func quiet_zone_text(text: String) -> String:
+	var keep: Array[String] = []
+	var parts := text.split(" · ")
+	for i in range(parts.size()):
+		var part := String(parts[i]).strip_edges()
+		if i == 0 or (part.begins_with("Zone ") \
+				and part.length() > 5 \
+				and (part.substr(5, 1).is_valid_int() \
+					or part.substr(5, 1) == "-")) \
+				or part.begins_with("Day ") \
+				or part.begins_with("Depth ") \
+				or part.contains("country here is") \
+				or (part.contains(":") \
+					and part.length() <= 5):
+			keep.append(part)
+	return " · ".join(keep)
+
+
 func set_zone_label(text: String) -> void:
-	_zone_label.text = text
+	_zone_label.text = quiet_zone_text(text)
 	_cap_top_labels()
 	_refresh_chip_texts()
 
@@ -967,9 +1046,11 @@ func set_vitals(health: float, stamina: float) -> void:
 
 ## Doorway prompt text, or "" to hide prompt + USE button.
 func set_prompt(text: String) -> void:
+	_prompt_text = text
 	_prompt.text = text
 	_prompt.visible = not text.is_empty()
-	_use_button.visible = not text.is_empty()
+	_size_prompt_and_readout()
+	_refresh_touch_seats()
 
 
 ## Render the tool bar, web tile parity: the drawn
@@ -1028,6 +1109,9 @@ func set_tools(
 			int(badges.get(index, -1)))
 		_tool_dots[index].visible = active
 	_tool_readout.text = readout
+	if _tool_bar != null and _left_hand_button != null:
+		_size_hotbar_row()
+	_size_prompt_and_readout()
 	# Selection flash (web): a NEW active tool speaks
 	# for ~3 s. The first render stays quiet.
 	if _active_tool_index >= 0 \
@@ -1119,6 +1203,9 @@ func set_pouch(title: String, lines: Array) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and not _touch_seen:
+		_touch_seen = true
+		_refresh_touch_seats()
 	# A grip drag owns its pointer: the same finger
 	# must not also swing the camera (touch parity).
 	if not _drag_id.is_empty():
@@ -1162,6 +1249,10 @@ func _on_use_button_pressed() -> void:
 ## older HUD.
 func set_panel_visible(panel_id: String, shown: bool) -> void:
 	_panel_shown[panel_id] = shown
+	if panel_id == "controls" and shown:
+		# Re-asking for the hint earns it a fresh minute.
+		_controls_left = CONTROLS_HINT_SECONDS
+		($ControlsHint as Label).modulate.a = 1.0
 	_refresh_furniture_visibility()
 
 ## Session seats hide behind the start screen (slice 9):
@@ -1262,21 +1353,63 @@ func reset_layout() -> void:
 	_refresh_furniture_visibility()
 
 
-## Small-screen shape: phone widths, and short
-## landscape phones whose height is the squeeze.
+## Small-screen shape: phone widths, short landscape
+## phones whose height is the squeeze, and ANY
+## portrait shape. Portrait must key off aspect, not
+## pixel width: stretch=expand keeps the 1152-wide
+## canvas in portrait and grows the height, so a
+## phone/tablet held tall never trips a width check
+## and used to wear the full desktop rail (Adam
+## 2026-12-23: worse on phone/tablet).
 static func is_small_screen(viewport_size: Vector2) -> bool:
-	return viewport_size.x < 820.0 \
+	return viewport_size.y > viewport_size.x \
+		or viewport_size.x < 820.0 \
 		or viewport_size.y < 520.0
 
 
+## Right-rail metrics, CSS-clamp style (Adam
+## 2026-12-23: "this sure feels like a CSS job"):
+## width/seat are viewport fractions with floors and
+## caps, never one fixed 160x48 slab. Desktop rail
+## tightens to ~144 wide, 38 seats; portrait rests
+## as the MENU chip and its expanded stack is capped
+## at 36% of the width with thumb-height seats.
+## Numbers DRAFT for Adam's eye.
+static func rail_metrics(viewport_size: Vector2) -> Dictionary:
+	var portrait := viewport_size.y > viewport_size.x
+	if is_small_screen(viewport_size):
+		return {
+			"width": clampf(viewport_size.x
+				* (0.36 if portrait else 0.20),
+				132.0, 176.0),
+			"seat": 44.0,
+			"gap": 4.0,
+			"margin": 12.0,
+			"top": 64.0,
+			"font": 14,
+		}
+	return {
+		"width": clampf(viewport_size.x * 0.125,
+			136.0, 152.0),
+		"seat": clampf(viewport_size.y * 0.056,
+			36.0, 42.0),
+		"gap": 6.0,
+		"margin": 16.0,
+		"top": 16.0,
+		"font": 14,
+	}
+
+
 ## The zone label's right bound: clear of the session
-## column (160 wide + margins + gap) on desktop; on
+## column (rail width + margin + gap) on desktop; on
 ## small screens the session rests as a chip ABOVE the
 ## zone line, so the label may use the full width.
 static func zone_label_max_right(viewport_size: Vector2) -> float:
 	if is_small_screen(viewport_size):
 		return viewport_size.x - 24.0
-	return viewport_size.x - 196.0
+	var rail := rail_metrics(viewport_size)
+	return viewport_size.x - float(rail["width"]) \
+		- float(rail["margin"]) - 12.0
 
 
 func _build_descriptor() -> void:
@@ -1616,9 +1749,11 @@ func _refresh_furniture_visibility() -> void:
 		and not (small and _expanded_chip != "vitals")
 	_zone_label.visible = _panel_is_shown("zone") \
 		and not (small and _expanded_chip != "zone")
-	_status.visible = _panel_is_shown("notifications")
+	_status.visible = _panel_is_shown("notifications") \
+		and _status_left > 0.0
+	_refresh_touch_seats()
 	$ControlsHint.visible = _panel_is_shown("controls") \
-		and not small
+		and not small and _controls_left > 0.0
 	$Crosshair.visible = _panel_is_shown("reticle")
 	var hotbar_shown := _panel_is_shown("hotbar")
 	_tool_bar.visible = hotbar_shown
@@ -1640,12 +1775,12 @@ func _refresh_furniture_visibility() -> void:
 	var session_off := _layout.offset_of("session", orientation)
 	var tracker_off := _layout.offset_of("tracker", orientation)
 	var vitals_chip := _chips["vitals"] as Button
-	vitals_chip.position = Vector2(24, 138) + vitals_off
+	vitals_chip.position = Vector2(24, 96) + vitals_off
 	vitals_chip.size = Vector2(196, 44)
 	vitals_chip.visible = small and _panel_is_shown("vitals") \
 		and _expanded_chip != "vitals"
 	var zone_chip := _chips["zone"] as Button
-	zone_chip.position = Vector2(24, 64) + zone_off
+	zone_chip.position = Vector2(24, 16) + zone_off
 	zone_chip.size = Vector2(
 		minf(320.0, _viewport_size.x - 170.0), 44)
 	zone_chip.visible = small and _panel_is_shown("zone") \
@@ -1653,7 +1788,13 @@ func _refresh_furniture_visibility() -> void:
 	var session_chip := _chips["session"] as Button
 	session_chip.anchor_left = 1.0
 	session_chip.anchor_right = 1.0
-	session_chip.offset_left = -122.0 + session_off.x
+	# Chip widths are viewport fractions with caps
+	# (CSS clamp), so a tall tablet and a narrow phone
+	# each get a chip in proportion, not one fixed slab.
+	var session_chip_w := clampf(
+		_viewport_size.x * 0.28, 104.0, 132.0)
+	session_chip.offset_left = -12.0 - session_chip_w \
+		+ session_off.x
 	session_chip.offset_right = -12.0 + session_off.x
 	session_chip.offset_top = 12.0 + session_off.y
 	session_chip.offset_bottom = 56.0 + session_off.y
@@ -1663,12 +1804,77 @@ func _refresh_furniture_visibility() -> void:
 	var tracker_chip := _chips["tracker"] as Button
 	tracker_chip.anchor_left = 1.0
 	tracker_chip.anchor_right = 1.0
-	tracker_chip.offset_left = -242.0 + tracker_off.x
+	var tracker_chip_w := clampf(
+		_viewport_size.x * 0.52, 190.0, 230.0)
+	tracker_chip.offset_left = -12.0 - tracker_chip_w \
+		+ tracker_off.x
 	tracker_chip.offset_right = -12.0 + tracker_off.x
 	tracker_chip.offset_top = 116.0 + tracker_off.y
 	tracker_chip.offset_bottom = 160.0 + tracker_off.y
 	_refresh_chip_texts()
 	_refresh_descriptor()
+
+
+## Touch seats (MOVE / JUMP / USE / BRACE) show on
+## small screens, mobile builds, or once a real touch
+## lands — never as desktop furniture (Adam
+## 2026-12-23: "Move and Use don't need to be there
+## at all"; phone keeps its own controls).
+func touch_controls_wanted() -> bool:
+	return _touch_seen or is_small_screen(_viewport_size) \
+		or OS.has_feature("mobile") \
+		or OS.has_feature("web_android") \
+		or OS.has_feature("web_ios")
+
+
+func _refresh_touch_seats() -> void:
+	if _move_button == null or _use_button == null:
+		return
+	var wanted := touch_controls_wanted()
+	_move_button.visible = wanted
+	_jump_button.visible = wanted
+	_use_button.visible = wanted \
+		and not _prompt_text.is_empty()
+	if _brace_button != null:
+		_brace_button.visible = wanted and _shield_held
+
+
+## Prompt + tool readout hug their words (Adam
+## 2026-12-23: neither bar needs to be that wide).
+## Caps keep long lines honest with ellipsis.
+func _size_prompt_and_readout() -> void:
+	if _prompt == null or _tool_readout == null:
+		return
+	var small := is_small_screen(_viewport_size)
+	var w := _viewport_size.x
+	var hotbar_off: Vector2 = _applied_offsets.get(
+		"hotbar", Vector2.ZERO)
+	_prompt.add_theme_font_size_override("font_size",
+		16 if small else 20)
+	var prompt_w := clampf(
+		_label_text_width(_prompt, 16 if small else 20)
+			+ 36.0,
+		120.0, minf(460.0, w - 24.0))
+	if small:
+		_prompt.offset_left = -w / 2.0 + 12.0
+		_prompt.offset_right = _prompt.offset_left + prompt_w
+	else:
+		_prompt.offset_left = -prompt_w / 2.0
+		_prompt.offset_right = prompt_w / 2.0
+	_tool_readout.add_theme_font_size_override("font_size",
+		13 if small else 16)
+	var readout_w := clampf(
+		_label_text_width(_tool_readout,
+			13 if small else 16) + 32.0,
+		110.0, minf(420.0, w - 24.0))
+	# Readout centers over the tools, not the whole
+	# hand+tools row.
+	var bar_center := hotbar_off.x
+	if _tool_bar != null:
+		bar_center = (_tool_bar.offset_left
+			+ _tool_bar.offset_right) / 2.0
+	_tool_readout.offset_left = bar_center - readout_w / 2.0
+	_tool_readout.offset_right = bar_center + readout_w / 2.0
 
 
 func _refresh_tracker_visibility() -> void:
@@ -1719,7 +1925,7 @@ func _cap_top_labels() -> void:
 	var zone_off: Vector2 = _applied_offsets.get(
 		"zone", Vector2.ZERO)
 	_zone_label.offset_left = 24.0 + zone_off.x
-	_zone_label.offset_top = 62.0 + zone_off.y
+	_zone_label.offset_top = 16.0 + zone_off.y
 	_zone_label.offset_bottom = _zone_label.offset_top + 38.0
 	_zone_label.offset_right = _zone_label.offset_left \
 		+ clampf(_label_text_width(_zone_label,
@@ -1730,7 +1936,7 @@ func _cap_top_labels() -> void:
 	var status_off: Vector2 = _applied_offsets.get(
 		"notifications", Vector2.ZERO)
 	_status.offset_left = 24.0 + status_off.x
-	_status.offset_top = 102.0 + status_off.y
+	_status.offset_top = 56.0 + status_off.y
 	_status.offset_bottom = _status.offset_top + 36.0
 	_status.offset_right = _status.offset_left \
 		+ clampf(_label_text_width(_status,
@@ -1739,10 +1945,8 @@ func _cap_top_labels() -> void:
 				- _status.offset_left))
 	_status.add_theme_font_size_override("font_size",
 		13 if small else 15)
-	var title := $Title as Label
-	title.offset_right = minf(title.offset_right, max_right)
-	title.add_theme_font_size_override("font_size",
-		28 if small else 40)
+	# Title is start-screen furniture (quiet pass);
+	# nothing to cap in play.
 
 
 ## Text width at a font size (ellipsis labels report
@@ -1755,55 +1959,95 @@ func _label_text_width(label: Label, font_size: int) -> float:
 		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 
 
+## Rail door label at the rail's current width: full
+## "OPTIONS [O]" when it fits, bare "OPTIONS" when
+## narrow. The full words live in metadata so widening
+## restores them; an outside rename (NEWS count) is
+## adopted, never overwritten by a stale memory.
+func _rail_label(button: Button, narrow: bool) -> void:
+	var full := String(button.get_meta(
+		"rail_label", button.text))
+	var short := full.get_slice(" [", 0)
+	if button.text != full and button.text != short:
+		full = button.text
+		short = full.get_slice(" [", 0)
+	button.set_meta("rail_label", full)
+	button.text = short if narrow else full
+
+
+## Size the Left Hand + visible-tools row as one
+## centred group. Locked tools are hidden, so the
+## bar is only as wide as the tiles actually awake:
+## reserving all seven seats left the hand stranded
+## far left of the two early tiles it belongs beside
+## (Adam 2026-12-23). Returns the tool tile size.
+func _size_hotbar_row() -> Vector2:
+	var small := is_small_screen(_viewport_size)
+	var w := _viewport_size.x
+	var hotbar_off: Vector2 = _applied_offsets.get(
+		"hotbar", Vector2.ZERO)
+	var visible_tools := 0
+	for button: Button in _tool_buttons:
+		if button.visible:
+			visible_tools += 1
+	visible_tools = maxi(visible_tools, 1)
+	var tile_w := 88.0
+	var tile_h := 68.0
+	if small:
+		# The hand counts as one more tile in the
+		# division, so every seat in the row — hand
+		# included — comes out the same width.
+		var gaps := float(visible_tools - 1) * 6.0
+		tile_w = clampf(
+			(w - 16.0 - 8.0 - gaps)
+				/ float(visible_tools + 1), 36.0, 72.0)
+		tile_h = 56.0
+	# Adam 2026-12-23: Left Hand about the same size
+	# as the other tiles — exactly the same, both
+	# ways, at every screen size.
+	var hand_w := tile_w
+	for button: Button in _tool_buttons:
+		button.custom_minimum_size = Vector2(tile_w, tile_h)
+	var bar_w := tile_w * float(visible_tools) \
+		+ float(visible_tools - 1) * 6.0
+	var row_w := hand_w + 8.0 + bar_w
+	var row_top := (-150.0 if small else -118.0) \
+		+ hotbar_off.y
+	_left_hand_button.offset_left = -row_w / 2.0 \
+		+ hotbar_off.x
+	_left_hand_button.offset_right = \
+		_left_hand_button.offset_left + hand_w
+	_left_hand_button.offset_top = row_top
+	_left_hand_button.offset_bottom = row_top + tile_h
+	_left_hand_button.add_theme_font_size_override(
+		"font_size", 9 if small else 12)
+	_tool_bar.offset_left = _left_hand_button.offset_right \
+		+ 8.0
+	_tool_bar.offset_right = _tool_bar.offset_left + bar_w
+	_tool_bar.offset_top = row_top
+	_tool_bar.offset_bottom = row_top + tile_h
+	_tool_readout.offset_top = (-186.0 if small else -152.0) \
+		+ hotbar_off.y
+	_tool_readout.offset_bottom = (-156.0 if small else -122.0) \
+		+ hotbar_off.y
+	return Vector2(tile_w, tile_h)
+
+
 func _size_furniture() -> void:
 	var small := is_small_screen(_viewport_size)
 	var w := _viewport_size.x
 	var h := _viewport_size.y
-	var hotbar_off: Vector2 = _applied_offsets.get(
-		"hotbar", Vector2.ZERO)
-	# Tool tiles: desktop 88s; small screens divide
-	# the width seven ways, never below a thumb (44).
-	var tile_w := 88.0
-	var tile_h := 68.0
-	if small:
-		tile_w = clampf((w - 16.0 - 36.0) / 7.0, 44.0, 72.0)
-		tile_h = 56.0
+	var tile := _size_hotbar_row()
 	for index in range(_tool_buttons.size()):
-		_tool_buttons[index].custom_minimum_size = \
-			Vector2(tile_w, tile_h)
 		_tool_captions[index].add_theme_font_size_override(
 			"font_size", 9 if small else 12)
-		_tool_captions[index].offset_left = -tile_w / 2.0
-		_tool_captions[index].offset_right = tile_w / 2.0
+		_tool_captions[index].offset_left = -tile.x / 2.0
+		_tool_captions[index].offset_right = tile.x / 2.0
 		# Touch tiles wear icon + key (web); the badge
 		# needs the caption's room on small screens.
 		_tool_captions[index].text = str(index + 1) if small \
 			else str(index + 1) + " " \
 				+ String(TOOL_TILES[index][1])
-	var bar_w := tile_w * 7.0 + 36.0
-	_tool_bar.offset_left = -bar_w / 2.0 + hotbar_off.x
-	_tool_bar.offset_right = bar_w / 2.0 + hotbar_off.x
-	_tool_bar.offset_top = (-150.0 if small else -118.0) \
-		+ hotbar_off.y
-	_tool_bar.offset_bottom = (-94.0 if small else -50.0) \
-		+ hotbar_off.y
-	var readout_w := minf(700.0, w - 24.0)
-	_tool_readout.offset_left = -readout_w / 2.0 + hotbar_off.x
-	_tool_readout.offset_right = readout_w / 2.0 + hotbar_off.x
-	_tool_readout.offset_top = (-186.0 if small else -152.0) \
-		+ hotbar_off.y
-	_tool_readout.offset_bottom = (-156.0 if small else -122.0) \
-		+ hotbar_off.y
-	_tool_readout.add_theme_font_size_override("font_size",
-		13 if small else 16)
-	_left_hand_button.offset_right = _left_hand_button.offset_left \
-		+ (216.0 if small else 300.0)
-	# Small: the hand rides above the descriptor so
-	# the readout never covers the tile it describes.
-	_left_hand_button.offset_top = (-348.0 if small else -220.0) \
-		+ hotbar_off.y
-	_left_hand_button.offset_bottom = (-284.0 if small else -156.0) \
-		+ hotbar_off.y
 	# Descriptor + prompt + stance stack above the bar.
 	var desc_w := minf(600.0, w - 24.0)
 	if small:
@@ -1815,13 +2059,7 @@ func _size_furniture() -> void:
 		_descriptor.offset_right = desc_w / 2.0
 	_descriptor.offset_top = -284.0 if small else -340.0
 	_descriptor.offset_bottom = -164.0 if small else -238.0
-	var prompt_w := minf(600.0, w - 24.0)
-	if small:
-		_prompt.offset_left = -w / 2.0 + 252.0
-		_prompt.offset_right = w / 2.0 - 12.0
-	else:
-		_prompt.offset_left = -prompt_w / 2.0
-		_prompt.offset_right = prompt_w / 2.0
+	_size_prompt_and_readout()
 	_prompt.offset_top = -356.0 if small else -186.0
 	_prompt.offset_bottom = -324.0 if small else -154.0
 	_stance_button.offset_top = -360.0 if small else -232.0
@@ -1862,9 +2100,16 @@ func _size_furniture() -> void:
 		_brace_button.offset_right = -210.0
 		_brace_button.offset_top = -276.0
 		_brace_button.offset_bottom = -212.0
-	# Session/quick-nav stack: desktop column as built;
-	# small screens a narrower column under the MENU
-	# chip, each group keeping its drag offset.
+	# Session/quick-nav stack: one right rail sized by
+	# rail_metrics (CSS clamp fractions), each group
+	# keeping its drag offset. Narrow rails drop the
+	# [key] hint like a CSS media query hides <kbd> —
+	# the door word itself never shrinks away.
+	var rail := rail_metrics(_viewport_size)
+	var rail_w := float(rail["width"])
+	var rail_seat := float(rail["seat"])
+	var rail_step := rail_seat + float(rail["gap"])
+	var rail_right := -float(rail["margin"])
 	var stack: Array = []
 	for button: Button in _quicknav_buttons:
 		stack.append([button, "quicknav"])
@@ -1874,31 +2119,29 @@ func _size_furniture() -> void:
 		var button: Button = stack[seat][0]
 		var off: Vector2 = _applied_offsets.get(
 			String(stack[seat][1]), Vector2.ZERO)
-		if small:
-			button.offset_left = -160.0 + off.x
-			button.offset_right = -12.0 + off.x
-			button.offset_top = 64.0 + float(seat) * 48.0 + off.y
-			button.offset_bottom = button.offset_top + 44.0
-			button.add_theme_font_size_override("font_size", 15)
-		else:
-			button.offset_left = -184.0 + off.x
-			button.offset_right = -24.0 + off.x
-			button.offset_top = 24.0 + float(seat) * 50.0 + off.y
-			button.offset_bottom = button.offset_top + 44.0
-			button.add_theme_font_size_override("font_size", 18)
+		button.offset_left = rail_right - rail_w + off.x
+		button.offset_right = rail_right + off.x
+		button.offset_top = float(rail["top"]) \
+			+ float(seat) * rail_step + off.y
+		button.offset_bottom = button.offset_top + rail_seat
+		button.add_theme_font_size_override(
+			"font_size", int(rail["font"]))
+		button.add_theme_constant_override(
+			"icon_max_width", 22 if rail_w < 142.0 else 26)
+		_rail_label(button, rail_w < 142.0)
 	# Vitals indented clear of its drag grip.
 	var vitals_off: Vector2 = _applied_offsets.get(
 		"vitals", Vector2.ZERO)
 	$Vitals.offset_left = 36.0 + vitals_off.x
 	$Vitals.offset_right = $Vitals.offset_left \
 		+ (220.0 if small else 272.0)
-	$Vitals.offset_top = 138.0 + vitals_off.y
-	$Vitals.offset_bottom = 224.0 + vitals_off.y
-	# Vitals bars shrink with the card on small screens.
+	$Vitals.offset_top = 96.0 + vitals_off.y
+	$Vitals.offset_bottom = 132.0 + vitals_off.y
+	# Slim wordless bars; width shrinks on small screens.
 	_health_bar.custom_minimum_size = Vector2(
-		196.0 if small else 260.0, 18)
+		196.0 if small else 260.0, 10)
 	_stamina_bar.custom_minimum_size = Vector2(
-		196.0 if small else 260.0, 18)
+		196.0 if small else 260.0, 10)
 	# Pouch + tracker cards fit the width they have.
 	var pouch_off: Vector2 = _applied_offsets.get(
 		"pouch", Vector2.ZERO)
@@ -1928,8 +2171,11 @@ func _size_furniture() -> void:
 		tracker.offset_top = 428.0 + tracker_off.y
 	# Natural height; the compacted stack leaves it
 	# clear of the hotbar on short windows.
-	tracker.offset_bottom = tracker.offset_top \
-		+ (140.0 if small else 118.0)
+	# One line at rest; full card only while expanded
+	# (hover/tap/change flash in the quest panel).
+	var tracker_h := (140.0 if small else 118.0) \
+		if quest_panel.tracker_expanded() else 64.0
+	tracker.offset_bottom = tracker.offset_top + tracker_h
 	# Blueprint/carry bars fit small widths.
 	var banner_w := minf(660.0, w - 24.0)
 	_blueprint_bar.offset_left = -banner_w / 2.0
@@ -1962,6 +2208,26 @@ func _size_furniture() -> void:
 		maxf(160.0, banner_w - 170.0), 48)
 
 
+## A direct HUD child's rect in the viewport size
+## this responsive pass is sizing for. Measuring the
+## live global rect instead mixes coordinate systems
+## whenever apply_responsive is driven for a shape
+## other than the current window (tests, rotation
+## previews): a centred 480-wide row looked stranded
+## in a 1152-wide window and healed itself off the
+## portrait screen it actually fitted.
+func _viewport_rect(control: Control) -> Rect2:
+	var left := control.anchor_left * _viewport_size.x \
+		+ control.offset_left
+	var right := control.anchor_right * _viewport_size.x \
+		+ control.offset_right
+	var top := control.anchor_top * _viewport_size.y \
+		+ control.offset_top
+	var bottom := control.anchor_bottom * _viewport_size.y \
+		+ control.offset_bottom
+	return Rect2(left, top, right - left, bottom - top)
+
+
 ## Reachability heal, once per resize tick per panel
 ## (web HudPanel): a stranded panel nudges back to
 ## 56 px visible. Zero-size rects (hidden, chipped)
@@ -1983,7 +2249,7 @@ func _heal_furniture() -> void:
 		if not primary.visible:
 			continue
 		var nudge := BioForgeHudLayout.heal_nudge(
-			primary.get_global_rect(), _viewport_size)
+			_viewport_rect(primary), _viewport_size)
 		if nudge == Vector2.ZERO:
 			continue
 		_healed_at_tick[panel_id] = _resize_tick
@@ -1993,7 +2259,38 @@ func _heal_furniture() -> void:
 		_apply_layout_offsets()
 
 
+## Grip/close badges show only while arranging:
+## Alt held, a drag under way, or the pointer near
+## the panel's corner (touch tap-near reveals too).
+static func grip_wanted(shown: bool, arranging: bool,
+		pointer: Vector2, rect: Rect2) -> bool:
+	if not shown:
+		return false
+	if arranging:
+		return true
+	return pointer.distance_to(rect.position) <= 56.0 \
+		or pointer.distance_to(
+			Vector2(rect.position.x + rect.size.x,
+				rect.position.y)) <= 56.0
+
+
 func _process(delta: float) -> void:
+	# Controls hint teaches, then retires (How keeps
+	# the full list; Options re-asking revives it).
+	if _controls_left > 0.0:
+		_controls_left -= delta
+		var hint := $ControlsHint as Label
+		hint.modulate.a = clampf(
+			_controls_left / 5.0, 0.0, 1.0)
+		if _controls_left <= 0.0:
+			hint.visible = false
+	# Notification fade: full voice, then quiet exit.
+	if _status_left > 0.0:
+		_status_left -= delta
+		_status.modulate.a = clampf(
+			_status_left / 1.5, 0.0, 1.0)
+		if _status_left <= 0.0:
+			_status.visible = false
 	# Hand-sensation toast fade (Adam 2026-12-21).
 	if _toast_left > 0.0 and _toast_label != null:
 		_toast_left -= delta
@@ -2014,8 +2311,13 @@ func _process(delta: float) -> void:
 			_refresh_descriptor()
 	# Tracker card/chip follow quest state live.
 	_refresh_tracker_visibility()
-	# Grips + close badges ride their panel's corner;
-	# a hidden or zero-size panel shows neither.
+	# Grips + close badges ride their panel's corner
+	# in edit mode only — at rest they were ~10 extra
+	# badges shouting over the country (quiet pass).
+	var arranging := Input.is_key_pressed(KEY_ALT) \
+		or not _drag_id.is_empty()
+	var pointer: Vector2 = get_viewport() \
+		.get_mouse_position()
 	for panel_id: String in _drag_groups:
 		var group: Dictionary = _drag_groups[panel_id]
 		var members: Array = group["members"]
@@ -2028,8 +2330,9 @@ func _process(delta: float) -> void:
 		var rect := primary.get_global_rect()
 		var shown := primary.visible and rect.size.x > 0.0 \
 			and rect.size.y > 0.0
-		grip.visible = shown
-		if shown:
+		grip.visible = grip_wanted(shown, arranging,
+			pointer, rect)
+		if grip.visible:
 			# Badges sit OUTSIDE the corner where the
 			# screen allows — a grip over the panel's
 			# first word is a blindfold, not a handle.
@@ -2039,8 +2342,8 @@ func _process(delta: float) -> void:
 				clampf(rect.position.y - 14.0, 2.0,
 					_viewport_size.y - 30.0))
 		if close_button != null:
-			close_button.visible = shown
-			if shown:
+			close_button.visible = grip.visible
+			if close_button.visible:
 				close_button.position = Vector2(
 					clampf(rect.position.x + rect.size.x
 						+ 2.0, 2.0, _viewport_size.x - 30.0),

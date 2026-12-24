@@ -23,17 +23,17 @@ extends RefCounted
 ## outside the spawn zone.
 
 const FLORA_CENSUS: Array[Dictionary] = [
-	{"id": "lantern_fern", "count": 2, "biomes": ["*"]},
-	{"id": "bell_bloom", "count": 2, "biomes": ["meadow", "wetland", "precursor"]},
-	{"id": "petal_mill", "count": 2, "biomes": ["meadow", "fungal", "rootwood", "living"]},
-	{"id": "sap_weaver", "count": 1, "biomes": ["fungal", "ember", "rootwood", "precursor"]},
-	{"id": "snap_trap", "count": 1, "biomes": ["wetland", "fungal"]},
+	{"id": "lantern_fern", "count": 2, "base_weight": 0.28, "near": 1.8, "far": 0.25, "hazardous": false, "biomes": ["*"]},
+	{"id": "bell_bloom", "count": 2, "base_weight": 0.22, "near": 1.2, "far": 0.8, "hazardous": false, "biomes": ["meadow", "wetland", "precursor"]},
+	{"id": "petal_mill", "count": 2, "base_weight": 0.20, "near": 0.9, "far": 1.15, "hazardous": false, "biomes": ["meadow", "fungal", "rootwood", "living"]},
+	{"id": "sap_weaver", "count": 1, "base_weight": 0.18, "near": 0.6, "far": 1.4, "hazardous": false, "biomes": ["fungal", "ember", "rootwood", "precursor"]},
+	{"id": "snap_trap", "count": 1, "base_weight": 0.12, "near": 0.03, "far": 2.4, "hazardous": true, "biomes": ["wetland", "fungal"]},
 ]
 
 const FAUNA_CENSUS: Array[Dictionary] = [
-	{"id": "soft_puff", "count": 2, "biomes": ["meadow", "wetland", "rootwood", "living"], "speed": 1.7, "jitter": 0.1},
-	{"id": "burrow_mouse", "count": 2, "biomes": ["*"], "speed": 1.85, "jitter": 0.15},
-	{"id": "chitin_stalker", "count": 1, "biomes": ["ember", "fungal"], "speed": 2.4, "jitter": 0.0},
+	{"id": "soft_puff", "count": 2, "base_weight": 0.45, "near": 1.6, "far": 0.35, "speed": 1.7, "jitter": 0.1, "health": 40, "biomes": ["meadow", "wetland", "rootwood", "living"]},
+	{"id": "burrow_mouse", "count": 2, "base_weight": 0.35, "near": 1.0, "far": 1.0, "speed": 1.85, "jitter": 0.15, "health": 30, "biomes": ["*"]},
+	{"id": "chitin_stalker", "count": 1, "base_weight": 0.20, "near": 0.03, "far": 2.6, "speed": 2.4, "jitter": 0.0, "health": 120, "biomes": ["ember", "fungal"]},
 ]
 
 # Hybrid signature flora per secondary family (worldGen.ts
