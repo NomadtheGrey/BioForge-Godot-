@@ -291,9 +291,9 @@ func _ready() -> void:
 	hud.set_session_visible(true)
 	hud.apply_responsive(Vector2(1152, 648))
 	var options_door: Button = hud._session_buttons[1]
-	_check("door word is plain, no key hint in box",
-		options_door.text == "OPTIONS"
-		and options_door.icon == null
+	_check("door word wears icon and key hint",
+		options_door.text == "OPTIONS [O]"
+		and options_door.icon != null
 		and options_door.tooltip_text.contains("[O]"),
 		options_door.text)
 	var box_h := hud._rail_box.offset_bottom \
@@ -455,13 +455,21 @@ func _ready() -> void:
 		if button.visible:
 			doors_visible += 1
 	_check("one box, sketch order, all eight words stand",
-		left_words == ["POUCH", "FORGE", "SAVE",
-			"OPTIONS", "CODEX"]
-		and right_words == ["HOW", "QUESTS", "ONLINE"]
+		left_words == ["POUCH [I]", "FORGE [B]",
+			"SAVE [F5]", "OPTIONS [O]", "CODEX [C]"]
+		and right_words == ["HOW [?]", "QUESTS [Q]",
+			"ONLINE"]
 		and doors_visible == 8
 		and hud._rail_box.visible
 		and hud._session_buttons.size() == 4,
 		str(left_words) + " | " + str(right_words))
+	var doors_dressed := true
+	for button: Button in hud._rail_doors:
+		if button.icon == null:
+			doors_dressed = false
+	_check("every door wears an icon, keys honest",
+		doors_dressed
+		and hud._rail_doors[7].text == "ONLINE")
 	# Words sit inside the box rect, columns apart.
 	var inside := true
 	for button: Button in hud._rail_doors:

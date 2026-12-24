@@ -235,6 +235,27 @@ static func _draw(img: Image, face: String, c: Color) -> void:
 				Vector2(52, 52), Vector2(74, 62),
 				Vector2(74, 76), Vector2(34, 76)]), c)
 			_seg(img, Vector2(34, 76), Vector2(74, 76), 8.0, dark)
+		"question": # HOW door — a plain question mark
+			_arc(img, Vector2(48, 38), 17.0, 11.0,
+				PI * 0.95, TAU * 1.08, c)
+			_seg(img, Vector2(63, 46), Vector2(48, 58),
+				11.0, c)
+			_disc(img, Vector2(48, 76), 6.5, light)
+		"scroll": # QUESTS door — a rolled list
+			_rrect(img, Rect2(28, 20, 40, 56), 6.0, c)
+			_seg(img, Vector2(36, 36), Vector2(60, 36),
+				6.0, dark)
+			_seg(img, Vector2(36, 48), Vector2(60, 48),
+				6.0, dark)
+			_seg(img, Vector2(36, 60), Vector2(52, 60),
+				6.0, dark)
+		"people": # ONLINE door — two heads, presence
+			_disc(img, Vector2(36, 38), 13.0, c)
+			_disc(img, Vector2(62, 38), 13.0, light)
+			_arc(img, Vector2(36, 78), 17.0, 11.0,
+				PI, TAU, c)
+			_arc(img, Vector2(62, 78), 17.0, 11.0,
+				PI, TAU, light)
 		"box": # Generic structure/storage row face
 			_rrect(img, Rect2(22, 30, 52, 46), 7.0, c)
 			_seg(img, Vector2(22, 46), Vector2(74, 46), 6.0, dark)
