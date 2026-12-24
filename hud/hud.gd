@@ -47,6 +47,8 @@ signal blueprint_selected(item_id: String)
 signal carry_cancelled
 signal save_requested
 signal options_requested
+## Kept for main.gd wiring; the live doors themselves
+## seat on the start screen (one-box rail, 2026-12-23).
 signal live_requested(section: String)
 ## A panel's close badge: hide it (restorable from
 ## Options). Main persists the choice in settings.
@@ -111,8 +113,15 @@ var _stance_button: Button
 var _radar_label: Label
 var _tool_bar: HBoxContainer
 var _session_buttons: Array[Button] = []
-var _news_button: Button
 var _quicknav_buttons: Array[Button] = []
+# One-box rail (Adam's sketch 2026-12-23, correcting
+# the MENU fold): ONE panel box on the right, doors
+# as plain words in two columns inside it —
+# Pouch|How, Forge|Quests, Save|Online, Options,
+# Codex. Not stacked separate boxes. News/Feedback/
+# Credits/Donate live on the start screen, not here.
+var _rail_box: Panel
+var _rail_doors: Array[Button] = []
 var _tool_badges: Array[Label] = []
 var _tool_dots: Array[Label] = []
 var _left_hand_badge: Label
@@ -161,8 +170,8 @@ var _stamina_now := 100.0
 # pop up then quietly retire; touch seats belong to
 # touch/small screens, not the desktop picture.
 var _status_left := 0.0
-# Quiet furniture (Adam 2026-12-23, option A; B MENU
-# fold stays in the pocket): grips/close badges are
+# Quiet furniture (Adam 2026-12-23, option A; the
+# one-box rail landed the same evening): grips/close badges are
 # edit-mode only, the controls hint retires itself,
 # vitals are slim wordless bars, the zone line is
 # place + day/time, the tracker rests at one line.
@@ -303,7 +312,7 @@ func _ready() -> void:
 	pouch_button.icon = BioForgeHudIcons.icon(
 		"backpack", Color(0.40, 0.95, 0.60))
 	pouch_button.expand_icon = true
-	pouch_button.tooltip_text = "Your pouch — everything you carry"
+	pouch_button.tooltip_text = "Your pouch — everything you carry [I]"
 	BioForgeHudStyle.dress(pouch_button, Color(0.20, 0.80, 0.45))
 	pouch_button.anchor_left = 1.0
 	pouch_button.anchor_right = 1.0
@@ -323,7 +332,7 @@ func _ready() -> void:
 	forge_button.icon = BioForgeHudIcons.icon(
 		"hammer", Color(0.40, 0.85, 1.0))
 	forge_button.expand_icon = true
-	forge_button.tooltip_text = "The Bio-Forge — grow gear and structures"
+	forge_button.tooltip_text = "The Bio-Forge — grow gear and structures [B]"
 	BioForgeHudStyle.dress(forge_button, Color(0.20, 0.70, 0.95))
 	forge_button.anchor_left = 1.0
 	forge_button.anchor_right = 1.0
@@ -344,7 +353,7 @@ func _ready() -> void:
 	save_button.icon = BioForgeHudIcons.icon(
 		"save", Color(0.75, 0.85, 0.95))
 	save_button.expand_icon = true
-	save_button.tooltip_text = "Save this world now"
+	save_button.tooltip_text = "Save this world now [F5]"
 	BioForgeHudStyle.dress(save_button, Color(0.50, 0.65, 0.80))
 	save_button.anchor_left = 1.0
 	save_button.anchor_right = 1.0
@@ -362,7 +371,7 @@ func _ready() -> void:
 	options_button.icon = BioForgeHudIcons.icon(
 		"gear", Color(0.80, 0.85, 0.95))
 	options_button.expand_icon = true
-	options_button.tooltip_text = "Panels, sound, and settings"
+	options_button.tooltip_text = "Panels, sound, and settings [O]"
 	BioForgeHudStyle.dress(options_button, Color(0.55, 0.60, 0.75))
 	options_button.anchor_left = 1.0
 	options_button.anchor_right = 1.0
@@ -383,7 +392,7 @@ func _ready() -> void:
 	codex_button.icon = BioForgeHudIcons.icon(
 		"book", Color(0.45, 0.90, 1.0))
 	codex_button.expand_icon = true
-	codex_button.tooltip_text = "The Codex — life you know, by hand and by scanner"
+	codex_button.tooltip_text = "The Codex — life you know, by hand and by scanner [C]"
 	BioForgeHudStyle.dress(codex_button, Color(0.20, 0.65, 0.85))
 	codex_button.anchor_left = 1.0
 	codex_button.anchor_right = 1.0
@@ -395,13 +404,14 @@ func _ready() -> void:
 	codex_button.pressed.connect(func() -> void:
 		codex_toggled.emit())
 	add_child(codex_button)
-	_session_buttons.append(codex_button)
+	# Door-box word (left column).
+	_quicknav_buttons.append(codex_button)
 	# How-to seat (parity landing 1): tutorial walk +
 	# controls + game info, touch and desktop ([?]).
 	var how_button := Button.new()
 	how_button.text = "HOW [?]"
 	how_button.icon = BioForgeHudIcons.icon(
-		"book", Color(0.55, 1.0, 0.65))
+		"question", Color(0.55, 1.0, 0.65))
 	how_button.expand_icon = true
 	how_button.tooltip_text = "How to Play — tutorial, controls, game info"
 	BioForgeHudStyle.dress(how_button, Color(0.20, 0.75, 0.40))
@@ -420,9 +430,9 @@ func _ready() -> void:
 	var quest_button := Button.new()
 	quest_button.text = "QUESTS [Q]"
 	quest_button.icon = BioForgeHudIcons.icon(
-		"book", Color(1.0, 0.85, 0.45))
+		"scroll", Color(1.0, 0.85, 0.45))
 	quest_button.expand_icon = true
-	quest_button.tooltip_text = "Quests — the making chain"
+	quest_button.tooltip_text = "Quests — the making chain [Q]"
 	BioForgeHudStyle.dress(quest_button, Color(0.85, 0.60, 0.20))
 	quest_button.anchor_left = 1.0
 	quest_button.anchor_right = 1.0
@@ -434,12 +444,13 @@ func _ready() -> void:
 	quest_button.pressed.connect(func() -> void:
 		quest_toggled.emit())
 	add_child(quest_button)
-	_session_buttons.append(quest_button)
+	# Door-box word (right column).
+	_quicknav_buttons.append(quest_button)
 	# Online seat (parity landing 5): presence host/join.
 	var online_button := Button.new()
 	online_button.text = "ONLINE"
 	online_button.icon = BioForgeHudIcons.icon(
-		"book", Color(0.55, 0.95, 1.0))
+		"people", Color(0.55, 0.95, 1.0))
 	online_button.expand_icon = true
 	online_button.tooltip_text = "Online — host or join, presence"
 	BioForgeHudStyle.dress(online_button, Color(0.25, 0.55, 0.90))
@@ -454,39 +465,44 @@ func _ready() -> void:
 		online_toggled.emit())
 	add_child(online_button)
 	_session_buttons.append(online_button)
-	# Live doors (parity landing): NEWS / FEEDBACK /
-	# CREDITS / DONATE down the left stack, plain words,
-	# touch-sized. NEWS carries the unread count.
-	var live_rows: Array = [
-		["news", "NEWS", Color(0.35, 0.75, 0.95),
-			"News — word from the grower"],
-		["feedback", "FEEDBACK", Color(0.65, 0.50, 0.95),
-			"Feedback — tell the grower"],
-		["credits", "CREDITS", Color(0.40, 0.85, 0.80),
-			"Credits — who grew this"],
-		["donate", "DONATE", Color(0.95, 0.50, 0.60),
-			"Donate — support BioForge"],
-	]
-	var live_y := 258.0
-	for row: Array in live_rows:
-		var live_button := Button.new()
-		live_button.text = String(row[1])
-		live_button.tooltip_text = String(row[3])
-		BioForgeHudStyle.dress(live_button, row[2])
-		live_button.offset_left = 24.0
-		live_button.offset_right = 184.0
-		live_button.offset_top = live_y
-		live_button.offset_bottom = live_y + 38.0
-		live_button.add_theme_font_size_override(
-			"font_size", 16)
-		var section := String(row[0])
-		live_button.pressed.connect(func() -> void:
-			live_requested.emit(section))
-		add_child(live_button)
-		_session_buttons.append(live_button)
-		if section == "news":
-			_news_button = live_button
-		live_y += 42.0
+	# One-box rail (Adam's sketch 2026-12-23): the
+	# pouch-online bits on ONE HUD element — one panel
+	# box, two columns of door words, each wearing
+	# its icon and key command (Adam 2026-12-23:
+	# "We can still have the key commands and icon,
+	# i didn't draw those"):
+	#   POUCH   HOW
+	#   FORGE   QUESTS
+	#   SAVE    ONLINE
+	#   OPTIONS
+	#   CODEX
+	# News/Feedback/Credits/Donate are NOT here: they
+	# live on the start screen (Adam: "lives somewhere
+	# else i think" — checked, he is right).
+	_rail_box = Panel.new()
+	_rail_box.name = "DoorBox"
+	_rail_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rail_box.add_theme_stylebox_override("panel",
+		BioForgeHudStyle.glass_box(Color(0.35, 0.55, 0.80)))
+	_rail_box.anchor_left = 1.0
+	_rail_box.anchor_right = 1.0
+	add_child(_rail_box)
+	# The box stands BEHIND its words.
+	move_child(_rail_box, pouch_button.get_index())
+	var left_column: Array[Button] = [pouch_button,
+		forge_button, save_button, options_button,
+		codex_button]
+	var right_column: Array[Button] = [how_button,
+		quest_button, online_button]
+	for column in range(2):
+		var doors := left_column if column == 0 \
+			else right_column
+		for row in range(doors.size()):
+			var door := doors[row]
+			door.set_meta("rail_col", column)
+			door.set_meta("rail_row", row)
+			_rail_doors.append(door)
+			_dress_door_word(door)
 	forge_panel = BioForgeForgePanel.new()
 	add_child(forge_panel)
 	base_panel = BioForgeBasePanel.new()
@@ -1248,6 +1264,11 @@ func _on_use_button_pressed() -> void:
 ## ignored — a newer build's panel must not crash an
 ## older HUD.
 func set_panel_visible(panel_id: String, shown: bool) -> void:
+	# Quick Nav folded into the door box (one-box
+	# sketch); an older save's hidden quicknav must
+	# not strand the whole box invisible.
+	if panel_id == "quicknav":
+		return
 	_panel_shown[panel_id] = shown
 	if panel_id == "controls" and shown:
 		# Re-asking for the hint earns it a fresh minute.
@@ -1255,17 +1276,19 @@ func set_panel_visible(panel_id: String, shown: bool) -> void:
 		($ControlsHint as Label).modulate.a = 1.0
 	_refresh_furniture_visibility()
 
-## Session seats hide behind the start screen (slice 9):
-## no SAVE before a world is attached.
+## The door box hides behind the start screen
+## (slice 9): no SAVE before a world is attached.
 func set_session_visible(shown: bool) -> void:
 	_session_shown = shown
 	_refresh_furniture_visibility()
 
-## The NEWS seat's unread dot, as a count in plain words.
-func set_news_unread(count: int) -> void:
-	if _news_button != null:
-		_news_button.text = "NEWS" if count <= 0 \
-			else "NEWS (" + str(count) + " new)"
+
+## News lives on the start screen now (Adam
+## 2026-12-23, one-box rail): its unread count seats
+## there, so in play this is a documented no-op and
+## main.gd's wiring stays untouched.
+func set_news_unread(_count: int) -> void:
+	pass
 
 
 ## Panels main adds after _ready (start screen, options)
@@ -1367,33 +1390,31 @@ static func is_small_screen(viewport_size: Vector2) -> bool:
 		or viewport_size.y < 520.0
 
 
-## Right-rail metrics, CSS-clamp style (Adam
-## 2026-12-23: "this sure feels like a CSS job"):
-## width/seat are viewport fractions with floors and
-## caps, never one fixed 160x48 slab. Desktop rail
-## tightens to ~144 wide, 38 seats; portrait rests
-## as the MENU chip and its expanded stack is capped
-## at 36% of the width with thumb-height seats.
-## Numbers DRAFT for Adam's eye.
+## Door-box metrics, CSS-clamp style (Adam
+## 2026-12-23: "this sure feels like a CSS job", then
+## the one-box sketch): the box is two word columns
+## wide and five rows tall, sized as viewport
+## fractions with floors and caps. Desktop rows are
+## word-height; small screens keep thumb-height rows
+## and the box rests behind the MENU chip until
+## expanded. Numbers DRAFT for Adam's eye.
 static func rail_metrics(viewport_size: Vector2) -> Dictionary:
-	var portrait := viewport_size.y > viewport_size.x
 	if is_small_screen(viewport_size):
 		return {
-			"width": clampf(viewport_size.x
-				* (0.36 if portrait else 0.20),
-				132.0, 176.0),
+			"width": clampf(viewport_size.x * 0.68,
+				272.0, 320.0),
 			"seat": 44.0,
-			"gap": 4.0,
+			"gap": 2.0,
 			"margin": 12.0,
 			"top": 64.0,
-			"font": 14,
+			"font": 15,
 		}
 	return {
-		"width": clampf(viewport_size.x * 0.125,
-			136.0, 152.0),
-		"seat": clampf(viewport_size.y * 0.056,
-			36.0, 42.0),
-		"gap": 6.0,
+		"width": clampf(viewport_size.x * 0.25,
+			264.0, 288.0),
+		"seat": clampf(viewport_size.y * 0.052,
+			30.0, 36.0),
+		"gap": 2.0,
 		"margin": 16.0,
 		"top": 16.0,
 		"font": 14,
@@ -1615,16 +1636,15 @@ func _register_furniture() -> void:
 		[$ControlsHint], true)
 	_register_group("hotbar", "Tool Hotbar & Left Hand",
 		[_tool_bar, _tool_readout, _left_hand_button], true)
-	var session_members: Array = []
-	for button: Button in _session_buttons:
+	# The door box is ONE piece of furniture: box and
+	# its eight words drag, hide, and heal together.
+	# (Quick Nav folded into it with the sketch; the
+	# old "quicknav" panel id aliases here.)
+	var session_members: Array = [_rail_box]
+	for button: Button in _rail_doors:
 		session_members.append(button)
-	_register_group("session", "Session Bar",
+	_register_group("session", "Door Box",
 		session_members, true)
-	var quicknav_members: Array = []
-	for button: Button in _quicknav_buttons:
-		quicknav_members.append(button)
-	_register_group("quicknav", "Quick Nav",
-		quicknav_members, true)
 	_register_group("tracker", "Mini-Quest Tracker",
 		[quest_panel.tracker_card()], false)
 	_register_group("radar", "Radar / Minimap",
@@ -1760,12 +1780,16 @@ func _refresh_furniture_visibility() -> void:
 	_tool_readout.visible = hotbar_shown
 	_left_hand_button.visible = hotbar_shown
 	var stack_open := not small or _expanded_chip == "session"
-	for button: Button in _session_buttons:
-		button.visible = _panel_is_shown("session") \
-			and _session_shown and stack_open
-	for button: Button in _quicknav_buttons:
-		button.visible = _panel_is_shown("quicknav") \
-			and stack_open
+	# One box, two columns: box and words stand or
+	# rest together. Desktop always stands; small
+	# screens rest behind the MENU chip and expand
+	# to this same box.
+	var box_shown := _panel_is_shown("session") \
+		and _session_shown and stack_open
+	if _rail_box != null:
+		_rail_box.visible = box_shown
+	for button: Button in _rail_doors:
+		button.visible = box_shown
 	if not _panel_is_shown("radar"):
 		minimap_panel.visible = false
 	_refresh_tracker_visibility()
@@ -1798,9 +1822,8 @@ func _refresh_furniture_visibility() -> void:
 	session_chip.offset_right = -12.0 + session_off.x
 	session_chip.offset_top = 12.0 + session_off.y
 	session_chip.offset_bottom = 56.0 + session_off.y
-	session_chip.visible = small and stack_open == false \
-		and (_panel_is_shown("session") \
-			or _panel_is_shown("quicknav"))
+	session_chip.visible = small and not stack_open \
+		and _panel_is_shown("session")
 	var tracker_chip := _chips["tracker"] as Button
 	tracker_chip.anchor_left = 1.0
 	tracker_chip.anchor_right = 1.0
@@ -1885,8 +1908,12 @@ func _refresh_tracker_visibility() -> void:
 		and _panel_is_shown("tracker")
 	quest_panel.tracker_card().visible = wanted \
 		and not (small and _expanded_chip != "tracker")
+	# The expanded door box occupies the tracker
+	# chip's corner; the chip stands down while the
+	# box stands, and returns when it folds.
 	(_chips["tracker"] as Button).visible = small and wanted \
-		and _expanded_chip != "tracker"
+		and _expanded_chip != "tracker" \
+		and _expanded_chip != "session"
 
 
 func _on_root_resized() -> void:
@@ -1959,20 +1986,45 @@ func _label_text_width(label: Label, font_size: int) -> float:
 		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 
 
-## Rail door label at the rail's current width: full
-## "OPTIONS [O]" when it fits, bare "OPTIONS" when
-## narrow. The full words live in metadata so widening
-## restores them; an outside rename (NEWS count) is
-## adopted, never overwritten by a stale memory.
-func _rail_label(button: Button, narrow: bool) -> void:
-	var full := String(button.get_meta(
-		"rail_label", button.text))
-	var short := full.get_slice(" [", 0)
-	if button.text != full and button.text != short:
-		full = button.text
-		short = full.get_slice(" [", 0)
-	button.set_meta("rail_label", full)
-	button.text = short if narrow else full
+## A door word inside the one box: no box of its own
+## (Adam's sketch — words in one panel, not stacked
+## buttons), left-aligned like handwriting in a
+## column, wearing its icon and key command (Adam
+## 2026-12-23: he just didn't draw those). Hover/
+## press still light the word's
+## own ground so the thumb knows where it stands.
+## The accent colour dress() gave the door survives
+## as the word's colour.
+func _dress_door_word(door: Button) -> void:
+	door.expand_icon = false
+	# Button has no icon cap here, so the face itself
+	# is shrunk to word height (96px source -> 18px).
+	if door.icon != null:
+		var face := door.icon.get_image()
+		face.resize(18, 18, Image.INTERPOLATE_LANCZOS)
+		door.icon = ImageTexture.create_from_image(face)
+	door.add_theme_constant_override("h_separation", 6)
+	door.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var clear := StyleBoxFlat.new()
+	clear.bg_color = Color(0, 0, 0, 0)
+	clear.content_margin_left = 8.0
+	clear.content_margin_right = 4.0
+	clear.content_margin_top = 2.0
+	clear.content_margin_bottom = 2.0
+	door.add_theme_stylebox_override("normal", clear)
+	var hover := clear.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.16, 0.26, 0.36, 0.85)
+	hover.set_corner_radius_all(6)
+	door.add_theme_stylebox_override("hover", hover)
+	var pressed := clear.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.10, 0.34, 0.40, 0.95)
+	pressed.set_corner_radius_all(6)
+	door.add_theme_stylebox_override("pressed", pressed)
+	var focus := clear.duplicate() as StyleBoxFlat
+	focus.border_color = Color(0.25, 0.85, 0.95, 0.55)
+	focus.set_border_width_all(1)
+	focus.set_corner_radius_all(6)
+	door.add_theme_stylebox_override("focus", focus)
 
 
 ## Size the Left Hand + visible-tools row as one
@@ -2100,35 +2152,41 @@ func _size_furniture() -> void:
 		_brace_button.offset_right = -210.0
 		_brace_button.offset_top = -276.0
 		_brace_button.offset_bottom = -212.0
-	# Session/quick-nav stack: one right rail sized by
-	# rail_metrics (CSS clamp fractions), each group
-	# keeping its drag offset. Narrow rails drop the
-	# [key] hint like a CSS media query hides <kbd> —
-	# the door word itself never shrinks away.
+	# The door box: one panel, two columns of words,
+	# sized by rail_metrics (CSS clamp fractions) and
+	# keeping its drag offset. Five rows tall where
+	# the old stack stood twelve seats — the freed
+	# real estate Adam sketched it for.
 	var rail := rail_metrics(_viewport_size)
 	var rail_w := float(rail["width"])
 	var rail_seat := float(rail["seat"])
-	var rail_step := rail_seat + float(rail["gap"])
-	var rail_right := -float(rail["margin"])
-	var stack: Array = []
-	for button: Button in _quicknav_buttons:
-		stack.append([button, "quicknav"])
-	for button: Button in _session_buttons:
-		stack.append([button, "session"])
-	for seat in range(stack.size()):
-		var button: Button = stack[seat][0]
-		var off: Vector2 = _applied_offsets.get(
-			String(stack[seat][1]), Vector2.ZERO)
-		button.offset_left = rail_right - rail_w + off.x
-		button.offset_right = rail_right + off.x
-		button.offset_top = float(rail["top"]) \
-			+ float(seat) * rail_step + off.y
+	var rail_gap := float(rail["gap"])
+	var box_pad := 10.0
+	var col_gap := 8.0
+	var box_off: Vector2 = _applied_offsets.get(
+		"session", Vector2.ZERO)
+	var box_right := -float(rail["margin"]) + box_off.x
+	var box_left := box_right - rail_w
+	var box_top := float(rail["top"]) + box_off.y
+	var box_h := box_pad * 2.0 + rail_seat * 5.0 \
+		+ rail_gap * 4.0
+	if _rail_box != null:
+		_rail_box.offset_left = box_left
+		_rail_box.offset_right = box_right
+		_rail_box.offset_top = box_top
+		_rail_box.offset_bottom = box_top + box_h
+	var col_w := (rail_w - box_pad * 2.0 - col_gap) / 2.0
+	for button: Button in _rail_doors:
+		var col := int(button.get_meta("rail_col", 0))
+		var row := int(button.get_meta("rail_row", 0))
+		button.offset_left = box_left + box_pad \
+			+ float(col) * (col_w + col_gap)
+		button.offset_right = button.offset_left + col_w
+		button.offset_top = box_top + box_pad \
+			+ float(row) * (rail_seat + rail_gap)
 		button.offset_bottom = button.offset_top + rail_seat
 		button.add_theme_font_size_override(
 			"font_size", int(rail["font"]))
-		button.add_theme_constant_override(
-			"icon_max_width", 22 if rail_w < 142.0 else 26)
-		_rail_label(button, rail_w < 142.0)
 	# Vitals indented clear of its drag grip.
 	var vitals_off: Vector2 = _applied_offsets.get(
 		"vitals", Vector2.ZERO)
@@ -2243,10 +2301,15 @@ func _heal_furniture() -> void:
 				== _resize_tick:
 			continue
 		var members: Array = _drag_groups[panel_id]["members"]
-		if members.is_empty():
-			continue
-		var primary := members[0] as Control
-		if not primary.visible:
+		# First VISIBLE member carries the group: the
+		# session group's MENU seat stands while its
+		# doors fold, and vice versa on small screens.
+		var primary: Control = null
+		for member: Control in members:
+			if member.visible:
+				primary = member
+				break
+		if primary == null:
 			continue
 		var nudge := BioForgeHudLayout.heal_nudge(
 			_viewport_rect(primary), _viewport_size)
@@ -2323,10 +2386,16 @@ func _process(delta: float) -> void:
 		var members: Array = group["members"]
 		var grip := group["grip"] as Button
 		var close_button := group["close"] as Button
-		if members.is_empty():
+		var primary: Control = null
+		for member: Control in members:
+			if member.visible:
+				primary = member
+				break
+		if primary == null:
 			grip.visible = false
+			if close_button != null:
+				close_button.visible = false
 			continue
-		var primary := members[0] as Control
 		var rect := primary.get_global_rect()
 		var shown := primary.visible and rect.size.x > 0.0 \
 			and rect.size.y > 0.0
@@ -2361,8 +2430,7 @@ func _process(delta: float) -> void:
 			"zone":
 				primary = _zone_label
 			"session":
-				primary = _quicknav_buttons[0] \
-					if not _quicknav_buttons.is_empty() else null
+				primary = _rail_box
 			"tracker":
 				primary = quest_panel.tracker_card()
 		if primary != null and primary.visible:

@@ -45,6 +45,12 @@ const PLAYER_COLORS: Array[String] = [
 ]
 const RECONNECT_SECONDS := 3.0
 const MOVE_SECONDS := 0.1
+## Debug HUD peer ping (Adam 2026-12-23): only while
+## the panel stands, so normal play sends nothing.
+## The relay never echoes the sender, so the round
+## trip is peer to peer: debug_ping out, the first
+## debug_pong back is the number.
+const PING_SECONDS := 2.0
 
 var local_name: String = "Explorer"
 var peer_id: String = ""
@@ -65,6 +71,9 @@ var _socket: WebSocketPeer = null
 var _want_connected := false
 var _reconnect_accum := 0.0
 var _send_accum := 0.0
+var ping_enabled := false
+var last_peer_ping_ms := -1.0
+var _ping_accum := PING_SECONDS
 var _avatars: Dictionary = {}
 var _names: Dictionary = {}
 var _seen_ids: Dictionary = {}
@@ -209,6 +218,12 @@ func _process(delta: float) -> void:
 			_connect_socket()
 	if not connected:
 		return
+	if ping_enabled and peer_count() > 0:
+		_ping_accum += delta
+		if _ping_accum >= PING_SECONDS:
+			_ping_accum = 0.0
+			broadcast("debug_ping",
+				{"t": Time.get_ticks_msec()})
 	_send_accum += delta
 	if _send_accum < MOVE_SECONDS:
 		return
@@ -348,6 +363,21 @@ func _handle_text(text: String) -> void:
 				float(payload.get("damage", 0.0)),
 				float(payload.get("x", 0.0)),
 				float(payload.get("z", 0.0)))
+		"debug_ping":
+			# Answer whoever asked, addressed back to
+			# them; web peers ignore the unknown type.
+			broadcast("debug_pong", {
+				"t": int(payload.get("t", 0)),
+				"targetId": sender_id,
+			})
+		"debug_pong":
+			if String(payload.get("targetId", "")) \
+					!= peer_id:
+				return
+			var sent := int(payload.get("t", 0))
+			if sent > 0:
+				last_peer_ping_ms = float(
+					Time.get_ticks_msec() - sent)
 		"zone_request":
 			if is_host:
 				sync_event.emit(type, payload, sender_name)

@@ -113,6 +113,11 @@ var _equipment := BioForgeEquipment.new()
 # brow no longer own private OmniLights — they are
 # pool sources, as the web always had them.
 var _light_pool := BioForgeLightPool.new()
+# Focused beam half of the Left Hand lamp (Adam
+# 2026-12-23: glow plus beam, both). The glow stays
+# a pool source; the beam is a spot aimed at the
+# look, tightening when braced (player/lantern_beam.gd).
+var _lantern_beam := BioForgeLanternBeam.new()
 var _glyph_markers: Node3D
 var _glyph_key := ""
 var _charge_rings: Array[MeshInstance3D] = []
@@ -155,6 +160,9 @@ var _asks_day := -1
 var _asks_space := ""
 var _scar_choice_pending := false
 var _presence := BioForgePresence.new()
+# Debug HUD (Adam 2026-12-23): F3, hidden at rest,
+# FPS / ping / counters while it stands.
+var _debug_hud := BioForgeDebugHud.new()
 # Parity fidelity: first-person gauntlet/Left Hand
 # viewmodel, camera-riding; main syncs tool, held piece,
 # menus, and use thrusts (player/viewmodel.gd).
@@ -189,6 +197,7 @@ func _ready() -> void:
 	_weather.setup(_player.camera(), _sky)
 	add_child(_light_pool)
 	_light_pool.setup(_world)
+	add_child(_lantern_beam)
 	_player.vitals_changed.connect(_hud.set_vitals)
 	_player.zone_changed.connect(_on_player_zone_changed)
 	_player.died.connect(_respawn_at_refuge)
@@ -232,6 +241,9 @@ func _ready() -> void:
 	_presence.peer_gone.connect(func(peer_name: String) -> void:
 		_hud.set_status(peer_name + " left."))
 	add_child(_presence)
+	_hud.add_child(_debug_hud)
+	_debug_hud.toggled.connect(func(open: bool) -> void:
+		_presence.ping_enabled = open)
 	_hud.pouch_toggled.connect(func(open: bool) -> void:
 		if open:
 			_hud.tutorial_panel.note_fact("openPouch"))
@@ -367,6 +379,19 @@ func _process(delta: float) -> void:
 	if _started and _minimap_accum >= 0.25:
 		_minimap_accum = 0.0
 		_hud.set_minimap(_minimap_snapshot())
+	if _debug_hud.visible:
+		_debug_hud.context = {
+			"pos": _player.global_position,
+			"zone": _zone_coords,
+			"day": "Day " + str(int(floor(
+				_world.world_day_float())) + 1)
+				+ " · " + BioForgeSky.clock_text(
+					_sky.phase),
+			"seed": _world.world_seed,
+			"peers": _presence.peer_count(),
+			"peer_ping_ms": _presence.last_peer_ping_ms,
+			"room": _presence.room_code,
+		}
 	_presence.local_position = _player.global_position
 	_presence.local_yaw = _player.facing_angle()
 	_presence.local_tool = _tools.active_tool
@@ -471,6 +496,7 @@ func _process(delta: float) -> void:
 			_hud.set_status("Striker — the shot lands on the "
 				+ species_name + ".")
 	_feed_light_pool()
+	_step_lantern_beam(delta)
 	# The world's clock (web HUD day/night row): Day is the
 	# wall-clock age, the dial is the sun's phase. Refreshed on
 	# the same once-a-second tick the web panel recomputes on.
@@ -715,6 +741,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key.pressed and not key.echo and not typing \
 				and key.keycode == KEY_F5:
 			_manual_save()
+			get_viewport().set_input_as_handled()
+		# F3: the little debug HUD (FPS, ping, counters).
+		if key.pressed and not key.echo and not typing \
+				and key.keycode == KEY_F3:
+			_debug_hud.toggle()
 			get_viewport().set_input_as_handled()
 		if key.pressed and not key.echo and not typing \
 				and key.keycode == KEY_O:
@@ -3530,6 +3561,21 @@ func _feed_light_pool() -> void:
 			"gesture": "none",
 		})
 	_light_pool.feed_extra(sources, _player.global_position)
+
+## The beam half of the lamp: seated at the left
+## hand (a scootch left and below the eye, so the
+## cone's heart lands where the look lands without
+## the source sitting inside the camera), aimed
+## along the look. Braced focuses it — same posture
+## that throws the glow forward.
+func _step_lantern_beam(delta: float) -> void:
+	var camera := _player.camera()
+	var basis := camera.global_transform.basis
+	var origin := camera.global_position \
+		- basis.x * 0.28 - basis.y * 0.18
+	_lantern_beam.step(delta,
+		_started and _equipment.lamp_lit(),
+		_equipment.raised, origin, -basis.z)
 
 func _now_ms() -> int:
 	return int(Time.get_unix_time_from_system() * 1000.0)

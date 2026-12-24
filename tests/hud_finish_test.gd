@@ -278,30 +278,29 @@ func _ready() -> void:
 		and not (hud._chips["vitals"] as Button).visible
 		and hud._tool_buttons[0].custom_minimum_size
 			== Vector2(88, 68))
-	# --- Adam 2026-12-23: right rail tightened,
-	# portrait scaling (CSS-clamp metrics) ---
+	# --- Adam 2026-12-23: one-box rail (sketch) ---
+	# One panel box, two columns of plain words; the
+	# box is wider than the old rail but five rows
+	# tall where twelve seats stood.
 	var rail := BioForgeHud.rail_metrics(Vector2(1152, 648))
-	_check("desktop rail narrower/shorter than 160x48 slab",
-		float(rail["width"]) < 160.0
+	_check("door box metrics: two columns, word rows",
+		float(rail["width"]) > 200.0
 		and float(rail["seat"]) < 44.0
 		and float(rail["margin"]) < 24.0,
 		str(rail))
+	hud.set_session_visible(true)
 	hud.apply_responsive(Vector2(1152, 648))
 	var options_door: Button = hud._session_buttons[1]
-	_check("rail door wears tightened metrics",
-		options_door.offset_right - options_door.offset_left
-			< 160.0
-		and options_door.offset_bottom
-			- options_door.offset_top < 44.0
-		and options_door.text == "OPTIONS [O]",
+	_check("door word wears icon and key hint",
+		options_door.text == "OPTIONS [O]"
+		and options_door.icon != null
+		and options_door.tooltip_text.contains("[O]"),
 		options_door.text)
-	hud.apply_responsive(Vector2(1024, 600))
-	_check("narrow rail drops key hint, keeps door word",
-		options_door.text == "OPTIONS", options_door.text)
-	hud.apply_responsive(Vector2(1280, 720))
-	_check("widening restores key hint",
-		options_door.text == "OPTIONS [O]",
-		options_door.text)
+	var box_h := hud._rail_box.offset_bottom \
+		- hud._rail_box.offset_top
+	_check("box stands five rows, not twelve seats",
+		box_h < 220.0 and hud._rail_box.visible,
+		str(box_h))
 	# Portrait keys off aspect: a tall tablet (and the
 	# expand-stretch portrait canvas) rests as chips,
 	# never the full desktop rail.
@@ -318,9 +317,12 @@ func _ready() -> void:
 	hud.toggle_chip("session")
 	var expanded_w := options_door.offset_right \
 		- options_door.offset_left
-	_check("expanded portrait rail capped, thumb seats",
+	_check("expanded portrait box capped, thumb rows",
 		options_door.visible
-		and expanded_w <= 480.0 * 0.38
+		and hud._rail_box.visible
+		and (hud._rail_box.offset_right
+			- hud._rail_box.offset_left) <= 480.0 * 0.68
+		and expanded_w < 200.0
 		and options_door.offset_bottom
 			- options_door.offset_top >= 44.0,
 		str(expanded_w))
@@ -435,6 +437,82 @@ func _ready() -> void:
 		and hud.quest_panel.tracker_expanded())
 	hud.quest_panel._tracker_hover = false
 	hud.quest_panel._apply_tracker_text()
+	# --- Adam 2026-12-23: one box, two columns ---
+	# Sketch order: left Pouch Forge Save Options
+	# Codex; right How Quests Online. No MENU seat,
+	# no live doors (news lives on the start screen).
+	hud.apply_responsive(Vector2(1280, 720))
+	hud.set_session_visible(true)
+	var left_words: Array[String] = []
+	var right_words: Array[String] = []
+	for button: Button in hud._rail_doors:
+		if int(button.get_meta("rail_col", 0)) == 0:
+			left_words.append(button.text)
+		else:
+			right_words.append(button.text)
+	var doors_visible := 0
+	for button: Button in hud._rail_doors:
+		if button.visible:
+			doors_visible += 1
+	_check("one box, sketch order, all eight words stand",
+		left_words == ["POUCH [I]", "FORGE [B]",
+			"SAVE [F5]", "OPTIONS [O]", "CODEX [C]"]
+		and right_words == ["HOW [?]", "QUESTS [Q]",
+			"ONLINE"]
+		and doors_visible == 8
+		and hud._rail_box.visible
+		and hud._session_buttons.size() == 4,
+		str(left_words) + " | " + str(right_words))
+	var doors_dressed := true
+	for button: Button in hud._rail_doors:
+		if button.icon == null:
+			doors_dressed = false
+	_check("every door wears an icon, keys honest",
+		doors_dressed
+		and hud._rail_doors[7].text == "ONLINE")
+	# Words sit inside the box rect, columns apart.
+	var inside := true
+	for button: Button in hud._rail_doors:
+		if button.offset_left < hud._rail_box.offset_left \
+				or button.offset_right \
+					> hud._rail_box.offset_right \
+				or button.offset_top \
+					< hud._rail_box.offset_top \
+				or button.offset_bottom \
+					> hud._rail_box.offset_bottom:
+			inside = false
+	_check("every word inside the one box", inside)
+	hud.set_news_unread(2)
+	_check("news unread is a no-op in play",
+		hud._rail_doors.size() == 8
+		and doors_visible == 8)
+	# Choosing a door works from the box (Options
+	# opens its panel; close it again for the frame).
+	options_door.pressed.emit()
+	_check("door word still opens its panel",
+		main._options_panel.visible)
+	main._options_panel.close()
+	# Small screens: MENU chip rests, expanded opens
+	# this same one-box panel, no double MENU.
+	hud.apply_responsive(Vector2(480, 800))
+	_check("portrait box rests behind MENU chip",
+		not hud._rail_box.visible
+		and (hud._chips["session"] as Button).visible
+		and not options_door.visible)
+	hud.toggle_chip("session")
+	doors_visible = 0
+	for button: Button in hud._rail_doors:
+		if button.visible:
+			doors_visible += 1
+	_check("portrait chip opens the one box",
+		doors_visible == 8
+		and hud._rail_box.visible,
+		"doors " + str(doors_visible))
+	hud.toggle_chip("session")
+	hud.apply_responsive(Vector2(1280, 720))
+	_check("desktop return stands the box again",
+		hud._rail_box.visible
+		and options_door.visible)
 
 	print("HUD FINISH TEST: ", _checks - _failures.size(),
 		"/", _checks, " passed")
