@@ -308,7 +308,7 @@ func _ready() -> void:
 	_pouch_lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_pouch_lines)
 	var pouch_button := Button.new()
-	pouch_button.text = "POUCH"
+	pouch_button.text = "POUCH [I]"
 	pouch_button.icon = BioForgeHudIcons.icon(
 		"backpack", Color(0.40, 0.95, 0.60))
 	pouch_button.expand_icon = true
@@ -328,7 +328,7 @@ func _ready() -> void:
 	# [B]" / touch "Forge" — the screen opens anywhere,
 	# the tether gates the craft (items/forge.gd).
 	var forge_button := Button.new()
-	forge_button.text = "FORGE"
+	forge_button.text = "FORGE [B]"
 	forge_button.icon = BioForgeHudIcons.icon(
 		"hammer", Color(0.40, 0.85, 1.0))
 	forge_button.expand_icon = true
@@ -349,7 +349,7 @@ func _ready() -> void:
 	# Save + sound + options top-right; here SAVE and
 	# OPTIONS stack under FORGE, same verbs as F5 / O.
 	var save_button := Button.new()
-	save_button.text = "SAVE"
+	save_button.text = "SAVE [F5]"
 	save_button.icon = BioForgeHudIcons.icon(
 		"save", Color(0.75, 0.85, 0.95))
 	save_button.expand_icon = true
@@ -367,7 +367,7 @@ func _ready() -> void:
 	add_child(save_button)
 	_session_buttons.append(save_button)
 	var options_button := Button.new()
-	options_button.text = "OPTIONS"
+	options_button.text = "OPTIONS [O]"
 	options_button.icon = BioForgeHudIcons.icon(
 		"gear", Color(0.80, 0.85, 0.95))
 	options_button.expand_icon = true
@@ -388,7 +388,7 @@ func _ready() -> void:
 	# always promised "Added to Codex [C]"; this button
 	# and the C key are that door, touch and desktop.
 	var codex_button := Button.new()
-	codex_button.text = "CODEX"
+	codex_button.text = "CODEX [C]"
 	codex_button.icon = BioForgeHudIcons.icon(
 		"book", Color(0.45, 0.90, 1.0))
 	codex_button.expand_icon = true
@@ -409,9 +409,9 @@ func _ready() -> void:
 	# How-to seat (parity landing 1): tutorial walk +
 	# controls + game info, touch and desktop ([?]).
 	var how_button := Button.new()
-	how_button.text = "HOW"
+	how_button.text = "HOW [?]"
 	how_button.icon = BioForgeHudIcons.icon(
-		"book", Color(0.55, 1.0, 0.65))
+		"question", Color(0.55, 1.0, 0.65))
 	how_button.expand_icon = true
 	how_button.tooltip_text = "How to Play — tutorial, controls, game info"
 	BioForgeHudStyle.dress(how_button, Color(0.20, 0.75, 0.40))
@@ -428,9 +428,9 @@ func _ready() -> void:
 	_session_buttons.append(how_button)
 	# Quest seat (parity landing 4): Q log + tracker.
 	var quest_button := Button.new()
-	quest_button.text = "QUESTS"
+	quest_button.text = "QUESTS [Q]"
 	quest_button.icon = BioForgeHudIcons.icon(
-		"book", Color(1.0, 0.85, 0.45))
+		"scroll", Color(1.0, 0.85, 0.45))
 	quest_button.expand_icon = true
 	quest_button.tooltip_text = "Quests — the making chain [Q]"
 	BioForgeHudStyle.dress(quest_button, Color(0.85, 0.60, 0.20))
@@ -450,7 +450,7 @@ func _ready() -> void:
 	var online_button := Button.new()
 	online_button.text = "ONLINE"
 	online_button.icon = BioForgeHudIcons.icon(
-		"book", Color(0.55, 0.95, 1.0))
+		"people", Color(0.55, 0.95, 1.0))
 	online_button.expand_icon = true
 	online_button.tooltip_text = "Online — host or join, presence"
 	BioForgeHudStyle.dress(online_button, Color(0.25, 0.55, 0.90))
@@ -467,7 +467,10 @@ func _ready() -> void:
 	_session_buttons.append(online_button)
 	# One-box rail (Adam's sketch 2026-12-23): the
 	# pouch-online bits on ONE HUD element — one panel
-	# box, two columns of plain door words:
+	# box, two columns of door words, each wearing
+	# its icon and key command (Adam 2026-12-23:
+	# "We can still have the key commands and icon,
+	# i didn't draw those"):
 	#   POUCH   HOW
 	#   FORGE   QUESTS
 	#   SAVE    ONLINE
@@ -1398,8 +1401,8 @@ static func is_small_screen(viewport_size: Vector2) -> bool:
 static func rail_metrics(viewport_size: Vector2) -> Dictionary:
 	if is_small_screen(viewport_size):
 		return {
-			"width": clampf(viewport_size.x * 0.64,
-				240.0, 320.0),
+			"width": clampf(viewport_size.x * 0.68,
+				272.0, 320.0),
 			"seat": 44.0,
 			"gap": 2.0,
 			"margin": 12.0,
@@ -1407,14 +1410,14 @@ static func rail_metrics(viewport_size: Vector2) -> Dictionary:
 			"font": 15,
 		}
 	return {
-		"width": clampf(viewport_size.x * 0.20,
-			208.0, 240.0),
+		"width": clampf(viewport_size.x * 0.25,
+			264.0, 288.0),
 		"seat": clampf(viewport_size.y * 0.052,
 			30.0, 36.0),
 		"gap": 2.0,
 		"margin": 16.0,
 		"top": 16.0,
-		"font": 15,
+		"font": 14,
 	}
 
 
@@ -1985,13 +1988,22 @@ func _label_text_width(label: Label, font_size: int) -> float:
 
 ## A door word inside the one box: no box of its own
 ## (Adam's sketch — words in one panel, not stacked
-## buttons), no icon, left-aligned like handwriting
-## in a column. Hover/press still light the word's
+## buttons), left-aligned like handwriting in a
+## column, wearing its icon and key command (Adam
+## 2026-12-23: he just didn't draw those). Hover/
+## press still light the word's
 ## own ground so the thumb knows where it stands.
 ## The accent colour dress() gave the door survives
 ## as the word's colour.
 func _dress_door_word(door: Button) -> void:
-	door.icon = null
+	door.expand_icon = false
+	# Button has no icon cap here, so the face itself
+	# is shrunk to word height (96px source -> 18px).
+	if door.icon != null:
+		var face := door.icon.get_image()
+		face.resize(18, 18, Image.INTERPOLATE_LANCZOS)
+		door.icon = ImageTexture.create_from_image(face)
+	door.add_theme_constant_override("h_separation", 6)
 	door.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var clear := StyleBoxFlat.new()
 	clear.bg_color = Color(0, 0, 0, 0)
