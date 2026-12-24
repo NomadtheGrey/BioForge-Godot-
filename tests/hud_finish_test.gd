@@ -435,6 +435,82 @@ func _ready() -> void:
 		and hud.quest_panel.tracker_expanded())
 	hud.quest_panel._tracker_hover = false
 	hud.quest_panel._apply_tracker_text()
+	# --- Adam 2026-12-23: MENU fold (option B) ---
+	# Desktop rail rests at five seats: the four play
+	# doors plus MENU; eight session doors folded.
+	hud.apply_responsive(Vector2(1280, 720))
+	hud.set_session_visible(true)
+	var play_words: Array[String] = []
+	for button: Button in hud._quicknav_buttons:
+		if button.visible:
+			play_words.append(button.text)
+	var session_visible := 0
+	for button: Button in hud._session_buttons:
+		if button.visible:
+			session_visible += 1
+	_check("desktop rail rests at play doors + MENU",
+		play_words == ["POUCH [I]", "FORGE [B]",
+			"CODEX [C]", "QUESTS [Q]"]
+		and hud._menu_button.visible
+		and session_visible == 0
+		and hud._session_buttons.size() == 8
+		and not hud.menu_is_open(),
+		str(play_words) + " session "
+			+ str(session_visible))
+	hud.set_news_unread(2)
+	_check("unread count rides folded MENU seat",
+		hud._menu_button.text.contains("2 new")
+		and hud._news_button.text == "NEWS (2 new)",
+		hud._menu_button.text)
+	hud._menu_button.pressed.emit()
+	session_visible = 0
+	for button: Button in hud._session_buttons:
+		if button.visible:
+			session_visible += 1
+	_check("MENU opens the eight session doors",
+		hud.menu_is_open() and session_visible == 8
+		and hud._news_button.anchor_left == 1.0
+		and hud._news_button.offset_left > -220.0
+		and not hud._menu_button.text.contains("new"),
+		hud._menu_button.text + " session "
+			+ str(session_visible))
+	# Choosing a door folds the menu back (Options
+	# opens its panel; close it again for the frame).
+	options_door.pressed.emit()
+	_check("choosing a session door folds MENU",
+		not hud.menu_is_open()
+		and not options_door.visible
+		and hud._menu_button.visible)
+	main._options_panel.close()
+	hud.set_news_unread(0)
+	_check("read news leaves plain MENU seat",
+		hud._menu_button.text == "MENU ▸"
+		and hud._news_button.text == "NEWS",
+		hud._menu_button.text)
+	# Small screens unchanged: MENU chip rests, the
+	# expanded stack is play + session with no MENU
+	# seat inside it.
+	hud.apply_responsive(Vector2(480, 800))
+	_check("portrait MENU seat stands down for chip",
+		not hud._menu_button.visible
+		and (hud._chips["session"] as Button).visible
+		and not options_door.visible)
+	hud.toggle_chip("session")
+	session_visible = 0
+	for button: Button in hud._session_buttons:
+		if button.visible:
+			session_visible += 1
+	_check("portrait expanded stack has no double MENU",
+		session_visible == 8
+		and not hud._menu_button.visible
+		and hud._quicknav_buttons[0].visible,
+		"session " + str(session_visible))
+	hud.toggle_chip("session")
+	hud.apply_responsive(Vector2(1280, 720))
+	_check("desktop return rests folded again",
+		hud._menu_button.visible
+		and not options_door.visible
+		and not hud.menu_is_open())
 
 	print("HUD FINISH TEST: ", _checks - _failures.size(),
 		"/", _checks, " passed")
