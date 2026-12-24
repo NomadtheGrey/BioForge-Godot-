@@ -176,7 +176,7 @@ func _ready() -> void:
 		zone.offset_right
 			<= BioForgeHud.zone_label_max_right(
 				Vector2(1280, 720))
-		and zone.offset_right < 1280.0 - 184.0,
+		and zone.offset_right < 1280.0 - 168.0,
 		str(zone.offset_right))
 	_check("zone label clips with ellipsis",
 		zone.clip_text
@@ -216,8 +216,12 @@ func _ready() -> void:
 		str(bar.offset_right - bar.offset_left))
 	var thumbs_ok := true
 	for button: Button in hud._tool_buttons:
+		# Left Hand tile shares the row now, so at
+		# 360 wide tool tiles trade width (36) for
+		# keeping the whole row on screen; height
+		# stays a full thumb.
 		if button.custom_minimum_size.y < 44.0 \
-				or button.custom_minimum_size.x < 44.0:
+				or button.custom_minimum_size.x < 36.0:
 			thumbs_ok = false
 	_check("tool tiles stay thumb-sized small", thumbs_ok)
 	_check("chips stay thumb-sized",
@@ -274,6 +278,84 @@ func _ready() -> void:
 		and not (hud._chips["vitals"] as Button).visible
 		and hud._tool_buttons[0].custom_minimum_size
 			== Vector2(88, 68))
+	# --- Adam 2026-12-23: right rail tightened,
+	# portrait scaling (CSS-clamp metrics) ---
+	var rail := BioForgeHud.rail_metrics(Vector2(1152, 648))
+	_check("desktop rail narrower/shorter than 160x48 slab",
+		float(rail["width"]) < 160.0
+		and float(rail["seat"]) < 44.0
+		and float(rail["margin"]) < 24.0,
+		str(rail))
+	hud.apply_responsive(Vector2(1152, 648))
+	var options_door: Button = hud._session_buttons[1]
+	_check("rail door wears tightened metrics",
+		options_door.offset_right - options_door.offset_left
+			< 160.0
+		and options_door.offset_bottom
+			- options_door.offset_top < 44.0
+		and options_door.text == "OPTIONS [O]",
+		options_door.text)
+	hud.apply_responsive(Vector2(1024, 600))
+	_check("narrow rail drops key hint, keeps door word",
+		options_door.text == "OPTIONS", options_door.text)
+	hud.apply_responsive(Vector2(1280, 720))
+	_check("widening restores key hint",
+		options_door.text == "OPTIONS [O]",
+		options_door.text)
+	# Portrait keys off aspect: a tall tablet (and the
+	# expand-stretch portrait canvas) rests as chips,
+	# never the full desktop rail.
+	_check("portrait tablet reads small by aspect",
+		BioForgeHud.is_small_screen(Vector2(900, 1200))
+		and BioForgeHud.is_small_screen(Vector2(1152, 2048))
+		and not BioForgeHud.is_small_screen(
+			Vector2(1280, 720)))
+	hud.set_session_visible(true)
+	hud.apply_responsive(Vector2(480, 800))
+	_check("portrait rail rests as MENU chip",
+		(hud._chips["session"] as Button).visible
+		and not options_door.visible)
+	hud.toggle_chip("session")
+	var expanded_w := options_door.offset_right \
+		- options_door.offset_left
+	_check("expanded portrait rail capped, thumb seats",
+		options_door.visible
+		and expanded_w <= 480.0 * 0.38
+		and options_door.offset_bottom
+			- options_door.offset_top >= 44.0,
+		str(expanded_w))
+	hud.toggle_chip("session")
+	hud.apply_responsive(Vector2(1280, 720))
+	# --- Adam 2026-12-23: Left Hand beside toolbar ---
+	var hand := hud._left_hand_button
+	_check("left hand tile beside toolbar, same row",
+		absf(hand.offset_right + 8.0
+			- hud._tool_bar.offset_left) < 0.5
+		and hand.offset_top == hud._tool_bar.offset_top
+		and hand.offset_bottom
+			== hud._tool_bar.offset_bottom
+		and hand.offset_right - hand.offset_left < 300.0,
+		str(hand.offset_right - hand.offset_left))
+	var visible_tools := 0
+	for button: Button in hud._tool_buttons:
+		if button.visible:
+			visible_tools += 1
+	_check("bar reserves no seats for locked tools",
+		absf((hud._tool_bar.offset_right
+			- hud._tool_bar.offset_left)
+			- (float(visible_tools) * 88.0
+				+ float(visible_tools - 1) * 6.0)) < 0.5,
+		str(visible_tools) + " visible, bar "
+			+ str(hud._tool_bar.offset_right
+				- hud._tool_bar.offset_left))
+	hud.apply_responsive(Vector2(480, 800))
+	_check("portrait hand+tools row fits the width",
+		hand.offset_left >= -240.0
+		and hud._tool_bar.offset_right <= 240.0
+		and hand.offset_top == hud._tool_bar.offset_top,
+		str(hand.offset_left) + ".."
+			+ str(hud._tool_bar.offset_right))
+	hud.apply_responsive(Vector2(1280, 720))
 
 	print("HUD FINISH TEST: ", _checks - _failures.size(),
 		"/", _checks, " passed")
