@@ -1,9 +1,9 @@
 extends Node
 ## Screenshot rig for the HUD finish landing (proof,
 ## not shipped gameplay): desktop 1280 with badges +
-## descriptor up and the rail folded to play doors +
-## MENU (unread count riding it), then MENU open,
-## then small 480 with chips resting.
+## descriptor up and the one-box rail standing, then
+## small 480 with the MENU chip expanded to the same
+## box, then small resting as chips.
 ## Run under a display (xvfb-run):
 ##   godot --path . res://tests/hud_shot.tscn -- \
 ##     /abs/desktop.png /abs/small.png /abs/menu.png
@@ -57,14 +57,18 @@ func _ready() -> void:
 	get_viewport().get_texture().get_image() \
 		.save_png(desktop_path)
 	print("shot desktop ", desktop_path)
-	hud._menu_button.pressed.emit()
+	get_window().size = Vector2i(480, 800)
+	for i in range(5):
+		await get_tree().process_frame
+	hud.apply_responsive(Vector2(480, 800))
+	hud.toggle_chip("session")
 	for i in range(5):
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image() \
 		.save_png(menu_path)
-	print("shot menu ", menu_path)
-	get_window().size = Vector2i(480, 800)
+	print("shot portrait box ", menu_path)
+	hud.toggle_chip("session")
 	for i in range(5):
 		await get_tree().process_frame
 	hud.apply_responsive(Vector2(480, 800))
