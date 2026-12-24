@@ -77,7 +77,9 @@ The Refuge (Zone 0, 0) is safe in every world. Beyond it, the world's difficulty
 
 Creatures are never respawned by a timer — the One Law of Life moves them between zones, births them where the land can carry them, and the Culture Vat regrows what is lost from samples. Tame with the lure, pen pairs to breed, and mark a zone Calling or Warded with the Player's Hand blooms.
 
-Scan life with the Bio-Scanner to fill the Codex [C]. Follow quests [Q] to grow your gauntlet, helmet, Quicksteps, and shield in order."""
+Scan life with the Bio-Scanner to fill the Codex [C]. Follow quests [Q] to grow your gauntlet, helmet, Quicksteps, and shield in order.
+
+The zone line names the country only as far as your helmet can read it: no identifier, no name — the land keeps its secret. A Trail Lens reads the family; a stronger identifier reads the place itself, variant and all."""
 
 var _step_index := 0
 var _done := false

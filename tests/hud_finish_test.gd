@@ -356,6 +356,63 @@ func _ready() -> void:
 		str(hand.offset_left) + ".."
 			+ str(hud._tool_bar.offset_right))
 	hud.apply_responsive(Vector2(1280, 720))
+	# --- Adam 2026-12-23: quiet furniture (A) ---
+	_check("title out of play",
+		not (hud.get_node("Title") as Label).visible)
+	_check("vitals wordless slim bars",
+		not (hud.get_node("Vitals/HealthLabel")
+			as Label).visible
+		and not (hud.get_node("Vitals/StaminaLabel")
+			as Label).visible
+		and hud._health_bar.custom_minimum_size.y <= 10.0
+		and hud._health_bar.tooltip_text == "Health")
+	_check("zone line is place + day/time",
+		BioForgeHud.quiet_zone_text(
+			"Unidentified Country · Zone Identifier "
+			+ "not installed — a helmet upgrade reads "
+			+ "the land · Zone 0, 0 · Day 1 · 08:24")
+			== "Unidentified Country · Zone 0, 0 "
+			+ "· Day 1 · 08:24",
+		BioForgeHud.quiet_zone_text(
+			"Unidentified Country · Zone Identifier "
+			+ "not installed — a helmet upgrade reads "
+			+ "the land · Zone 0, 0 · Day 1 · 08:24"))
+	_check("grips rest unless arranging or pointer near",
+		not BioForgeHud.grip_wanted(true, false,
+			Vector2(640, 360), Rect2(24, 16, 300, 38))
+		and BioForgeHud.grip_wanted(true, true,
+			Vector2(640, 360), Rect2(24, 16, 300, 38))
+		and BioForgeHud.grip_wanted(true, false,
+			Vector2(30, 20), Rect2(24, 16, 300, 38))
+		and not BioForgeHud.grip_wanted(false, true,
+			Vector2(30, 20), Rect2(24, 16, 300, 38)))
+	hud._controls_left = 0.1
+	hud._process(0.2)
+	_check("controls hint retires itself",
+		not (hud.get_node("ControlsHint")
+			as Label).visible)
+	hud.set_panel_visible("controls", true)
+	_check("re-asking revives controls hint",
+		(hud.get_node("ControlsHint") as Label).visible
+		and hud._controls_left > 0.0)
+	# Tracker rests at one line, expands on hover.
+	hud.quest_panel._set_tracker("t", "◆ Test",
+		"· Next step 1/2\n· Later step\n✓ Craft: Thing")
+	hud.quest_panel._tracker_flash_left = 0.0
+	hud.quest_panel._apply_tracker_text()
+	_check("tracker rests at one line",
+		hud.quest_panel.tracker_body_text()
+			== "· Next step 1/2"
+		and not hud.quest_panel.tracker_expanded(),
+		hud.quest_panel.tracker_body_text())
+	hud.quest_panel._tracker_hover = true
+	hud.quest_panel._apply_tracker_text()
+	_check("tracker expands on hover",
+		hud.quest_panel.tracker_body_text()
+			.contains("Later step")
+		and hud.quest_panel.tracker_expanded())
+	hud.quest_panel._tracker_hover = false
+	hud.quest_panel._apply_tracker_text()
 
 	print("HUD FINISH TEST: ", _checks - _failures.size(),
 		"/", _checks, " passed")
