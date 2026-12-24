@@ -155,6 +155,9 @@ var _asks_day := -1
 var _asks_space := ""
 var _scar_choice_pending := false
 var _presence := BioForgePresence.new()
+# Debug HUD (Adam 2026-12-23): F3, hidden at rest,
+# FPS / ping / counters while it stands.
+var _debug_hud := BioForgeDebugHud.new()
 # Parity fidelity: first-person gauntlet/Left Hand
 # viewmodel, camera-riding; main syncs tool, held piece,
 # menus, and use thrusts (player/viewmodel.gd).
@@ -232,6 +235,9 @@ func _ready() -> void:
 	_presence.peer_gone.connect(func(peer_name: String) -> void:
 		_hud.set_status(peer_name + " left."))
 	add_child(_presence)
+	_hud.add_child(_debug_hud)
+	_debug_hud.toggled.connect(func(open: bool) -> void:
+		_presence.ping_enabled = open)
 	_hud.pouch_toggled.connect(func(open: bool) -> void:
 		if open:
 			_hud.tutorial_panel.note_fact("openPouch"))
@@ -367,6 +373,19 @@ func _process(delta: float) -> void:
 	if _started and _minimap_accum >= 0.25:
 		_minimap_accum = 0.0
 		_hud.set_minimap(_minimap_snapshot())
+	if _debug_hud.visible:
+		_debug_hud.context = {
+			"pos": _player.global_position,
+			"zone": _zone_coords,
+			"day": "Day " + str(int(floor(
+				_world.world_day_float())) + 1)
+				+ " · " + BioForgeSky.clock_text(
+					_sky.phase),
+			"seed": _world.world_seed,
+			"peers": _presence.peer_count(),
+			"peer_ping_ms": _presence.last_peer_ping_ms,
+			"room": _presence.room_code,
+		}
 	_presence.local_position = _player.global_position
 	_presence.local_yaw = _player.facing_angle()
 	_presence.local_tool = _tools.active_tool
@@ -715,6 +734,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key.pressed and not key.echo and not typing \
 				and key.keycode == KEY_F5:
 			_manual_save()
+			get_viewport().set_input_as_handled()
+		# F3: the little debug HUD (FPS, ping, counters).
+		if key.pressed and not key.echo and not typing \
+				and key.keycode == KEY_F3:
+			_debug_hud.toggle()
 			get_viewport().set_input_as_handled()
 		if key.pressed and not key.echo and not typing \
 				and key.keycode == KEY_O:
