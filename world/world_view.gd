@@ -792,9 +792,8 @@ func light_sources() -> Array:
 				"local_position", Vector2.ZERO)
 			var ground_y := 0.0
 			if not instance:
-				ground_y = _ground_local(coords, pos) \
-					+ float(structure.get("level", 0)) \
-					* BioForgeStructures.STORY_HEIGHT
+				ground_y = BioForgeStructures.seat_y(
+					structure, _ground_local(coords, pos))
 			sources.append({
 				"id": "struct:" + String(structure.get("id", "")),
 				"pos": origin + Vector3(pos.x,
@@ -2013,7 +2012,7 @@ func _build_zone(coords: Vector2i) -> void:
 	zone_node.name = "Zone_" + str(coords.x) + "_" + str(coords.y)
 	zone_node.position = BioForgeWorldGen.zone_center(coords)
 	add_child(zone_node)
-	_build_ground(zone_node, data)
+	var ground_built := _build_ground(zone_node, data)
 	_build_water(zone_node, data, coords)
 	var structures_built := _build_structures(zone_node, data)
 	var flora_built := _build_flora(zone_node, data, coords)
@@ -2033,6 +2032,9 @@ func _build_zone(coords: Vector2i) -> void:
 		"door_solids": structures_built["door_solids"],
 		"structure_nodes": structures_built["nodes"],
 		"structure_body": structures_built["body"],
+		"ground_mesh_node": ground_built["mesh_node"],
+		"ground_collision_node":
+			ground_built["collision_node"],
 		"removed_structures": removed_structures,
 		"flora_removed": flora_removed,
 		"census": census,
@@ -2177,16 +2179,16 @@ func _build_structures(parent: Node3D, data: Dictionary) -> Dictionary:
 	var entries: Array = []
 	for structure: Dictionary in structures:
 		var pos: Vector2 = structure["local_position"]
-		# Seat on the landform (parity fidelity): each piece
-		# stands on its own ground, story levels above it.
-		# Web's shared flat datum for connected builds is a
-		# named follow-up (world/terrain.gd limits).
+		# Seat by the one law (BioForgeStructures.seat_y):
+		# placed/build pieces snap to the closest story
+		# increment so floors and walls share a datum
+		# (Adam 2026-12-27); dealt landmarks ride their
+		# own ground.
 		entries.append({
 			"parts": BioForgeStructures.parts_for(structure),
 			"origin": Vector3(pos.x,
-				_ground_local(coords, pos)
-					+ float(structure.get("level", 0))
-					* BioForgeStructures.STORY_HEIGHT, pos.y),
+				BioForgeStructures.seat_y(structure,
+					_ground_local(coords, pos)), pos.y),
 			"life": Basis(Vector3.UP, float(structure["rotation"])),
 			"structure": structure,
 		})
@@ -2276,8 +2278,8 @@ func _build_structure_solids(
 	for structure: Dictionary in structures:
 		var pos: Vector2 = structure["local_position"]
 		var level := int(structure.get("level", 0))
-		var base_y := _ground_local(coords, pos) \
-			+ float(level) * BioForgeStructures.STORY_HEIGHT
+		var base_y := BioForgeStructures.seat_y(
+			structure, _ground_local(coords, pos))
 		var radius := BioForgeStructures.obstacle_radius(structure)
 		if radius >= 0.0:
 			var collision := CollisionShape3D.new()
@@ -2305,8 +2307,12 @@ func _build_structure_solids(
 					"structure": structure, "node": collision,
 				})
 			continue
-		if String(structure["type"]) == "root_tile_floor" \
-				and level >= 1:
+		# Floors carry a deck at every level: a snapped
+		# ground floor can stand proud of the terrain,
+		# and feet must meet the floor top, not walk
+		# through the slab on the landform below it.
+		if String(structure["type"]) in [
+				"root_tile_floor", "heart_tile"]:
 			var collision := CollisionShape3D.new()
 			var shape := BoxShape3D.new()
 			shape.size = Vector3(
@@ -2342,12 +2348,13 @@ func _step_structures(record: Dictionary, _delta: float) -> void:
 		if flag == "iris_l" or flag == "iris_r":
 			if not seen_doors.has(structure["id"]):
 				seen_doors[structure["id"]] = true
-				var door_ground := _ground_local(
-					record["data"]["coords"],
-					structure["local_position"])
-				var story := roundi((player_position.y
-						- door_ground)
-					/ BioForgeStructures.STORY_HEIGHT)
+				var door_base := BioForgeStructures.seat_y(
+					structure, _ground_local(
+						record["data"]["coords"],
+						structure["local_position"]))
+				var story := int(structure.get("level", 0)) \
+					+ roundi((player_position.y - door_base)
+						/ BioForgeStructures.STORY_HEIGHT)
 				var near := player_local.distance_to(
 					structure["local_position"]) \
 					< BioForgeStructures.IRIS_DOOR_TRIGGER_RADIUS \
@@ -2455,13 +2462,38 @@ func _step_structures(record: Dictionary, _delta: float) -> void:
 ## tint+pattern cross-fading to neighbours over the same
 ## 9 m the heights use. Mesh vertex colours still carry
 ## the unsoftened web paint law as fallback/oracle.
-func _build_ground(parent: Node3D, data: Dictionary) -> void:
+## Level-0 floors terrace the terrain to their
+## snapped datum (Adam 2026-12-27): one pad per
+## floor/heart tile, y from the one seating law on
+## natural ground. Overhead floors never flatten.
+func _floor_pads(data: Dictionary) -> Array:
 	var coords: Vector2i = data["coords"]
+	var pads: Array = []
+	for structure: Dictionary in data.get("structures", []):
+		if String(structure["type"]) not in [
+				"root_tile_floor", "heart_tile"]:
+			continue
+		if int(structure.get("level", 0)) != 0:
+			continue
+		var pos: Vector2 = structure["local_position"]
+		pads.append({
+			"local": pos,
+			"y": BioForgeStructures.seat_y(
+				structure, _ground_local(coords, pos)),
+		})
+	return pads
+
+
+func _build_ground(
+	parent: Node3D, data: Dictionary
+) -> Dictionary:
+	var coords: Vector2i = data["coords"]
+	var pads := _floor_pads(data)
 	var ground := MeshInstance3D.new()
 	ground.name = "Ground"
 	ground.mesh = BioForgeTerrain.ground_mesh(
 		world_seed, coords, data["tint"],
-		float(data["tint_strength"]))
+		float(data["tint_strength"]), pads)
 	ground.material_override = BioForgeBiomePatterns \
 		.material_for(world_seed, coords, data)
 	parent.add_child(ground)
@@ -2470,7 +2502,7 @@ func _build_ground(parent: Node3D, data: Dictionary) -> void:
 	body.name = "GroundBody"
 	var collision := CollisionShape3D.new()
 	collision.shape = BioForgeTerrain.ground_shape(
-		world_seed, coords)
+		world_seed, coords, pads)
 	var cell := BioForgeTerrain.ground_collision_scale()
 	collision.scale = Vector3(cell, 1.0, cell)
 	body.add_child(collision)
@@ -2490,6 +2522,7 @@ func _build_ground(parent: Node3D, data: Dictionary) -> void:
 			"origin_y": _ground_local(coords, corner) + 0.7,
 		})
 	parent.add_child(_multi_mesh("cylinder", posts, 0.7, Vector3(0.4, 1.4, 0.4)))
+	return {"mesh_node": ground, "collision_node": collision}
 
 
 ## Water in its bowls (P3 dealing, parity-fidelity seat):
@@ -3416,6 +3449,22 @@ func rebuild_structures(record: Dictionary) -> void:
 	record["door_solids"] = built["door_solids"]
 	record["structure_nodes"] = built["nodes"]
 	record["structure_body"] = built["body"]
+	# Floors terrace the terrain: a placed/dissolved
+	# floor re-flattens (or releases) its pad in the
+	# same rebuild. Mesh + collision swap only; the
+	# pattern material and its atlas stay standing.
+	if record.has("ground_mesh_node"):
+		var data: Dictionary = record["data"]
+		var coords: Vector2i = data["coords"]
+		var pads := _floor_pads(data)
+		(record["ground_mesh_node"] as MeshInstance3D).mesh = \
+			BioForgeTerrain.ground_mesh(
+				world_seed, coords, data["tint"],
+				float(data["tint_strength"]), pads)
+		(record["ground_collision_node"]
+				as CollisionShape3D).shape = \
+			BioForgeTerrain.ground_shape(
+				world_seed, coords, pads)
 
 
 ## A one-shot structure is taken (ruin heart/cache):

@@ -95,12 +95,15 @@ func nearest_tool_target(
 			for structure: Dictionary in record["data"] \
 					.get("structures", []):
 				var pos: Vector2 = structure["local_position"]
-				var world := center + Vector3(pos.x,
-					float(int(structure.get("level", 0)))
-						* BioForgeStructures.STORY_HEIGHT,
+				var at_world := center + Vector3(pos.x,
+					BioForgeStructures.seat_y(structure,
+						world.ground_height_at_world(
+							center + Vector3(
+								pos.x, 0.0, pos.y))),
 					pos.y)
 				var dist := Vector2(player_pos.x, player_pos.z) \
-					.distance_to(Vector2(world.x, world.z))
+					.distance_to(
+						Vector2(at_world.x, at_world.z))
 				if dist > best_dist:
 					continue
 				best_dist = dist
@@ -113,7 +116,8 @@ func nearest_tool_target(
 					label = "E — Dissolve " + name
 				best = {
 					"kind": "structure", "record": record,
-					"structure": structure, "position": world,
+					"structure": structure,
+					"position": at_world,
 					"label": label,
 				}
 	if not best.is_empty():
