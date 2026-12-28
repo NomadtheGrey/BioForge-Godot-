@@ -30,9 +30,10 @@ extends RefCounted
 ## piece can sit a few centimeters proud or sunk against
 ## the drawn slope between grid points. Connected builds
 ## share one vertical datum (Adam 2026-12-27): placed
-## floors/walls snap to the closest story increment on
-## the STORY_DATUM_Y ladder (BioForgeStructures.seat_y),
-## so a floor run does not step with the land; dealt
+## floors/walls derive height from their story index
+## only (BioForgeStructures.seat_y), assigned once at
+## placement, so a floor run does not step with the
+## land; dealt
 ## landmarks still seat on their own ground. Instances
 ## (cavern/ruin) stay flat-floored:
 ## seating asks ground only on the surface.

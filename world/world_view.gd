@@ -522,8 +522,11 @@ func instance_exit_anchor() -> Dictionary:
 	var structures: Array = []
 	if not zone_record.is_empty():
 		structures = zone_record["data"].get("structures", [])
+	var exit_ground := _ground_local(coords, exit_local)
 	var clear := BioForgeStructures.find_clear_ground(
-		exit_local, structures, 0, 1.0, 20.0)
+		exit_local, structures,
+		BioForgeStructures.story_index_for_height(exit_ground),
+		1.0, 20.0, false, exit_ground)
 	if clear.x > 9000.0:
 		clear = exit_local
 	var facing := clear - mouth_local
@@ -1490,7 +1493,12 @@ func _step_creature(record: Dictionary, creature: Dictionary, delta: float) -> D
 		if species == "blink_hare" \
 				and rng.randf() < BioForgeCreatureMotion.BLINK_CHANCE \
 				and not BioForgeStructures.is_position_blocked(
-					target, record["data"].get("structures", [])):
+					target, record["data"].get("structures", []),
+					BioForgeStructures.story_index_for_height(
+						_ground_local(
+							record["data"]["coords"], target)),
+					_ground_local(
+						record["data"]["coords"], target)):
 			position = target
 			creature["local_position"] = position
 		# The candle road (slice 42): on night re-rolls a moon
@@ -1548,7 +1556,8 @@ func _move_toward(
 	var body := BioForgeBodyBuilder.body_for(String(creature["species"]))
 	if float(body.get("altitude", 0.0)) <= 1.0:
 		landed = BioForgeStructures.resolve_fauna_panel_step(
-			landed, 0.35, record["data"].get("structures", []))
+			landed, 0.35, record["data"].get("structures", []),
+			_ground_local(record["data"]["coords"], landed))
 	# Pen containment (Clarissa's pens): a resident
 	# roams its yard's whole union and no farther.
 	# Followers are visitors and pass through whole.
@@ -2358,13 +2367,17 @@ func _step_structures(record: Dictionary, _delta: float) -> void:
 					structure, _ground_local(
 						record["data"]["coords"],
 						structure["local_position"]))
-				var story := int(structure.get("level", 0)) \
+				var door_story := BioForgeStructures \
+					.story_index_of(structure, _ground_local(
+						record["data"]["coords"],
+						structure["local_position"]))
+				var story := door_story \
 					+ roundi((player_position.y - door_base)
 						/ BioForgeStructures.STORY_HEIGHT)
 				var near := player_local.distance_to(
 					structure["local_position"]) \
 					< BioForgeStructures.IRIS_DOOR_TRIGGER_RADIUS \
-					and story == int(structure.get("level", 0))
+					and story == door_story
 				var target := BioForgeImmersion.door_target(
 					structure, near)
 				structure["door_open"] = float(structure["door_open"]) \
@@ -2468,10 +2481,13 @@ func _step_structures(record: Dictionary, _delta: float) -> void:
 ## tint+pattern cross-fading to neighbours over the same
 ## 9 m the heights use. Mesh vertex colours still carry
 ## the unsoftened web paint law as fallback/oracle.
-## Level-0 floors terrace the terrain to their
-## snapped datum (Adam 2026-12-27): one pad per
-## floor/heart tile, y from the one seating law on
-## natural ground. Overhead floors never flatten.
+## Ground-story floors terrace the terrain to their
+## story height (Adam 2026-12-27): one pad per
+## floor/heart tile standing on the story index
+## closest to its ground — a hillside floor at
+## index 2 terraces to 5.0 exactly as the starter
+## pad terraces to 0. Overhead floors (index above
+## their ground story) never flatten.
 func _floor_pads(data: Dictionary) -> Array:
 	var coords: Vector2i = data["coords"]
 	var pads: Array = []
@@ -2479,13 +2495,26 @@ func _floor_pads(data: Dictionary) -> Array:
 		if String(structure["type"]) not in [
 				"root_tile_floor", "heart_tile"]:
 			continue
-		if int(structure.get("level", 0)) != 0:
-			continue
 		var pos: Vector2 = structure["local_position"]
+		var ground_y := _ground_local(coords, pos)
+		# A ground floor terraces even when it inherited
+		# its story across a contour and now stands
+		# proud of its own ground: the apron banks down
+		# to country instead of the slab floating.
+		var ground_floor := bool(
+			structure.get("ground_story", false)) \
+			or String(structure.get("id", "")) \
+				.begins_with("struct_start_") \
+			or BioForgeStructures.story_index_of(
+				structure, ground_y) \
+				== BioForgeStructures \
+					.story_index_for_height(ground_y)
+		if not ground_floor:
+			continue
 		pads.append({
 			"local": pos,
 			"y": BioForgeStructures.seat_y(
-				structure, _ground_local(coords, pos)),
+				structure, ground_y),
 		})
 	return pads
 
@@ -3612,8 +3641,11 @@ func travel_through_tunnel(
 		structures = dest_record["data"].get("structures", [])
 	# Land beside the far mouth, not inside it: clear
 	# ground asked against the destination's own pieces.
+	var mouth_ground := _ground_local(dest_coords, mouth_local)
 	var clear := BioForgeStructures.find_clear_ground(
-		mouth_local, structures, 0, 1.6, 20.0)
+		mouth_local, structures,
+		BioForgeStructures.story_index_for_height(mouth_ground),
+		1.6, 20.0, false, mouth_ground)
 	if clear.x > 9000.0:
 		clear = mouth_local + Vector2(0.0, 2.2)
 	var facing := clear - mouth_local
@@ -3893,8 +3925,11 @@ func _exit_to_surface(title: String, body: String) -> Dictionary:
 	if not mouth.is_empty():
 		mouth_local = mouth["local_position"]
 		exit_local = mouth[link_key]["exit"]
+	var exit_ground := _ground_local(coords, exit_local)
 	var clear := BioForgeStructures.find_clear_ground(
-		exit_local, structures, 0, 1.0, 20.0)
+		exit_local, structures,
+		BioForgeStructures.story_index_for_height(exit_ground),
+		1.0, 20.0, false, exit_ground)
 	if clear.x > 9000.0:
 		clear = exit_local
 	var facing := clear - mouth_local

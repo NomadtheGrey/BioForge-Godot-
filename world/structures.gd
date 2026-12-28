@@ -138,26 +138,32 @@ const PLAYER_RADIUS := 0.42
 const WORLD_BOUNDARY := 48.0
 const IRIS_DOOR_TRIGGER_RADIUS := 2.5
 
-## THE STORY SNAP (Adam 2026-12-27): placed floors —
+## THE STORY INDEX (Adam 2026-12-27): placed floors —
 ## and the walls/doors standing with them — seat at
-## the closest story increment, never at whatever
-## random height their own centre ground happens to
-## be, so a connected build shares one vertical datum
-## and the iris step matches the floor beside it.
-## The increments are clean: 0, 2.5, 5.0, ... (and
-## -2.5 below), exactly as Adam asked. An earlier
-## draft anchored the ladder at 0.72 (seed-median
-## ground) for fear absolute 0 would bury the starter
-## pad ~0.8 m under its own country; that fear is
-## answered by the terrace, not the anchor — terrain
-## under level-0 floors flattens to the datum
+## clean story increments 0, 2.5, 5.0, ... (and -2.5
+## below), never at whatever random height their own
+## centre ground happens to be. Height is derived
+## from the story index ONLY: a piece's stored level
+## IS its absolute story index, assigned once when
+## it is placed (ground placement takes the index
+## closest to the ground there; stacking, ceiling,
+## base-panel, and ladder verbs inherit the target
+## piece's index, plus one where they rise). No
+## reader re-derives height from ground, so a wall
+## and the floor beside it cannot disagree, and the
+## iris step matches its floor. The terrace answers
+## the burial fear: terrain under a ground-story
+## floor flattens to its index height
 ## (BioForgeTerrain.flattened_grid), so the starter
-## pad's ground is pulled down to 0 and the one-cell
-## apron banks back up to country instead of the pad
-## burying. STORY_HEIGHT stays the pinned 2.5 m
-## module (2026-12-21), not the retired web 2.4 m
-## story, so snapped floors and 2.5 m walls stay
-## flush story over story.
+## pad's ground pulls down to 0 and the one-cell
+## apron banks back up to country. STORY_HEIGHT
+## stays the pinned 2.5 m module (2026-12-21), not
+## the retired web 2.4 m story, so indexed floors
+## and 2.5 m walls stay flush story over story.
+## Records grown before the index law carry no
+## story_indexed flag; their index derives from
+## ground + level exactly as the old snap seated
+## them, so old builds do not move.
 const STORY_DATUM_Y := 0.0
 ## Build pieces that always snap, placed or starter:
 ## floors, edge panels, ladder, rug, canopy. Anything
@@ -173,12 +179,23 @@ const STORY_SNAP_TYPES: Array[String] = [
 ]
 
 
-## Closest story increment to a height, on the datum
-## ladder. Pure; the one snap every reader shares.
+## The story index closest to a height. Pure; used
+## at placement time and for legacy records, never
+## to re-derive a placed piece's height.
+static func story_index_for_height(height: float) -> int:
+	return roundi(
+		(height - STORY_DATUM_Y) / STORY_HEIGHT)
+
+
+## Height of a story index — the only height law
+## placed pieces have.
+static func story_y(index: int) -> float:
+	return STORY_DATUM_Y + float(index) * STORY_HEIGHT
+
+
+## Closest clean increment to a height.
 static func snapped_story_y(height: float) -> float:
-	return STORY_DATUM_Y + roundf(
-		(height - STORY_DATUM_Y) / STORY_HEIGHT) \
-		* STORY_HEIGHT
+	return story_y(story_index_for_height(height))
 
 
 ## Does this record seat on the story ladder?
@@ -192,31 +209,57 @@ static func snaps_to_story(structure: Dictionary) -> bool:
 		in STORY_SNAP_TYPES
 
 
-## THE seating read: base Y for a structure standing
-## on ground_y at its stored level. Snapped pieces
-## land on the closest increment to ground + level
-## stories; dealt landmarks ride their own ground.
-## Rendering, solids, ghost, aim, ladder, lights, and
-## model drop-ins all ask here, so no reader can
-## disagree with the piece it addresses.
+## Does this record's level already speak story
+## index? Pieces born under the index law are
+## stamped story_indexed; the starter homestead is
+## index 0 by construction.
+static func is_story_indexed(structure: Dictionary) -> bool:
+	if bool(structure.get("story_indexed", false)):
+		return true
+	return String(structure.get("id", "")).begins_with(
+		"struct_start_")
+
+
+## The story index a snapped piece stands on.
+## Indexed records answer from their stored level
+## alone; legacy records derive the index the old
+## ground snap would have seated them on, so their
+## height does not move under the new law.
+static func story_index_of(
+	structure: Dictionary, ground_y: float
+) -> int:
+	var level := int(structure.get("level", 0))
+	if is_story_indexed(structure):
+		return level
+	return story_index_for_height(
+		ground_y + float(level) * STORY_HEIGHT)
+
+
+## THE seating read: base Y for a structure. Snapped
+## pieces derive height from their story index
+## only — ground_y is asked solely to derive a
+## legacy record's index. Dealt landmarks ride
+## their own ground. Rendering, solids, ghost, aim,
+## ladder, lights, and model drop-ins all ask here,
+## so no reader can disagree with the piece it
+## addresses.
 static func seat_y(
 	structure: Dictionary, ground_y: float
 ) -> float:
 	var level := int(structure.get("level", 0))
 	if snaps_to_story(structure):
-		return snapped_story_y(
-			ground_y + float(level) * STORY_HEIGHT)
+		return story_y(story_index_of(structure, ground_y))
 	return ground_y + float(level) * STORY_HEIGHT
 
 
 ## Seat Y for a piece not yet placed (ghost/spot):
-## placement always grows a player-placed record, so
-## it always snaps.
+## the spot's level is the story index it will be
+## born with, and height derives from that index
+## only. Ground is not consulted.
 static func seat_y_for_placement(
-	ground_y: float, level: int
+	_ground_y: float, story_index: int
 ) -> float:
-	return snapped_story_y(
-		ground_y + float(level) * STORY_HEIGHT)
+	return story_y(story_index)
 
 const WORLD_FATES: Array[String] = [
 	"gardeners", "crash", "long_experiment", "evacuation",
@@ -1089,11 +1132,19 @@ static func obstacle_radius(structure: Dictionary) -> float:
 
 ## Is this exact point blocked for a standing player?
 ## (isPositionBlocked; flora never blocks, Adam's ruling.)
+## player_level is a story index; ground_y (the ground
+## under the point, when the caller knows it) derives
+## legacy records' indices so a pre-index wall on a
+## hillside still blocks the story it stands on.
 static func is_position_blocked(
-	pos: Vector2, structures: Array, player_level: int = 0
+	pos: Vector2, structures: Array, player_level: int = 0,
+	ground_y: float = -9999.0
 ) -> bool:
 	for structure: Dictionary in structures:
-		if int(structure.get("level", 0)) != player_level:
+		var story := int(structure.get("level", 0))
+		if ground_y > -9000.0 and snaps_to_story(structure):
+			story = story_index_of(structure, ground_y)
+		if story != player_level:
 			continue
 		var type := String(structure["type"])
 		if DOORS.has(type) \
@@ -1127,13 +1178,14 @@ static func is_position_blocked(
 static func find_clear_ground(
 	pos: Vector2, structures: Array, player_level: int = 0,
 	first_ring: float = 1.0, max_radius: float = 12.0,
-	skip_identity: bool = false
+	skip_identity: bool = false, ground_y: float = -9999.0
 ) -> Vector2:
 	var clamped := Vector2(
 		clampf(pos.x, -WORLD_BOUNDARY, WORLD_BOUNDARY),
 		clampf(pos.y, -WORLD_BOUNDARY, WORLD_BOUNDARY))
 	if not skip_identity \
-			and not is_position_blocked(clamped, structures, player_level):
+			and not is_position_blocked(
+				clamped, structures, player_level, ground_y):
 		return clamped
 	var r := maxf(first_ring, 1.0)
 	while r <= max_radius + 0.000000001:
@@ -1145,7 +1197,8 @@ static func find_clear_ground(
 				clampf(clamped.y + sin(theta) * r,
 					-WORLD_BOUNDARY, WORLD_BOUNDARY))
 			if not is_position_blocked(
-					candidate, structures, player_level):
+					candidate, structures, player_level,
+					ground_y):
 				return candidate
 		r += 1.0
 	return Vector2(9999.0, 9999.0)
@@ -1153,16 +1206,27 @@ static func find_clear_ground(
 
 ## Fauna barrier (collision.ts resolveFaunaPanelStep):
 ## creatures meet edge panels as the player does; push out
-## along the shallower penetration. Ground story only.
+## along the shallower penetration. Ground story only —
+## the story index closest to the ground under the
+## creature, so a hillside wall at index 2 still bars
+## the country it stands in. Legacy panels derive
+## their index from that same ground.
 static func resolve_fauna_panel_step(
-	pos: Vector2, radius: float, structures: Array
+	pos: Vector2, radius: float, structures: Array,
+	ground_y: float = -9999.0
 ) -> Vector2:
+	var ground_story := 0
+	if ground_y > -9000.0:
+		ground_story = story_index_for_height(ground_y)
 	var out := pos
 	for structure: Dictionary in structures:
 		var type := String(structure["type"])
 		if not EDGE_PANELS.has(type):
 			continue
-		if int(structure.get("level", 0)) != 0:
+		var story := int(structure.get("level", 0))
+		if ground_y > -9000.0:
+			story = story_index_of(structure, ground_y)
+		if story != ground_story:
 			continue
 		if DOORS.has(type) \
 				and float(structure.get("door_open", 0.0)) > 0.65:
