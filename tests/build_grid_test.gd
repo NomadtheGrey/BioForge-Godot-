@@ -34,18 +34,21 @@ func _run() -> void:
 	_check("base_office CELL_SIZE reads BUILD_CELL",
 		BioForgeBaseOffice.CELL_SIZE
 			== BioForgeStructures.BUILD_CELL)
-	# Story snap (Adam 2026-12-27): closest increment
-	# on the datum ladder (median ground ~0.72, so the
-	# pad seats flush instead of burying at absolute 0).
-	_check("snap homestead ground to datum",
+	# Story snap (Adam 2026-12-27): closest clean
+	# increment — 0, 2.5, 5.0 — with the terrace
+	# flattening ground to the datum so the starter
+	# pad terraces down to 0 instead of burying.
+	_check("story datum is clean zero",
+		BioForgeStructures.STORY_DATUM_Y == 0.0)
+	_check("snap homestead ground to clean zero",
 		absf(BioForgeStructures.snapped_story_y(0.81)
-			- 0.72) < 0.001)
+			- 0.0) < 0.001)
 	_check("snap high ground to next increment",
 		absf(BioForgeStructures.snapped_story_y(2.0)
-			- 3.22) < 0.001)
+			- 2.5) < 0.001)
 	_check("snap low ground below datum",
-		absf(BioForgeStructures.snapped_story_y(-1.0)
-			- -1.78) < 0.001)
+		absf(BioForgeStructures.snapped_story_y(-2.0)
+			- -2.5) < 0.001)
 	var floor_rec := {"id": "f", "type": "root_tile_floor",
 		"level": 0}
 	var wall_rec := {"id": "w", "type": "chitin_glass_wall",
@@ -71,7 +74,35 @@ func _run() -> void:
 		"level": 0, "player_placed": true}
 	_check("player-placed furniture snaps with floor",
 		absf(BioForgeStructures.seat_y(pod_rec, 0.81)
-			- 0.72) < 0.001)
+			- 0.0) < 0.001)
+	# Story index only (Adam 2026-12-27): an indexed
+	# piece's height derives from its index alone —
+	# ground under it, high or low, changes nothing.
+	var indexed_rec := {"id": "i", "type": "root_tile_floor",
+		"level": 2, "player_placed": true,
+		"story_indexed": true}
+	_check("indexed height from index only (low ground)",
+		BioForgeStructures.seat_y(indexed_rec, 0.81) == 5.0)
+	_check("indexed height from index only (high ground)",
+		BioForgeStructures.seat_y(indexed_rec, 9.9) == 5.0)
+	_check("placement height from index only",
+		BioForgeStructures.seat_y_for_placement(9.9, 2)
+			== 5.0
+		and BioForgeStructures.seat_y_for_placement(0.1, 2)
+			== 5.0)
+	# Legacy records (no flag) derive the index the
+	# old ground snap seated them on: they do not move.
+	var legacy_rec := {"id": "l", "type": "root_tile_floor",
+		"level": 0, "player_placed": true}
+	_check("legacy hillside floor keeps snapped height",
+		BioForgeStructures.seat_y(legacy_rec, 6.2) == 5.0
+		and BioForgeStructures.story_index_of(
+			legacy_rec, 6.2) == 2)
+	var legacy_upper := {"id": "lu",
+		"type": "root_tile_floor", "level": 1,
+		"player_placed": true}
+	_check("legacy upper floor keeps snapped height",
+		BioForgeStructures.seat_y(legacy_upper, 6.2) == 7.5)
 	# Starter homestead on the module: wall + iris flush.
 	var home := BioForgeStructures._starter_homestead()
 	var by_id := {}
@@ -173,6 +204,78 @@ func _run() -> void:
 		Vector2(floor_spot["local_position"])
 			== Vector2(2.5, 0.0),
 		str(floor_spot["local_position"]))
+	# Hillside ground placement assigns a nonzero
+	# story index once, and the ghost height is that
+	# index's height — counted on real dealt country.
+	var hill_spot: Dictionary = {}
+	for gx in range(-56, 57):
+		for gz in range(-56, 57):
+			var at := Vector3(
+				float(gx) * 2.5, 0.0, float(gz) * 2.5)
+			if view.ground_height_at_world(at) > 1.3:
+				hill_spot = office.ground_spot(
+					"root_tile_floor", at, Vector2(0, -1))
+				break
+		if not hill_spot.is_empty():
+			break
+	_check("hillside spot assigns story index",
+		not hill_spot.is_empty()
+		and int(hill_spot["level"]) >= 1
+		and absf(Vector3(hill_spot["world_position"]).y
+			- BioForgeStructures.story_y(
+				int(hill_spot["level"]))) < 0.001,
+		str(hill_spot.get("level", -99)))
+	# Floor extends floor inherits story: a ground
+	# floor standing at index 1 beside home country
+	# (ground index 0) donates its story to the next
+	# tile, so the run does not step at the contour.
+	var home_record: Dictionary = {}
+	for record: Dictionary in view.active_records():
+		if record["data"]["coords"] == Vector2i.ZERO:
+			home_record = record
+	home_record["data"]["structures"].append({
+		"id": "test_pad_floor", "type": "root_tile_floor",
+		"local_position": Vector2(10.0, 0.0),
+		"rotation": 0.0, "level": 1,
+		"story_indexed": true, "ground_story": true,
+		"player_placed": true})
+	var extend_spot := office.ground_spot(
+		"root_tile_floor", Vector3(12.5, 0, 0.0),
+		Vector2(0, -1))
+	_check("floor extending floor inherits story",
+		int(extend_spot["level"]) == 1
+		and absf(Vector3(extend_spot["world_position"]).y
+			- 2.5) < 0.001,
+		str(extend_spot["level"]))
+	# The inherited tile is itself a ground floor, so
+	# inheritance chains: born record carries the stamp.
+	var born := office._born_record(
+		"root_tile_floor", extend_spot)
+	_check("inherited floor born ground-story indexed",
+		bool(born.get("ground_story", false))
+		and bool(born.get("story_indexed", false))
+		and int(born["level"]) == 1)
+	# An overhead ceiling floor never donates: beside
+	# it, a new ground floor takes the ground index.
+	home_record["data"]["structures"].append({
+		"id": "test_ceiling_floor", "type": "root_tile_floor",
+		"local_position": Vector2(10.0, 7.5),
+		"rotation": 0.0, "level": 1,
+		"story_indexed": true, "ground_story": false,
+		"player_placed": true})
+	var beside_ceiling := office.ground_spot(
+		"root_tile_floor", Vector3(12.5, 0, 7.5),
+		Vector2(0, -1))
+	_check("ceiling floor does not donate story",
+		int(beside_ceiling["level"]) == 0,
+		str(beside_ceiling["level"]))
+	# Test floors back out, so later pad counts stay
+	# the starter pad's own.
+	var kept: Array = []
+	for s_rec: Dictionary in home_record["data"]["structures"]:
+		if not String(s_rec["id"]).begins_with("test_"):
+			kept.append(s_rec)
+	home_record["data"]["structures"] = kept
 	var wall_spot := office.ground_spot(
 		"chitin_glass_wall", Vector3(0.4, 0, -1.6),
 		Vector2(0, -1))

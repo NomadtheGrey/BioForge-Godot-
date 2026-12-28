@@ -225,6 +225,16 @@ static func placement_rotation(
 	return atan2(facing.x, facing.y)
 
 
+## The story index a standing piece occupies: stored
+## level for indexed records, derived from ground +
+## level for legacy ones (BioForgeStructures law).
+func _story_of(structure: Dictionary, center: Vector3) -> int:
+	var pos: Vector2 = structure["local_position"]
+	return BioForgeStructures.story_index_of(structure,
+		world.ground_height_at_world(
+			center + Vector3(pos.x, 0.0, pos.y)))
+
+
 ## Resolve a ground placement (web placementFor): cell
 ## pieces at cell centers, panels on the cell edge nearest
 ## the aim along the snapped facing. Returns a spot:
@@ -257,7 +267,83 @@ func ground_spot(
 			if aim_world.x < center.x:
 				side = -side
 			world_xz = Vector2(center.x + side, center.y)
-	return _spot_at_world(type, world_xz, grid, 0, rotation)
+	# Ground placement assigns the story index once,
+	# here: the index closest to the ground at the
+	# spot. From birth on, height derives from that
+	# index only. One exception, and it is the point
+	# of building a floor run: a floor extending an
+	# existing ground floor inherits that floor's
+	# story, so the run stays one datum across the
+	# contour where the ground index would step.
+	var story := BioForgeStructures.story_index_for_height(
+		world.ground_height_at_world(
+			Vector3(world_xz.x, 0.0, world_xz.y)))
+	if type == "root_tile_floor":
+		var inherited := _floor_extension_story(
+			world_xz, story)
+		if inherited > -9000:
+			story = inherited
+	var spot := _spot_at_world(
+		type, world_xz, grid, story, rotation)
+	spot["ground_story"] = type == "root_tile_floor"
+	return spot
+
+
+## Floor extends floor inherits story (Adam
+## 2026-12-27): the story index of an edge-adjacent
+## ground floor, or -9999 when no neighbour floor
+## donates one. A neighbour donates only when it is
+## itself a ground floor — stamped ground_story at
+## birth, the starter pad, or a legacy floor standing
+## on its own ground story. An overhead ceiling
+## floor never donates: extending beside a house
+## must not float the new floor at ceiling height.
+## The ground_story stamp is what lets inheritance
+## chain cell after cell across a slope instead of
+## dying after the first inherited tile. When two
+## pads of different stories meet at the aim cell,
+## the story closest to the ground index wins.
+func _floor_extension_story(
+	world_xz: Vector2, ground_story: int
+) -> int:
+	var best := -9999
+	var best_gap := 9999
+	for record: Dictionary in world.active_records():
+		var center: Vector3 = (record["node"] as Node3D).position
+		for structure: Dictionary in record["data"].get(
+				"structures", []):
+			if String(structure["type"]) not in [
+					"root_tile_floor", "heart_tile"]:
+				continue
+			var pos: Vector2 = structure["local_position"]
+			var neighbour := Vector2(
+				center.x + pos.x, center.z + pos.y)
+			var delta := neighbour - world_xz
+			var edge_adjacent := (
+				absf(absf(delta.x) - CELL_SIZE) < 0.01
+				and absf(delta.y) < 0.01) or (
+				absf(absf(delta.y) - CELL_SIZE) < 0.01
+				and absf(delta.x) < 0.01)
+			if not edge_adjacent:
+				continue
+			var story := _story_of(structure, center)
+			var donates := bool(
+				structure.get("ground_story", false)) \
+				or String(structure.get("id", "")) \
+					.begins_with("struct_start_") \
+				or story == BioForgeStructures \
+					.story_index_for_height(
+						world.ground_height_at_world(
+							Vector3(neighbour.x, 0.0,
+								neighbour.y)))
+			if not donates:
+				continue
+			var gap := absi(story - ground_story)
+			if gap < best_gap \
+					or (gap == best_gap and story < best):
+				best = story
+				best_gap = gap
+	return best
 
 
 ## A spot from a world XZ: finds the loaded record that
@@ -271,18 +357,16 @@ func _spot_at_world(
 ) -> Dictionary:
 	var spot := {
 		"type": type, "grid": grid, "level": level,
+		"ground_story": false,
 		"rotation": rotation, "valid": false, "reason": "",
 		"record": {}, "local_position": Vector2.ZERO,
-		# Ghost seats where the piece will land: the
-		# closest story increment to its ground +
-		# level stories (Adam 2026-12-27), so the
-		# ghost cannot promise a height the build
-		# will not keep.
+		# Ghost seats where the piece will land: height
+		# from the spot's story index only (Adam
+		# 2026-12-27), so the ghost cannot promise a
+		# height the build will not keep.
 		"world_position": Vector3(world_xz.x,
 			BioForgeStructures.seat_y_for_placement(
-				world.ground_height_at_world(
-					Vector3(world_xz.x, 0.0, world_xz.y)),
-				level),
+				0.0, level),
 			world_xz.y),
 	}
 	if world.in_instance():
@@ -336,12 +420,13 @@ func occupancy_conflict(
 		return {}
 	var local: Vector2 = spot["local_position"]
 	var level := int(spot["level"])
+	var center: Vector3 = (record["node"] as Node3D).position
 	var cell := Vector2i(
 		roundi(local.x / CELL_SIZE),
 		roundi(local.y / CELL_SIZE))
 	for structure: Dictionary in record["data"].get(
 			"structures", []):
-		if int(structure.get("level", 0)) != level:
+		if _story_of(structure, center) != level:
 			continue
 		var other_type := String(structure["type"])
 		var other_pos: Vector2 = structure["local_position"]
@@ -442,7 +527,7 @@ func _panel_stack_spot(
 		selected_blueprint, world_xz,
 		Vector2i(roundi(world_xz.x / CELL_SIZE),
 			roundi(world_xz.y / CELL_SIZE)),
-		int(panel.get("level", 0)) + 1,
+		_story_of(panel, center) + 1,
 		float(panel["rotation"]))
 
 
@@ -467,7 +552,7 @@ func builder_target(
 		var center: Vector3 = (record["node"] as Node3D).position
 		for structure: Dictionary in record["data"].get(
 				"structures", []):
-			var verb := _builder_verb(type, structure)
+			var verb := _builder_verb(type, structure, center)
 			if verb.is_empty():
 				continue
 			var pos: Vector2 = structure["local_position"]
@@ -520,7 +605,9 @@ func builder_target(
 	return best
 
 
-func _builder_verb(type: String, structure: Dictionary) -> String:
+func _builder_verb(
+	type: String, structure: Dictionary, center: Vector3
+) -> String:
 	var other := String(structure["type"])
 	if is_ladder(type):
 		if is_edge_panel(other):
@@ -528,9 +615,23 @@ func _builder_verb(type: String, structure: Dictionary) -> String:
 		if is_ladder(other):
 			return "extend_ladder"
 		return ""
-	if type == "root_tile_floor" and other == "root_tile_floor" \
-			and int(structure.get("level", 0)) > 0:
-		return "grow_ceiling"
+	if type == "root_tile_floor" and other == "root_tile_floor":
+		# A floor grows a ceiling only when it already
+		# stands above its ground story — it is itself
+		# a ceiling. A hillside ground floor at index 2
+		# is still a ground floor.
+		var pos: Vector2 = structure["local_position"]
+		var ground_story := BioForgeStructures \
+			.story_index_for_height(
+				world.ground_height_at_world(
+					center + Vector3(pos.x, 0.0, pos.y)))
+		var ground_floor := bool(
+			structure.get("ground_story", false)) \
+			or String(structure.get("id", "")) \
+				.begins_with("struct_start_")
+		if not ground_floor \
+				and _story_of(structure, center) > ground_story:
+			return "grow_ceiling"
 	if is_edge_panel(other):
 		if is_edge_panel(type):
 			return "stack"
@@ -557,7 +658,7 @@ func _special_spot(
 	var local: Vector2 = structure["local_position"]
 	var world_xz := Vector2(
 		center.x + local.x, center.z + local.y)
-	var level := int(structure.get("level", 0))
+	var level := _story_of(structure, center)
 	var verb := String(target["verb"])
 	if verb == "stack":
 		return _spot_at_world(type, world_xz, Vector2i(
@@ -592,8 +693,7 @@ func _special_spot(
 		spot["world_position"] = Vector3(
 			spot["world_position"].x,
 			BioForgeStructures.seat_y_for_placement(
-				world.ground_height_at_world(
-					spot["world_position"]), level),
+				0.0, level),
 			spot["world_position"].z)
 		spot["rotation"] = rotation
 		return spot
@@ -625,7 +725,7 @@ func _special_spot(
 		for other: Dictionary in record["data"].get(
 				"structures", []):
 			if is_edge_panel(String(other["type"])) \
-					and int(other.get("level", 0)) == level + 1 \
+					and _story_of(other, center) == level + 1 \
 					and Vector2(other["local_position"]) \
 						.distance_to(local) < 0.01:
 				wall_above = true
@@ -799,6 +899,8 @@ func _born_record(type: String, spot: Dictionary) -> Dictionary:
 		"local_position": spot["local_position"],
 		"rotation": float(spot["rotation"]),
 		"level": int(spot["level"]),
+		"story_indexed": true,
+		"ground_story": bool(spot.get("ground_story", false)),
 		"health": 120, "max_health": 120,
 		"door_open": 0.0,
 		"grid": spot["grid"],
@@ -1156,7 +1258,8 @@ func put_down_carry(
 	var entity: Dictionary = carry["entity"].duplicate(true)
 	entity["local_position"] = spot["local_position"]
 	entity["grid"] = spot["grid"]
-	entity["level"] = 0
+	entity["level"] = int(spot["level"])
+	entity["story_indexed"] = true
 	entity["rotation"] = float(spot["rotation"])
 	entity["player_placed"] = true
 	var record: Dictionary = spot["record"]
@@ -1214,7 +1317,10 @@ func carry_projection(player_pos: Vector3) -> Dictionary:
 	entity["grid"] = Vector2i(
 		roundi(player_pos.x / CELL_SIZE),
 		roundi(player_pos.z / CELL_SIZE))
-	entity["level"] = 0
+	entity["level"] = BioForgeStructures \
+		.story_index_for_height(
+			world.ground_height_at_world(player_pos))
+	entity["story_indexed"] = true
 	entity["player_placed"] = true
 	return {"record": record, "entity": entity}
 
@@ -1778,31 +1884,35 @@ func climb_ladder(
 		return _refusal("Too Far to Climb",
 			"Stand right beside the ladder, in a cell its " \
 			+ "wall touches.")
-	var ladder_level := int(structure.get("level", 0))
 	var record: Dictionary = target["record"]
 	var center: Vector3 = (record["node"] as Node3D).position
+	var ladder_level := _story_of(structure, center)
 	var local_cell := Vector2(
 		float(cell.x) * CELL_SIZE - center.x,
 		float(cell.y) * CELL_SIZE - center.z)
+	var ground_story := BioForgeStructures \
+		.story_index_for_height(
+			world.ground_height_at_world(Vector3(
+				center.x + local_cell.x, 0.0,
+				center.z + local_cell.y)))
 	var has_footing := func(level: int) -> bool:
-		if level == 0:
+		if level == ground_story:
 			return true
 		for other: Dictionary in record["data"].get(
 				"structures", []):
 			if String(other["type"]) == "root_tile_floor" \
-					and int(other.get("level", 0)) == level \
+					and _story_of(other, center) == level \
 					and Vector2(other["local_position"]) \
 						.distance_to(local_cell) < 0.01:
 				return true
 		return false
-	# Landing seat: the player's own XZ on the snapped
-	# floor of the new story (the floor there seats on
-	# the same increment), a hair above its top.
+	# Landing seat: the player's own XZ on the floor
+	# of the new story — height from the story index
+	# only — a hair above its top.
 	var seat := func(level: int) -> Vector3:
 		return Vector3(player_pos.x,
 			BioForgeStructures.seat_y_for_placement(
-				world.ground_height_at_world(player_pos),
-				level) + 0.15,
+				0.0, level) + 0.15,
 			player_pos.z)
 	if player_level == ladder_level:
 		if not has_footing.call(ladder_level + 1):
