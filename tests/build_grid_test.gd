@@ -34,18 +34,21 @@ func _run() -> void:
 	_check("base_office CELL_SIZE reads BUILD_CELL",
 		BioForgeBaseOffice.CELL_SIZE
 			== BioForgeStructures.BUILD_CELL)
-	# Story snap (Adam 2026-12-27): closest increment
-	# on the datum ladder (median ground ~0.72, so the
-	# pad seats flush instead of burying at absolute 0).
-	_check("snap homestead ground to datum",
+	# Story snap (Adam 2026-12-27): closest clean
+	# increment — 0, 2.5, 5.0 — with the terrace
+	# flattening ground to the datum so the starter
+	# pad terraces down to 0 instead of burying.
+	_check("story datum is clean zero",
+		BioForgeStructures.STORY_DATUM_Y == 0.0)
+	_check("snap homestead ground to clean zero",
 		absf(BioForgeStructures.snapped_story_y(0.81)
-			- 0.72) < 0.001)
+			- 0.0) < 0.001)
 	_check("snap high ground to next increment",
 		absf(BioForgeStructures.snapped_story_y(2.0)
-			- 3.22) < 0.001)
+			- 2.5) < 0.001)
 	_check("snap low ground below datum",
-		absf(BioForgeStructures.snapped_story_y(-1.0)
-			- -1.78) < 0.001)
+		absf(BioForgeStructures.snapped_story_y(-2.0)
+			- -2.5) < 0.001)
 	var floor_rec := {"id": "f", "type": "root_tile_floor",
 		"level": 0}
 	var wall_rec := {"id": "w", "type": "chitin_glass_wall",
@@ -71,7 +74,7 @@ func _run() -> void:
 		"level": 0, "player_placed": true}
 	_check("player-placed furniture snaps with floor",
 		absf(BioForgeStructures.seat_y(pod_rec, 0.81)
-			- 0.72) < 0.001)
+			- 0.0) < 0.001)
 	# Starter homestead on the module: wall + iris flush.
 	var home := BioForgeStructures._starter_homestead()
 	var by_id := {}

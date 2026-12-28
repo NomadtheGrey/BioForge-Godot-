@@ -144,16 +144,21 @@ const IRIS_DOOR_TRIGGER_RADIUS := 2.5
 ## random height their own centre ground happens to
 ## be, so a connected build shares one vertical datum
 ## and the iris step matches the floor beside it.
-## The ladder is anchored at the landform's median
-## height (seed medians run ~0.72 m; homestead ground
-## ~0.8 m on the default seed): increments are
-## STORY_DATUM_Y + k * STORY_HEIGHT. Anchoring at
-## absolute 0 would bury the starter pad ~0.8 m under
-## its own country. STORY_HEIGHT stays the pinned
-## 2.5 m module (2026-12-21), not the retired web
-## 2.4 m story, so snapped floors and 2.5 m walls
-## stay flush story over story. Datum DRAFT.
-const STORY_DATUM_Y := 0.72
+## The increments are clean: 0, 2.5, 5.0, ... (and
+## -2.5 below), exactly as Adam asked. An earlier
+## draft anchored the ladder at 0.72 (seed-median
+## ground) for fear absolute 0 would bury the starter
+## pad ~0.8 m under its own country; that fear is
+## answered by the terrace, not the anchor — terrain
+## under level-0 floors flattens to the datum
+## (BioForgeTerrain.flattened_grid), so the starter
+## pad's ground is pulled down to 0 and the one-cell
+## apron banks back up to country instead of the pad
+## burying. STORY_HEIGHT stays the pinned 2.5 m
+## module (2026-12-21), not the retired web 2.4 m
+## story, so snapped floors and 2.5 m walls stay
+## flush story over story.
+const STORY_DATUM_Y := 0.0
 ## Build pieces that always snap, placed or starter:
 ## floors, edge panels, ladder, rug, canopy. Anything
 ## player-placed snaps too (furniture sits on the
