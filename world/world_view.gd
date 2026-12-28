@@ -251,6 +251,14 @@ var _chime_accum := 0.0
 
 var _camera: Camera3D
 var _zones: Dictionary = {}
+# Cave stamp caches (2026-12-28): dealt zone data
+# generated early for a neighbour's stamp is kept
+# and consumed by that zone's own load, so the
+# neighbour-aware stamp costs no extra dealing;
+# stamp lists are immutable (mouths cannot dissolve)
+# and cache per zone for the seed's life.
+var _dealt_cache: Dictionary = {}
+var _stamp_cache: Dictionary = {}
 # Instance state (P5 batches 2/3): {} on the surface, or
 # {kind:"cavern"|"ruin", record, stack, mouth_id,
 # mouth_coords, instance_id, family, hops, depth, tier}.
@@ -275,6 +283,8 @@ var _hearth_last_arrival_at := -1000000.0
 
 func setup(seed_value: String, camera: Camera3D) -> void:
 	world_seed = seed_value
+	_dealt_cache.clear()
+	_stamp_cache.clear()
 	_camera = camera
 	tool_office.world = self
 	base_office.world = self
@@ -485,6 +495,8 @@ func adopt_world(
 	for zone_record: Dictionary in _zones.values():
 		_free_record(zone_record)
 	_zones = {}
+	_dealt_cache.clear()
+	_stamp_cache.clear()
 	_loaded_center = Vector2i(99999, 99999)
 	world_seed = seed_value
 	parked_path = save_parked_path
@@ -534,8 +546,11 @@ func instance_exit_anchor() -> Dictionary:
 	if facing.length() > 0.001:
 		yaw = _player_yaw(facing.normalized())
 	return {
-		"position": seated_world_position(
-			Vector2(center.x + clear.x, center.z + clear.y)),
+		# Stamped: exit lands on the approach cut,
+		# not the natural field under it.
+		"position": Vector3(center.x + clear.x,
+			_ground_local_stamped(coords, clear) + 0.05,
+			center.z + clear.y),
 		"yaw": yaw,
 		"coords": coords,
 	}
@@ -671,6 +686,69 @@ func _ground_local(coords: Vector2i, local: Vector2) -> float:
 	var center := BioForgeWorldGen.zone_center(coords)
 	return BioForgeTerrain.height_at(
 		world_seed, center.x + local.x, center.z + local.y)
+
+
+## Cave stamps touching one zone, neighbour mouths
+## included: a stamp reaches 7.5 m and can cross the
+## seam, so both sides must raise the same vertices
+## or the hill tears at the border. Neighbour data
+## comes from the live record, the dealt cache, or a
+## fresh deal kept in the cache for that zone's own
+## load to consume — neighbour-aware at no extra
+## dealing cost. Mouths are dealt facts and cannot
+## dissolve, so the list caches for the seed's life.
+func _cave_stamps(coords: Vector2i, data: Dictionary = {}) -> Array:
+	var key := _zone_key(coords)
+	if _stamp_cache.has(key):
+		return _stamp_cache[key]
+	var stamps: Array = []
+	var center := BioForgeWorldGen.zone_center(coords)
+	var half := BioForgeWorldGen.ZONE_SIZE * 0.5
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var ncoords := coords + Vector2i(dx, dz)
+			var ndata := data
+			if ncoords != coords or ndata.is_empty():
+				ndata = _zone_data_for_stamps(ncoords)
+			for stamp: Dictionary in BioForgeTerrain.cave_stamps_for(
+					world_seed, ncoords,
+					ndata.get("structures", [])):
+				# Only stamps that can touch this zone.
+				var sx := clampf(float(stamp["x"]),
+					center.x - half, center.x + half)
+				var sz := clampf(float(stamp["z"]),
+					center.z - half, center.z + half)
+				if Vector2(float(stamp["x"]) - sx,
+						float(stamp["z"]) - sz).length() \
+						<= BioForgeTerrain.CAVE_STAMP_RADIUS:
+					stamps.append(stamp)
+	_stamp_cache[key] = stamps
+	return stamps
+
+
+func _zone_data_for_stamps(coords: Vector2i) -> Dictionary:
+	var key := _zone_key(coords)
+	if _zones.has(key):
+		return _zones[key]["data"]
+	if _dealt_cache.has(key):
+		return _dealt_cache[key]
+	var dealt := BioForgeWorldGen.generate_zone(world_seed, coords)
+	_dealt_cache[key] = dealt
+	return dealt
+
+
+## Stamped ground under a zone-local point: natural
+## field plus cave hills. Dressing, glow flora,
+## creatures and exit spawn seat on this inside
+## stamp radius; dealing, floor snap and liquid
+## stay natural (see BioForgeTerrain).
+func _ground_local_stamped(
+	coords: Vector2i, local: Vector2
+) -> float:
+	var center := BioForgeWorldGen.zone_center(coords)
+	return BioForgeTerrain.stamped_height_at(
+		world_seed, center.x + local.x, center.z + local.y,
+		_cave_stamps(coords))
 
 
 ## Seat a world XZ on the ground (+lift): teleports,
@@ -1632,7 +1710,9 @@ func _creature_ground_y(
 		floori(local_position.x * 2.0),
 		floori(local_position.y * 2.0))
 	if creature.get("ground_cell", Vector2i(99999, 99999)) != cell:
-		creature["ground_y"] = _ground_local(
+		# Stamped: creatures wandering over a cave
+		# hill ride it instead of clipping through.
+		creature["ground_y"] = _ground_local_stamped(
 			record["data"]["coords"], local_position)
 		creature["ground_cell"] = cell
 	return float(creature["ground_y"])
@@ -1925,7 +2005,16 @@ func _update_orbit(delta: float) -> void:
 
 
 func _build_zone(coords: Vector2i) -> void:
-	var data := BioForgeWorldGen.generate_zone(world_seed, coords)
+	# Consume dealt data a neighbour's cave stamp
+	# generated early, when there is some: same deal,
+	# dealt once.
+	var data: Dictionary
+	var dealt_key := _zone_key(coords)
+	if _dealt_cache.has(dealt_key):
+		data = _dealt_cache[dealt_key]
+		_dealt_cache.erase(dealt_key)
+	if data.is_empty():
+		data = BioForgeWorldGen.generate_zone(world_seed, coords)
 	var dealt_cast: Array = data["fauna"]
 	var census := BioForgeOneLaw.census_from_fauna(dealt_cast)
 	var prey_rose_at_ms := 0
@@ -2194,13 +2283,34 @@ func _build_structures(parent: Node3D, data: Dictionary) -> Dictionary:
 	var entries: Array = []
 	for structure: Dictionary in structures:
 		var pos: Vector2 = structure["local_position"]
+		var structure_parts := BioForgeStructures.parts_for(structure)
+		if String(structure["type"]) == "cave_mouth":
+			# Dressing seats on its own stamped ground,
+			# not the anchor's sill: boulders on the hill
+			# shoulder ride the hill, path stones ride
+			# the approach cut. Arch/throat/sigil keep
+			# sill heights (flag "dressing"/"sigil").
+			var sill := _ground_local(coords, pos)
+			var seated: Array[Dictionary] = []
+			for part: Dictionary in structure_parts:
+				if String(part["flag"]) == "dressing_ground":
+					var adjusted := part.duplicate()
+					var part_pos: Vector3 = adjusted["pos"]
+					part_pos.y += _ground_local_stamped(
+						coords,
+						pos + Vector2(part_pos.x, part_pos.z)) - sill
+					adjusted["pos"] = part_pos
+					seated.append(adjusted)
+				if String(part["flag"]) != "dressing_ground":
+					seated.append(part)
+			structure_parts = seated
 		# Seat by the one law (BioForgeStructures.seat_y):
 		# placed/build pieces snap to the closest story
 		# increment so floors and walls share a datum
 		# (Adam 2026-12-27); dealt landmarks ride their
 		# own ground.
 		entries.append({
-			"parts": BioForgeStructures.parts_for(structure),
+			"parts": structure_parts,
 			"origin": Vector3(pos.x,
 				BioForgeStructures.seat_y(structure,
 					_ground_local(coords, pos)), pos.y),
@@ -2262,14 +2372,16 @@ func _build_part_entries(parent: Node3D, entries: Array) -> Dictionary:
 				buckets[key].set_instance_custom_data(
 					slot_index, emissive)
 			var part_life := life
-			if String(part["flag"]) == "dressing":
+			if String(part["flag"]).begins_with("dressing") \
+					or String(part["flag"]) == "sigil":
 				part_life = Basis.IDENTITY
 			buckets[key].set_instance_transform(slot_index,
 				BioForgeBodyBuilder.part_transform(
 					part, origin, part_life, 0.0))
 			if String(part["flag"]) in ["heart", "iris_l",
 					"iris_r", "hearth", "husk", "vat",
-					"chime", "banner_cloth", "tenant"]:
+					"chime", "banner_cloth", "tenant",
+					"sigil"]:
 				dynamic.append({
 					"structure": entry.get("structure", {}),
 					"part": part,
@@ -2463,6 +2575,22 @@ func _step_structures(record: Dictionary, _delta: float) -> void:
 				.set_instance_transform(int(slot["index"]),
 					BioForgeBodyBuilder.part_transform(
 						part, slot["origin"], slot["life"], 0.0))
+		if flag == "sigil":
+			# The descend sigil breathes (web pulse):
+			# emissive swell on a slow sine, per-mouth
+			# phase so two mouths never blink in step.
+			var phase := BioForgeStructures.phase_for_id(
+				String(structure.get("id", "")))
+			var breath := 0.5 + 0.5 * sin(
+				_elapsed * 1.6 + phase * TAU)
+			var bucket: MultiMesh = \
+				record["structure_buckets"][slot["key"]]
+			var sigil_part: Dictionary = slot["part"]
+			var emissive: Color = sigil_part["emissive"]
+			emissive.a = float(sigil_part["emissive_intensity"]) \
+				* (0.72 + 0.5 * breath)
+			bucket.set_instance_custom_data(
+				int(slot["index"]), emissive)
 	for door: Dictionary in record.get("door_solids", []):
 		var node: CollisionShape3D = door["node"]
 		node.disabled = float(door["structure"]["door_open"]) > 0.65
@@ -2524,11 +2652,12 @@ func _build_ground(
 ) -> Dictionary:
 	var coords: Vector2i = data["coords"]
 	var pads := _floor_pads(data)
+	var stamps := _cave_stamps(coords, data)
 	var ground := MeshInstance3D.new()
 	ground.name = "Ground"
 	ground.mesh = BioForgeTerrain.ground_mesh(
 		world_seed, coords, data["tint"],
-		float(data["tint_strength"]), pads)
+		float(data["tint_strength"]), pads, stamps)
 	ground.material_override = BioForgeBiomePatterns \
 		.material_for(world_seed, coords, data)
 	parent.add_child(ground)
@@ -2537,7 +2666,7 @@ func _build_ground(
 	body.name = "GroundBody"
 	var collision := CollisionShape3D.new()
 	collision.shape = BioForgeTerrain.ground_shape(
-		world_seed, coords, pads)
+		world_seed, coords, pads, stamps)
 	var cell := BioForgeTerrain.ground_collision_scale()
 	collision.scale = Vector3(cell, 1.0, cell)
 	body.add_child(collision)
@@ -2739,7 +2868,9 @@ func _build_flora(parent: Node3D, data: Dictionary, coords: Vector2i) -> Diction
 		var center := BioForgeWorldGen.zone_center(coords)
 		var liquid: Dictionary = {}
 		if not bool(data.get("instance", false)):
-			origin_y = _ground_local(coords, pos)
+			# Stamped: glow flora ringed around a mouth
+			# rides the cave hill instead of burying.
+			origin_y = _ground_local_stamped(coords, pos)
 			liquid = BioForgeWaterField.liquid_at(world_seed, Vector2(
 				center.x + pos.x, center.z + pos.y))
 		if not liquid.is_empty() and bool(entity["def"].get("pond", false)):
@@ -3025,6 +3156,59 @@ func _multi_mesh(
 	return _bucket_mesh(mesh_key, authored)
 
 
+## Jittered icosahedron, unit diameter, flat normals:
+## every face shades as one cut plane, which is the
+## whole difference between stone and egg at this size.
+func _rock_mesh() -> Mesh:
+	var t := (1.0 + sqrt(5.0)) * 0.5
+	var verts: Array[Vector3] = []
+	for v: Vector3 in [
+			Vector3(-1, t, 0), Vector3(1, t, 0),
+			Vector3(-1, -t, 0), Vector3(1, -t, 0),
+			Vector3(0, -1, t), Vector3(0, 1, t),
+			Vector3(0, -1, -t), Vector3(0, 1, -t),
+			Vector3(t, 0, -1), Vector3(t, 0, 1),
+			Vector3(-t, 0, -1), Vector3(-t, 0, 1)]:
+		verts.append(v.normalized() * 0.5)
+	# Seeded radial jitter, fixed for every rock: the
+	# per-part rotation/scale carries the variety.
+	var rng := BioForgeWorldGen.WebRng.new(0xCA7E)
+	for i in range(verts.size()):
+		verts[i] *= 0.88 + rng.next_float() * 0.24
+	var faces: Array = [
+		[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10],
+		[0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2],
+		[10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2],
+		[3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5],
+		[2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]]
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	var positions := PackedVector3Array()
+	var normals := PackedVector3Array()
+	for face: Array in faces:
+		var a: Vector3 = verts[int(face[0])]
+		var b: Vector3 = verts[int(face[1])]
+		var c: Vector3 = verts[int(face[2])]
+		var normal := (b - a).cross(c - a).normalized()
+		if normal.dot(a + b + c) < 0.0:
+			normal = -normal
+			var swap := b
+			b = c
+			c = swap
+		for v: Vector3 in [a, b, c]:
+			positions.append(v)
+			normals.append(normal)
+	var uvs := PackedVector2Array()
+	for i in range(positions.size()):
+		uvs.append(Vector2.ZERO)
+	arrays[Mesh.ARRAY_VERTEX] = positions
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
 ## Shared unit meshes (radius/height 1, centered): instance
 ## scale carries every dimension, so buckets never allocate
 ## per-entity geometry.
@@ -3040,6 +3224,13 @@ func _mesh(key: String) -> Mesh:
 			sphere.radial_segments = 12
 			sphere.rings = 6
 			mesh = sphere
+		"rock":
+			# Faceted stone (cave arch, 2026-12-28):
+			# web boulders were dodecahedra. A low
+			# sphere still shades smooth and reads as
+			# an egg in frame, so the rock is a jittered
+			# icosahedron with flat face normals.
+			mesh = _rock_mesh()
 		"cone":
 			var cone := CylinderMesh.new()
 			cone.top_radius = 0.0
@@ -3492,14 +3683,15 @@ func rebuild_structures(record: Dictionary) -> void:
 		var data: Dictionary = record["data"]
 		var coords: Vector2i = data["coords"]
 		var pads := _floor_pads(data)
+		var stamps := _cave_stamps(coords, data)
 		(record["ground_mesh_node"] as MeshInstance3D).mesh = \
 			BioForgeTerrain.ground_mesh(
 				world_seed, coords, data["tint"],
-				float(data["tint_strength"]), pads)
+				float(data["tint_strength"]), pads, stamps)
 		(record["ground_collision_node"]
 				as CollisionShape3D).shape = \
 			BioForgeTerrain.ground_shape(
-				world_seed, coords, pads)
+				world_seed, coords, pads, stamps)
 
 
 ## A one-shot structure is taken (ruin heart/cache):
@@ -3938,8 +4130,9 @@ func _exit_to_surface(title: String, body: String) -> Dictionary:
 		yaw = _player_yaw(facing.normalized())
 	return {
 		"ok": true, "surface": true, "depth": 0,
-		"spawn": seated_world_position(
-			Vector2(center.x + clear.x, center.z + clear.y)),
+		"spawn": Vector3(center.x + clear.x,
+			_ground_local_stamped(coords, clear) + 0.05,
+			center.z + clear.y),
 		"yaw": yaw, "title": title, "body": body,
 	}
 

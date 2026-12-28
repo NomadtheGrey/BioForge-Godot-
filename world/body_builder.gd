@@ -102,8 +102,14 @@ static func part_transform(
 		# tube axis, whose unit diameter is 0.28.
 		basis = basis * Basis(Vector3.RIGHT, PI * 0.5)
 		scale_value = Vector3(extents.x, extents.z / 0.28, extents.y)
+	# Extents are authored in part-local axes, so the
+	# scale must ride inside the basis: Basis.scaled
+	# scales along global axes, which stretched every
+	# rotated non-uniform part toward world X/Z — the
+	# cave opening narrowed to a slit and its sigil
+	# rings flattened to halos (2026-12-28 frames).
 	return Transform3D(
-		basis.scaled(scale_value),
+		basis * Basis.from_scale(scale_value),
 		origin + life * (part["pos"] as Vector3)
 	)
 
