@@ -929,24 +929,20 @@ func _unhandled_input(event: InputEvent) -> void:
 # interactable / builder, then glove/tool. A plant never
 # steals a portal; storage never steals a doorway.
 
-## Camera aim on the player's story floor: the snapped
-## story increment the player's floor seats on (Adam
-## 2026-12-27; web ground ray shape). Touch fallback:
-## a point in
-## front, so USE can always place (desktop never the
-## only path).
+## Camera aim on the player's story floor: the story
+## index the player stands on, height from the index
+## only (Adam 2026-12-27; web ground ray shape).
+## Touch fallback: a point in front, so USE can
+## always place (desktop never the only path). The
+## placement spot assigns its own index from the
+## ground there; the ghost shows that height honestly.
 func _aim_point() -> Vector3:
 	var camera := _player.camera()
 	var origin := camera.global_position
 	var direction := -camera.global_transform.basis.z
-	var ground_y := 0.0
-	if not _world.in_instance():
-		ground_y = _world.ground_height_at_world(
-			_player.global_position)
-	var story := roundi((_player.global_position.y - ground_y)
-		/ BioForgeStructures.STORY_HEIGHT)
-	var floor_y := BioForgeStructures.seat_y_for_placement(
-		ground_y, story)
+	var story := BioForgeStructures.story_index_for_height(
+		_player.global_position.y)
+	var floor_y := BioForgeStructures.story_y(story)
 	if direction.y < -0.05:
 		var t := (floor_y - origin.y) / direction.y
 		if t > 0.0 and t <= 12.0:
@@ -954,23 +950,12 @@ func _aim_point() -> Vector3:
 			if Vector2(point.x, point.z).distance_to(Vector2(
 					_player.global_position.x,
 					_player.global_position.z)) <= 7.5:
-				if _world.in_instance():
-					return Vector3(point.x, floor_y, point.z)
-				return Vector3(point.x,
-					BioForgeStructures.seat_y_for_placement(
-						_world.ground_height_at_world(point),
-						story),
-					point.z)
+				return Vector3(point.x, floor_y, point.z)
 	var forward := -_player.global_transform.basis.z
 	forward.y = 0.0
 	forward = forward.normalized()
 	var fallback := _player.global_position + forward * 2.2
-	if _world.in_instance():
-		return Vector3(fallback.x, floor_y, fallback.z)
-	return Vector3(fallback.x,
-		BioForgeStructures.seat_y_for_placement(
-			_world.ground_height_at_world(fallback), story),
-		fallback.z)
+	return Vector3(fallback.x, floor_y, fallback.z)
 
 
 func _facing() -> Vector2:
@@ -1295,11 +1280,8 @@ func _work_base_target() -> void:
 	if verb == "climb":
 		var result := _world.base_office.climb_ladder(
 			_base_target, _player.global_position,
-			roundi((_player.global_position.y
-				- BioForgeStructures.snapped_story_y(
-					_world.ground_height_at_world(
-						_player.global_position)))
-				/ BioForgeStructures.STORY_HEIGHT))
+			BioForgeStructures.story_index_for_height(
+				_player.global_position.y))
 		if not bool(result.get("ok", false)):
 			_hud.set_status(String(result["title"]) + " — "
 				+ String(result["body"]))
