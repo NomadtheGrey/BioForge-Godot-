@@ -52,9 +52,9 @@ func _process(delta: float) -> void:
 				var pos: Vector2 = structure["local_position"]
 				var origin := Vector3(
 					center.x + pos.x, 0.0, center.z + pos.y)
-				origin.y = view.ground_height_at_world(origin) \
-					+ float(structure.get("level", 0)) \
-					* BioForgeStructures.STORY_HEIGHT
+				origin.y = BioForgeStructures.seat_y(
+					structure,
+					view.ground_height_at_world(origin))
 				model.transform = Transform3D(
 					Basis(Vector3.UP,
 						float(structure.get("rotation", 0.0)))

@@ -29,11 +29,12 @@ extends RefCounted
 ## (41x41 per zone) while the query is exact, so a seated
 ## piece can sit a few centimeters proud or sunk against
 ## the drawn slope between grid points. Connected builds
-## do NOT yet share web's flat datum — each piece seats on
-## its own ground, so a floor run across a slope steps
-## with the land (the datum rule is its own landing).
-## Story levels ride the piece's own ground + level *
-## STORY_HEIGHT. Instances (cavern/ruin) stay flat-floored:
+## share one vertical datum (Adam 2026-12-27): placed
+## floors/walls snap to the closest story increment on
+## the STORY_DATUM_Y ladder (BioForgeStructures.seat_y),
+## so a floor run does not step with the land; dealt
+## landmarks still seat on their own ground. Instances
+## (cavern/ruin) stay flat-floored:
 ## seating asks ground only on the surface.
 
 ## Grid cells per zone edge. 40 cells = 2.5 m spacing:
@@ -122,9 +123,9 @@ static func grid_height_at(grid: PackedFloat32Array, local: Vector2) -> float:
 ## phase), normals from the grid so slopes shade.
 static func ground_mesh(
 	world_seed: String, coords: Vector2i, tint: Color,
-	tint_strength: float
+	tint_strength: float, pads: Array = []
 ) -> ArrayMesh:
-	var grid := height_grid(world_seed, coords)
+	var grid := flattened_grid(world_seed, coords, pads)
 	var half := BioForgeWorldGen.ZONE_SIZE * 0.5
 	var step := BioForgeWorldGen.ZONE_SIZE / float(SEGMENTS)
 	var vertices := PackedVector3Array()
@@ -210,13 +211,73 @@ static func ground_mesh(
 ## scales the collision node x/z by ZONE_SIZE/SEGMENTS
 ## and leaves y at 1 — heights stay true meters.
 static func ground_shape(
-	world_seed: String, coords: Vector2i
+	world_seed: String, coords: Vector2i,
+	pads: Array = []
 ) -> HeightMapShape3D:
 	var shape := HeightMapShape3D.new()
 	shape.map_width = VERTS
 	shape.map_depth = VERTS
-	shape.map_data = height_grid(world_seed, coords)
+	shape.map_data = flattened_grid(world_seed, coords, pads)
 	return shape
+
+
+## Floor pads flatten the terrain (Adam 2026-12-27):
+## each level-0 floor claims its centre vertex — the
+## grid spacing IS the 2.5 m building module — and
+## pulls it to the floor's snapped datum, so the
+## country under a build terraces to the increment
+## instead of poking through the slab or falling away
+## under it. Contiguous floors share vertices' worth
+## of flat pad; the ring of natural vertices around
+## the build is a one-cell apron sloping back to the
+## landform. Pads are {local: Vector2, y: float},
+## derived from structure records every build, so
+## saves store nothing new and dissolving a floor
+## lets the landform stand back up. Seating queries
+## stay on the NATURAL field (height_at): flattening
+## is presentation + collision, never an input to
+## the snap, so there is no feedback loop. The
+## cached natural grid is duplicated, never mutated.
+## One cap (Adam 2026-12-27, water/lava edge cases):
+## a pad whose natural vertex stands UNDER a liquid
+## surface but whose datum seats above it would poke
+## a dirt island through the pond disc. That vertex
+## caps at the surface instead — the deck is the dry
+## surface, the disc laps the slab edge. Shore pads
+## (natural ground already above the surface) and
+## submerged pads (datum under the surface, deck and
+## terrain agree below it) terrace exactly as before.
+## The liquid lookup runs only for a pad pulling its
+## vertex UP, so dry-country pads pay nothing.
+static func flattened_grid(
+	world_seed: String, coords: Vector2i, pads: Array
+) -> PackedFloat32Array:
+	var grid := height_grid(world_seed, coords).duplicate()
+	if pads.is_empty():
+		return grid
+	var half := BioForgeWorldGen.ZONE_SIZE * 0.5
+	var step := BioForgeWorldGen.ZONE_SIZE / float(SEGMENTS)
+	var center := BioForgeWorldGen.zone_center(coords)
+	for pad: Dictionary in pads:
+		var local: Vector2 = pad["local"]
+		var ix := clampi(
+			roundi((local.x + half) / step), 0, SEGMENTS)
+		var iz := clampi(
+			roundi((local.y + half) / step), 0, SEGMENTS)
+		var idx := iz * VERTS + ix
+		var y := float(pad["y"])
+		var natural := grid[idx]
+		if y > natural:
+			var liquid := BioForgeWaterField.liquid_at(
+				world_seed, Vector2(
+					center.x - half + float(ix) * step,
+					center.z - half + float(iz) * step))
+			if not liquid.is_empty() \
+					and natural < float(liquid["water_y"]) \
+					and y > float(liquid["water_y"]):
+				y = float(liquid["water_y"])
+		grid[idx] = y
+	return grid
 
 
 static func ground_collision_scale() -> float:

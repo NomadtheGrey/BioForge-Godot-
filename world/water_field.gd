@@ -575,3 +575,37 @@ static func liquid_at(world_seed: String, world_pos: Vector2) -> Dictionary:
 				"surface_y": seg["surface_y"], "water_y": seg["water_y"],
 				"pond": false}
 	return best
+
+
+## The player's liquid read (Adam 2026-12-27: "if we're,
+## say, hovering we're not wading"). liquid_at above is
+## XZ-only — depth from the carved basin floor — which
+## is right for creatures, flora, and dealing, but wrong
+## for feet: standing on a deck over a pond, jumping
+## over lava, or an upper story over water all read as
+## wading/burning through a dry floor. Here depth is
+## the liquid over the FEET: dry ({}) when feet are at
+## or above the surface, depth over the deck when the
+## deck sits submerged, and never deeper than the
+## basin read (feet pressed a hair under the carved
+## floor on a slope must not invent depth). Feet on
+## the basin floor read exactly as liquid_at, so plain
+## wading, drag, eye-sink, burn, and the held step are
+## unchanged where no floor intervenes. Player origin
+## is the feet (capsule centre +0.85, eye +1.6), so no
+## offset fudge. Numbers DRAFT.
+static func liquid_at_feet(
+	world_seed: String, feet: Vector3
+) -> Dictionary:
+	var liquid := liquid_at(
+		world_seed, Vector2(feet.x, feet.z))
+	if liquid.is_empty():
+		return liquid
+	var over_feet := float(liquid["water_y"]) - feet.y
+	# 1 mm of grace: feet exactly at the surface must
+	# read dry even after Vector3 float32 rounding.
+	if over_feet <= 0.001:
+		return {}
+	liquid["depth"] = minf(
+		float(liquid["depth"]), over_feet)
+	return liquid
