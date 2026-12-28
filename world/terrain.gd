@@ -46,6 +46,29 @@ const VERTS := SEGMENTS + 1
 ## Web slope budget: rise/run <= 0.5 reads buildable
 ## (terrain.ts header; >=90% of home country qualifies).
 const BUILDABLE_SLOPE := 0.5
+## Cave stamp (Adam sketch 2026-12-27, proceed
+## 2026-12-28): a cave mouth staples to the terrain
+## the way a floor pad does — derived from its record
+## every build, nothing stored. The hill rises behind
+## and beside a 2.5 m arched mouth, the approach cuts
+## a walkable throat in front, and the sill (natural
+## ground at the anchor) never moves, so entry, prompt
+## and exit spawn keep their heights. Numbers DRAFT:
+## crest over run 3.5/7.5 stays inside the buildable
+## slope budget, so the hill is climbable country.
+const CAVE_STAMP_RADIUS := 11.5
+const CAVE_STAMP_CREST := 3.75
+## Crest centre sits this far behind the mouth; the
+## cone falls linearly from it, so outer slope is
+## crest/run everywhere instead of steepening at
+## the rim the way a quadratic fall does.
+const CAVE_STAMP_CREST_BEHIND := 3.0
+const CAVE_STAMP_CONE_RADIUS := 8.5
+## Approach cut: cap the throat at sill + this slope
+## out from the mouth, and never plane more than the
+## cap depth off a cliff face (no quarry bench).
+const CAVE_APPROACH_SLOPE := 0.22
+const CAVE_APPROACH_CUT_CAP := 2.0
 
 static var _grid_cache: Dictionary = {}
 
@@ -70,6 +93,123 @@ static func slope_at(world_seed: String, wx: float, wz: float) -> float:
 
 static func is_buildable(world_seed: String, wx: float, wz: float) -> bool:
 	return slope_at(world_seed, wx, wz) <= BUILDABLE_SLOPE
+
+
+## Cave stamps for one zone's structures, in world
+## space: {x, z, facing, sill}. Derived from the dealt
+## mouth records every build — saves store nothing,
+## old saves render hills where boulder piles stood.
+## The view gathers neighbour mouths too (a 7.5 m
+## stamp can cross the seam the 5.2 m footprint
+## cannot), so both sides raise the same vertices.
+static func cave_stamps_for(
+	world_seed: String, coords: Vector2i, structures: Array
+) -> Array:
+	var stamps: Array = []
+	var center := BioForgeWorldGen.zone_center(coords)
+	for structure: Dictionary in structures:
+		if String(structure.get("type", "")) != "cave_mouth":
+			continue
+		var local: Vector2 = structure["local_position"]
+		var wx := center.x + local.x
+		var wz := center.z + local.y
+		stamps.append({
+			"x": wx, "z": wz,
+			"facing": float(structure["rotation"]),
+			"sill": height_at(world_seed, wx, wz),
+			"id": String(structure.get("id", "")),
+		})
+	return stamps
+
+
+## How high the stamp wants the ground above the sill
+## at a point in the mouth's facing frame (forward =
+## out of the mouth, side = across it), or -INF where
+## the stamp does not raise: the throat corridor in
+## front of and just behind the opening stays clear
+## so the black mouth is never buried the way the old
+## base mound buried it, and the approach wedge is
+## cut, never raised. Behind the arch the profile
+## crests; beside it shoulders fall away; the mask
+## eases across the corridor edge so no cliff seam
+## stands where hill meets throat.
+static func cave_stamp_profile(
+	forward: float, side: float
+) -> float:
+	var dist := Vector2(forward, side).length()
+	var crest_dist := Vector2(
+		forward + CAVE_STAMP_CREST_BEHIND, side).length()
+	if crest_dist > CAVE_STAMP_CONE_RADIUS:
+		return -INF
+	var fall := 1.0 - crest_dist / CAVE_STAMP_CONE_RADIUS
+	# Angular weight: full behind, shoulder beside,
+	# nothing in the approach wedge.
+	var behindness := 0.0
+	if dist > 0.001:
+		behindness = clampf(-forward / dist, -1.0, 1.0)
+	var angular := lerpf(0.55, 1.0, maxf(behindness, 0.0))
+	if behindness < 0.0:
+		angular = lerpf(0.55, 0.0, -behindness)
+	# Throat corridor mask: clear within the opening's
+	# width from the approach back to just behind the
+	# arch; deeper behind, the hill closes over.
+	var corridor := smoothstep(1.3, 2.8, absf(side))
+	if forward < -1.8:
+		corridor = maxf(corridor,
+			smoothstep(-1.8, -3.4, forward))
+	if forward > 0.0:
+		# Approach wedge widens as it leaves the mouth;
+		# inside it the cut rules, not the raise.
+		var wedge := 2.0 + forward * 0.35
+		corridor *= smoothstep(wedge, wedge + 2.2, absf(side))
+	if corridor <= 0.001:
+		return -INF
+	return CAVE_STAMP_CREST * fall * angular * corridor
+
+
+## Stamped ground height at a world point: the natural
+## field with nearby cave stamps applied — max behind
+## and beside (country that already rises is simply
+## the hillside; country that falls away gets its
+## shoulder built; the hill never towers above its
+## own sill), capped approach cut in front. This is
+## what dressing, glow flora, creatures and exit
+## spawn ask inside stamp radius. Dealing, floor
+## snap, story index and liquid reads stay on the
+## NATURAL field (height_at) — no feedback loops,
+## the same law floor pads already keep.
+static func stamped_height_at(
+	world_seed: String, wx: float, wz: float, stamps: Array
+) -> float:
+	var natural := height_at(world_seed, wx, wz)
+	if stamps.is_empty():
+		return natural
+	var result := natural
+	for stamp: Dictionary in stamps:
+		var rel := Vector2(
+			wx - float(stamp["x"]), wz - float(stamp["z"]))
+		if rel.length() > CAVE_STAMP_RADIUS:
+			continue
+		var facing := float(stamp["facing"])
+		var out := Vector2(cos(facing), sin(facing))
+		var side_vec := Vector2(-out.y, out.x)
+		var forward := rel.dot(out)
+		var side := rel.dot(side_vec)
+		var sill := float(stamp["sill"])
+		var profile := cave_stamp_profile(forward, side)
+		if profile > -INF:
+			result = maxf(result, sill + profile)
+		# Approach cut: notch a walkable throat where
+		# country rises in front of the mouth, capped
+		# so a cliff is not planed into a bench.
+		if forward > 0.0 and forward <= 7.5:
+			var wedge := 2.0 + forward * 0.35
+			if absf(side) < wedge:
+				var cap := sill + CAVE_APPROACH_SLOPE * forward
+				var cut := minf(result, cap)
+				result = maxf(cut,
+					natural - CAVE_APPROACH_CUT_CAP)
+	return result
 
 
 ## One zone's height grid, row-major (z rows, x across),
@@ -124,9 +264,10 @@ static func grid_height_at(grid: PackedFloat32Array, local: Vector2) -> float:
 ## phase), normals from the grid so slopes shade.
 static func ground_mesh(
 	world_seed: String, coords: Vector2i, tint: Color,
-	tint_strength: float, pads: Array = []
+	tint_strength: float, pads: Array = [],
+	stamps: Array = []
 ) -> ArrayMesh:
-	var grid := flattened_grid(world_seed, coords, pads)
+	var grid := flattened_grid(world_seed, coords, pads, stamps)
 	var half := BioForgeWorldGen.ZONE_SIZE * 0.5
 	var step := BioForgeWorldGen.ZONE_SIZE / float(SEGMENTS)
 	var vertices := PackedVector3Array()
@@ -213,12 +354,13 @@ static func ground_mesh(
 ## and leaves y at 1 — heights stay true meters.
 static func ground_shape(
 	world_seed: String, coords: Vector2i,
-	pads: Array = []
+	pads: Array = [], stamps: Array = []
 ) -> HeightMapShape3D:
 	var shape := HeightMapShape3D.new()
 	shape.map_width = VERTS
 	shape.map_depth = VERTS
-	shape.map_data = flattened_grid(world_seed, coords, pads)
+	shape.map_data = flattened_grid(
+		world_seed, coords, pads, stamps)
 	return shape
 
 
@@ -250,15 +392,40 @@ static func ground_shape(
 ## terrain agree below it) terrace exactly as before.
 ## The liquid lookup runs only for a pad pulling its
 ## vertex UP, so dry-country pads pay nothing.
+## Order law where cave hill and player floors write
+## the same vertices: stamp first (country), pads
+## second (player). A floor built against the mound
+## terraces through it — flatten-the-mountain, the
+## cave is not exempt from the player's shovel — and
+## dissolving lets the stamp stand back up. The
+## reverse would poke stamped dirt through slabs.
 static func flattened_grid(
-	world_seed: String, coords: Vector2i, pads: Array
+	world_seed: String, coords: Vector2i, pads: Array,
+	stamps: Array = []
 ) -> PackedFloat32Array:
 	var grid := height_grid(world_seed, coords).duplicate()
-	if pads.is_empty():
-		return grid
 	var half := BioForgeWorldGen.ZONE_SIZE * 0.5
 	var step := BioForgeWorldGen.ZONE_SIZE / float(SEGMENTS)
 	var center := BioForgeWorldGen.zone_center(coords)
+	if not stamps.is_empty():
+		for iz in range(VERTS):
+			for ix in range(VERTS):
+				var wx := center.x - half + float(ix) * step
+				var wz := center.z - half + float(iz) * step
+				# Cheap reject: only vertices near a
+				# stamp pay the profile math.
+				var near := false
+				for stamp: Dictionary in stamps:
+					if Vector2(wx - float(stamp["x"]),
+							wz - float(stamp["z"])).length() \
+							<= CAVE_STAMP_RADIUS:
+						near = true
+						break
+				if near:
+					grid[iz * VERTS + ix] = stamped_height_at(
+						world_seed, wx, wz, stamps)
+	if pads.is_empty():
+		return grid
 	for pad: Dictionary in pads:
 		var local: Vector2 = pad["local"]
 		var ix := clampi(
