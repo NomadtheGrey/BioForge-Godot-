@@ -238,6 +238,17 @@ static func ground_shape(
 ## is presentation + collision, never an input to
 ## the snap, so there is no feedback loop. The
 ## cached natural grid is duplicated, never mutated.
+## One cap (Adam 2026-12-27, water/lava edge cases):
+## a pad whose natural vertex stands UNDER a liquid
+## surface but whose datum seats above it would poke
+## a dirt island through the pond disc. That vertex
+## caps at the surface instead — the deck is the dry
+## surface, the disc laps the slab edge. Shore pads
+## (natural ground already above the surface) and
+## submerged pads (datum under the surface, deck and
+## terrain agree below it) terrace exactly as before.
+## The liquid lookup runs only for a pad pulling its
+## vertex UP, so dry-country pads pay nothing.
 static func flattened_grid(
 	world_seed: String, coords: Vector2i, pads: Array
 ) -> PackedFloat32Array:
@@ -246,13 +257,26 @@ static func flattened_grid(
 		return grid
 	var half := BioForgeWorldGen.ZONE_SIZE * 0.5
 	var step := BioForgeWorldGen.ZONE_SIZE / float(SEGMENTS)
+	var center := BioForgeWorldGen.zone_center(coords)
 	for pad: Dictionary in pads:
 		var local: Vector2 = pad["local"]
 		var ix := clampi(
 			roundi((local.x + half) / step), 0, SEGMENTS)
 		var iz := clampi(
 			roundi((local.y + half) / step), 0, SEGMENTS)
-		grid[iz * VERTS + ix] = float(pad["y"])
+		var idx := iz * VERTS + ix
+		var y := float(pad["y"])
+		var natural := grid[idx]
+		if y > natural:
+			var liquid := BioForgeWaterField.liquid_at(
+				world_seed, Vector2(
+					center.x - half + float(ix) * step,
+					center.z - half + float(iz) * step))
+			if not liquid.is_empty() \
+					and natural < float(liquid["water_y"]) \
+					and y > float(liquid["water_y"]):
+				y = float(liquid["water_y"])
+		grid[idx] = y
 	return grid
 
 

@@ -642,11 +642,17 @@ func creature_positions() -> Array[Vector3]:
 	return positions
 
 
-## Liquid at a world position for the player controller:
-## {liquid, depth, surface_y} or {} on dry land (P3).
+## Liquid at the player's feet for the player
+## controller: {liquid, depth, surface_y} or {} when
+## dry (P3). Feet-aware (Adam 2026-12-27, hovering is
+## not wading): a deck, a jump, or an upper story over
+## liquid is dry; depth is over the feet, not over the
+## carved basin floor under a submerged deck. The
+## caller passes global_position, whose origin is the
+## feet. Creatures/flora keep the XZ liquid_at read.
 func liquid_at_world(world_position: Vector3) -> Dictionary:
-	return BioForgeWaterField.liquid_at(
-		world_seed, Vector2(world_position.x, world_position.z))
+	return BioForgeWaterField.liquid_at_feet(
+		world_seed, world_position)
 
 
 ## Exact carved ground height under a world point — the
