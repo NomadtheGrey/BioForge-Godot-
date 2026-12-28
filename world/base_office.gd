@@ -182,28 +182,45 @@ static func is_ladder(type: String) -> bool:
 	return type == "vine_ladder"
 
 
-## Snap a facing to its cardinal (web getPlacementRotation
-## snaps yaw to 90° steps; Godot forward is -Z, so the
-## cardinal is read off the camera direction directly).
-static func snapped_facing(forward: Vector3) -> Vector2:
-	var flat := Vector2(forward.x, forward.z)
-	if flat.length() < 0.001:
+## Snap a facing (x, z) to its cardinal (web
+## getPlacementRotation snaps yaw to 90° steps). One
+## helper feeds every grid-bound placement decision —
+## edge axis, panel/ladder yaw, ceiling step — so the
+## axis a wall seats on and the yaw it wears can never
+## disagree. Before Adam's diagonal report
+## (2026-12-27) the axis thresholded the facing but
+## the yaw used it raw: facing 30° off north seated
+## the wall on the north edge yet skewed it 30° off
+## that edge, corners gapping at the joins.
+static func cardinal_facing(facing: Vector2) -> Vector2:
+	if facing.length() < 0.001:
 		return Vector2(0, -1)
-	flat = flat.normalized()
+	var flat := facing.normalized()
 	if absf(flat.x) > absf(flat.y):
 		return Vector2(signf(flat.x), 0)
 	return Vector2(0, signf(flat.y))
 
 
-## Structure yaw for a placement: panels run across the
-## facing (face east, wall runs north-south); uprights
-## face the way the player faces. One getter feeds ghost
-## and click alike, so the ghost cannot lie.
+## Snap a camera forward to its cardinal (Godot
+## forward is -Z, so the cardinal is read off the
+## camera direction directly).
+static func snapped_facing(forward: Vector3) -> Vector2:
+	return cardinal_facing(Vector2(forward.x, forward.z))
+
+
+## Structure yaw for a placement: panels and ladders
+## are grid-bound, so they run across the SNAPPED
+## facing (face roughly east, wall runs north-south
+## flush on its edge, diagonal or not); uprights are
+## not grid-bound rotationally and face the way the
+## player faces, exactly. One getter feeds ghost and
+## click alike, so the ghost cannot lie.
 static func placement_rotation(
 	type: String, facing: Vector2
 ) -> float:
 	if is_edge_panel(type) or is_ladder(type):
-		var axis := Vector2(-facing.y, facing.x)
+		var snapped := cardinal_facing(facing)
+		var axis := Vector2(-snapped.y, snapped.x)
 		return atan2(-axis.y, axis.x)
 	return atan2(facing.x, facing.y)
 
@@ -224,7 +241,12 @@ func ground_spot(
 		float(grid.x) * CELL_SIZE, float(grid.y) * CELL_SIZE)
 	var world_xz := center
 	if is_edge_panel(type):
-		var runs_east_west := absf(facing.x) < 0.7
+		# Same cardinal the yaw snaps to (see
+		# cardinal_facing): facing roughly north or
+		# south, the panel runs east-west on that
+		# cell's north or south edge, flush.
+		var runs_east_west := \
+			absf(cardinal_facing(facing).x) < 0.5
 		if runs_east_west:
 			var side := CELL_SIZE * 0.5
 			if aim_world.z < center.y:
@@ -583,7 +605,13 @@ func _special_spot(
 			roundi(cell_center.x / CELL_SIZE),
 			roundi(cell_center.y / CELL_SIZE)), level + 1, 0.0)
 	if verb == "grow_ceiling":
-		var next_center := world_xz + facing * CELL_SIZE
+		# Sibling of the diagonal wall: the ceiling
+		# steps one whole module toward the SNAPPED
+		# facing, so a diagonal look grows the next
+		# cell centre, not a floor floating off-grid
+		# between four centres.
+		var next_center := world_xz \
+			+ cardinal_facing(facing) * CELL_SIZE
 		return _spot_at_world(type, next_center, Vector2i(
 			roundi(next_center.x / CELL_SIZE),
 			roundi(next_center.y / CELL_SIZE)), level, 0.0)

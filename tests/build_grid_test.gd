@@ -199,6 +199,74 @@ func _run() -> void:
 	_check("east panel edge free",
 		office.occupancy_conflict(
 			"chitin_glass_wall", east_spot).is_empty())
+	# Diagonal facing (Adam 2026-12-27: "the diagonals
+	# were wonky"): axis and yaw snap to the same
+	# cardinal, so the wall seats flush on its edge
+	# instead of skewing off it. 30 degrees off north
+	# still runs east-west at rotation 0.
+	var diag_north := Vector2(-0.5, -0.8660254)
+	var diag_spot := office.ground_spot(
+		"chitin_glass_wall", Vector3(7.6, 0, -1.6),
+		diag_north)
+	_check("diagonal-north wall on north edge",
+		Vector2(diag_spot["local_position"])
+			== Vector2(7.5, -1.25),
+		str(diag_spot["local_position"]))
+	_check("diagonal-north wall yaw flush (0)",
+		absf(float(diag_spot["rotation"])) < 0.001,
+		str(diag_spot["rotation"]))
+	# 30 degrees off east runs north-south on the
+	# east edge at rotation -PI/2, corners on the edge.
+	var diag_east := Vector2(0.8660254, -0.5)
+	var diag_east_spot := office.ground_spot(
+		"chitin_glass_wall", Vector3(6.1, 0, 0.4),
+		diag_east)
+	_check("diagonal-east wall on east edge",
+		Vector2(diag_east_spot["local_position"])
+			== Vector2(6.25, 0.0),
+		str(diag_east_spot["local_position"]))
+	_check("diagonal-east wall yaw flush (-PI/2)",
+		absf(float(diag_east_spot["rotation"])
+			+ PI * 0.5) < 0.001,
+		str(diag_east_spot["rotation"]))
+	# Near-half aim picks the near edge, same flush yaw.
+	var near_spot := office.ground_spot(
+		"chitin_glass_wall", Vector3(10.1, 0, -3.4),
+		Vector2(0, -1))
+	_check("near-half aim wall on near edge",
+		Vector2(near_spot["local_position"])
+			== Vector2(10.0, -3.75)
+		and absf(float(near_spot["rotation"])) < 0.001,
+		str(near_spot["local_position"]))
+	# Ladder is grid-bound like panels and snaps with
+	# them; uprights are not and keep facing the
+	# player exactly, diagonal included.
+	_check("diagonal ladder yaw snaps cardinal",
+		absf(BioForgeBaseOffice.placement_rotation(
+			"vine_ladder", diag_north)) < 0.001)
+	_check("upright keeps exact diagonal facing",
+		absf(BioForgeBaseOffice.placement_rotation(
+			"storage_pod", diag_north)
+			- atan2(diag_north.x, diag_north.y)) < 0.001)
+	# Sibling: grow-ceiling steps one whole module
+	# toward the snapped facing, landing on the next
+	# cell centre instead of floating off-grid.
+	var ceiling_target := {
+		"record": view.active_records()[0],
+		"structure": {
+			"type": "root_tile_floor", "level": 1,
+			"local_position": Vector2(2.5, 2.5),
+			"rotation": 0.0,
+		},
+		"verb": "grow_ceiling",
+	}
+	var ceiling_spot := office._special_spot(
+		"root_tile_floor", ceiling_target,
+		Vector3.ZERO, Vector2(0.5, -0.8660254))
+	_check("diagonal grow-ceiling steps cardinal module",
+		Vector2(ceiling_spot["local_position"])
+			== Vector2(2.5, 0.0),
+		str(ceiling_spot["local_position"]))
 	# Ghost Y is landing Y, on the datum.
 	_check("floor ghost seats on datum increment",
 		absf(Vector3(floor_spot["world_position"]).y
