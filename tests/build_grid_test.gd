@@ -34,6 +34,44 @@ func _run() -> void:
 	_check("base_office CELL_SIZE reads BUILD_CELL",
 		BioForgeBaseOffice.CELL_SIZE
 			== BioForgeStructures.BUILD_CELL)
+	# Story snap (Adam 2026-12-27): closest increment
+	# on the datum ladder (median ground ~0.72, so the
+	# pad seats flush instead of burying at absolute 0).
+	_check("snap homestead ground to datum",
+		absf(BioForgeStructures.snapped_story_y(0.81)
+			- 0.72) < 0.001)
+	_check("snap high ground to next increment",
+		absf(BioForgeStructures.snapped_story_y(2.0)
+			- 3.22) < 0.001)
+	_check("snap low ground below datum",
+		absf(BioForgeStructures.snapped_story_y(-1.0)
+			- -1.78) < 0.001)
+	var floor_rec := {"id": "f", "type": "root_tile_floor",
+		"level": 0}
+	var wall_rec := {"id": "w", "type": "chitin_glass_wall",
+		"level": 0}
+	var door_rec := {"id": "d", "type": "iris_slit_door",
+		"level": 0}
+	_check("floor wall door share one datum",
+		BioForgeStructures.seat_y(floor_rec, 0.79)
+			== BioForgeStructures.seat_y(wall_rec, 0.89)
+		and BioForgeStructures.seat_y(wall_rec, 0.89)
+			== BioForgeStructures.seat_y(door_rec, 0.81))
+	var upper_rec := {"id": "u", "type": "root_tile_floor",
+		"level": 1}
+	_check("level 1 exactly one story above level 0",
+		absf(BioForgeStructures.seat_y(upper_rec, 0.81)
+			- BioForgeStructures.seat_y(floor_rec, 0.81)
+			- BioForgeStructures.STORY_HEIGHT) < 0.001)
+	var cave_rec := {"id": "c", "type": "cave_mouth",
+		"level": 0}
+	_check("dealt landmark keeps own ground",
+		BioForgeStructures.seat_y(cave_rec, 0.81) == 0.81)
+	var pod_rec := {"id": "p", "type": "storage_pod",
+		"level": 0, "player_placed": true}
+	_check("player-placed furniture snaps with floor",
+		absf(BioForgeStructures.seat_y(pod_rec, 0.81)
+			- 0.72) < 0.001)
 	# Starter homestead on the module: wall + iris flush.
 	var home := BioForgeStructures._starter_homestead()
 	var by_id := {}
@@ -161,5 +199,65 @@ func _run() -> void:
 	_check("east panel edge free",
 		office.occupancy_conflict(
 			"chitin_glass_wall", east_spot).is_empty())
+	# Ghost Y is landing Y, on the datum.
+	_check("floor ghost seats on datum increment",
+		absf(Vector3(floor_spot["world_position"]).y
+			- BioForgeStructures.STORY_DATUM_Y) < 0.001,
+		str(floor_spot["world_position"]))
+	_check("wall ghost seats on same datum",
+		absf(Vector3(wall_spot["world_position"]).y
+			- BioForgeStructures.STORY_DATUM_Y) < 0.001,
+		str(wall_spot["world_position"]))
+	# Whole starter pad one Y on real default-seed
+	# ground (no bury, no step, iris flush with floor).
+	var pad_y := -999.0
+	var pad_flat := true
+	for s_rec: Dictionary in home:
+		var lp: Vector2 = s_rec["local_position"]
+		var y := BioForgeStructures.seat_y(s_rec,
+			view.ground_height_at_world(
+				Vector3(lp.x, 0.0, lp.y)))
+		if pad_y < -900.0:
+			pad_y = y
+		elif absf(y - pad_y) > 0.001:
+			pad_flat = false
+	_check("starter pad all pieces one datum Y",
+		pad_flat and absf(pad_y
+			- BioForgeStructures.STORY_DATUM_Y) < 0.001,
+		str(pad_y))
+	# Terrain flattening: floor pads pull their centre
+	# vertex to datum, neighbours stay natural, and
+	# the cached natural grid is never mutated.
+	var seed_value := BioForgeWorldGen.DEFAULT_WORLD_SEED
+	var natural := BioForgeTerrain.height_grid(
+		seed_value, Vector2i.ZERO)
+	var centre_idx := 20 * BioForgeTerrain.VERTS + 20
+	var flat := BioForgeTerrain.flattened_grid(
+		seed_value, Vector2i.ZERO,
+		[{"local": Vector2.ZERO,
+			"y": BioForgeStructures.STORY_DATUM_Y}])
+	_check("pad vertex flattened to datum",
+		absf(flat[centre_idx]
+			- BioForgeStructures.STORY_DATUM_Y) < 0.001,
+		str(flat[centre_idx]))
+	_check("apron vertex stays natural",
+		flat[centre_idx + 1] == natural[centre_idx + 1])
+	_check("natural grid cache unmutated",
+		BioForgeTerrain.height_grid(
+			seed_value, Vector2i.ZERO)[centre_idx]
+			== natural[centre_idx]
+		and absf(natural[centre_idx]
+			- BioForgeStructures.STORY_DATUM_Y) > 0.01,
+		str(natural[centre_idx]))
+	var pads: Array = view._floor_pads(
+		view.active_records()[0]["data"])
+	_check("starter floors terrace four pads",
+		pads.size() == 4, str(pads.size()))
+	var pads_flat := true
+	for pad: Dictionary in pads:
+		if absf(float(pad["y"])
+				- BioForgeStructures.STORY_DATUM_Y) > 0.001:
+			pads_flat = false
+	_check("all starter pads at datum", pads_flat)
 	print("RESULT ", _checks - _failures, "/", _checks)
 	get_tree().quit(1 if _failures > 0 else 0)

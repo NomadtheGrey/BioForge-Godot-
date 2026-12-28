@@ -138,6 +138,81 @@ const PLAYER_RADIUS := 0.42
 const WORLD_BOUNDARY := 48.0
 const IRIS_DOOR_TRIGGER_RADIUS := 2.5
 
+## THE STORY SNAP (Adam 2026-12-27): placed floors —
+## and the walls/doors standing with them — seat at
+## the closest story increment, never at whatever
+## random height their own centre ground happens to
+## be, so a connected build shares one vertical datum
+## and the iris step matches the floor beside it.
+## The ladder is anchored at the landform's median
+## height (seed medians run ~0.72 m; homestead ground
+## ~0.8 m on the default seed): increments are
+## STORY_DATUM_Y + k * STORY_HEIGHT. Anchoring at
+## absolute 0 would bury the starter pad ~0.8 m under
+## its own country. STORY_HEIGHT stays the pinned
+## 2.5 m module (2026-12-21), not the retired web
+## 2.4 m story, so snapped floors and 2.5 m walls
+## stay flush story over story. Datum DRAFT.
+const STORY_DATUM_Y := 0.72
+## Build pieces that always snap, placed or starter:
+## floors, edge panels, ladder, rug, canopy. Anything
+## player-placed snaps too (furniture sits on the
+## snapped floor, not on its own ground); world-dealt
+## landmarks (cave mouths, ruins, Presence) keep
+## seating on their own ground.
+const STORY_SNAP_TYPES: Array[String] = [
+	"root_tile_floor", "heart_tile", "chitin_glass_wall",
+	"iris_slit_door", "rootweave_wall", "saltglass_pane",
+	"pen_fence", "pen_gate", "vine_ladder", "woven_rug",
+	"spore_canopy",
+]
+
+
+## Closest story increment to a height, on the datum
+## ladder. Pure; the one snap every reader shares.
+static func snapped_story_y(height: float) -> float:
+	return STORY_DATUM_Y + roundf(
+		(height - STORY_DATUM_Y) / STORY_HEIGHT) \
+		* STORY_HEIGHT
+
+
+## Does this record seat on the story ladder?
+static func snaps_to_story(structure: Dictionary) -> bool:
+	if bool(structure.get("player_placed", false)):
+		return true
+	if String(structure.get("id", "")).begins_with(
+			"struct_start_"):
+		return true
+	return String(structure.get("type", "")) \
+		in STORY_SNAP_TYPES
+
+
+## THE seating read: base Y for a structure standing
+## on ground_y at its stored level. Snapped pieces
+## land on the closest increment to ground + level
+## stories; dealt landmarks ride their own ground.
+## Rendering, solids, ghost, aim, ladder, lights, and
+## model drop-ins all ask here, so no reader can
+## disagree with the piece it addresses.
+static func seat_y(
+	structure: Dictionary, ground_y: float
+) -> float:
+	var level := int(structure.get("level", 0))
+	if snaps_to_story(structure):
+		return snapped_story_y(
+			ground_y + float(level) * STORY_HEIGHT)
+	return ground_y + float(level) * STORY_HEIGHT
+
+
+## Seat Y for a piece not yet placed (ghost/spot):
+## placement always grows a player-placed record, so
+## it always snaps.
+static func seat_y_for_placement(
+	ground_y: float, level: int
+) -> float:
+	return snapped_story_y(
+		ground_y + float(level) * STORY_HEIGHT)
+
 const WORLD_FATES: Array[String] = [
 	"gardeners", "crash", "long_experiment", "evacuation",
 	"becoming", "war", "sickness", "taken_out", "uplift",

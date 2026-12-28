@@ -929,9 +929,10 @@ func _unhandled_input(event: InputEvent) -> void:
 # interactable / builder, then glove/tool. A plant never
 # steals a portal; storage never steals a doorway.
 
-## Camera aim on the player's story floor: the landform
-## under the player plus story height (parity fidelity;
-## web ground ray shape). Touch fallback: a point in
+## Camera aim on the player's story floor: the snapped
+## story increment the player's floor seats on (Adam
+## 2026-12-27; web ground ray shape). Touch fallback:
+## a point in
 ## front, so USE can always place (desktop never the
 ## only path).
 func _aim_point() -> Vector3:
@@ -944,8 +945,8 @@ func _aim_point() -> Vector3:
 			_player.global_position)
 	var story := roundi((_player.global_position.y - ground_y)
 		/ BioForgeStructures.STORY_HEIGHT)
-	var floor_y := ground_y + float(story) \
-		* BioForgeStructures.STORY_HEIGHT
+	var floor_y := BioForgeStructures.seat_y_for_placement(
+		ground_y, story)
 	if direction.y < -0.05:
 		var t := (floor_y - origin.y) / direction.y
 		if t > 0.0 and t <= 12.0:
@@ -956,9 +957,9 @@ func _aim_point() -> Vector3:
 				if _world.in_instance():
 					return Vector3(point.x, floor_y, point.z)
 				return Vector3(point.x,
-					_world.ground_height_at_world(point)
-						+ float(story)
-						* BioForgeStructures.STORY_HEIGHT,
+					BioForgeStructures.seat_y_for_placement(
+						_world.ground_height_at_world(point),
+						story),
 					point.z)
 	var forward := -_player.global_transform.basis.z
 	forward.y = 0.0
@@ -967,8 +968,8 @@ func _aim_point() -> Vector3:
 	if _world.in_instance():
 		return Vector3(fallback.x, floor_y, fallback.z)
 	return Vector3(fallback.x,
-		_world.ground_height_at_world(fallback)
-			+ float(story) * BioForgeStructures.STORY_HEIGHT,
+		BioForgeStructures.seat_y_for_placement(
+			_world.ground_height_at_world(fallback), story),
 		fallback.z)
 
 
@@ -1295,8 +1296,9 @@ func _work_base_target() -> void:
 		var result := _world.base_office.climb_ladder(
 			_base_target, _player.global_position,
 			roundi((_player.global_position.y
-				- _world.ground_height_at_world(
-					_player.global_position))
+				- BioForgeStructures.snapped_story_y(
+					_world.ground_height_at_world(
+						_player.global_position)))
 				/ BioForgeStructures.STORY_HEIGHT))
 		if not bool(result.get("ok", false)):
 			_hud.set_status(String(result["title"]) + " — "

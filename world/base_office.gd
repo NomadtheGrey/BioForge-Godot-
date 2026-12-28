@@ -251,13 +251,16 @@ func _spot_at_world(
 		"type": type, "grid": grid, "level": level,
 		"rotation": rotation, "valid": false, "reason": "",
 		"record": {}, "local_position": Vector2.ZERO,
-		# Ghost seats on the landform (parity fidelity),
-		# story levels above the piece's own ground.
+		# Ghost seats where the piece will land: the
+		# closest story increment to its ground +
+		# level stories (Adam 2026-12-27), so the
+		# ghost cannot promise a height the build
+		# will not keep.
 		"world_position": Vector3(world_xz.x,
-			world.ground_height_at_world(
-				Vector3(world_xz.x, 0.0, world_xz.y))
-				+ float(level)
-				* BioForgeStructures.STORY_HEIGHT,
+			BioForgeStructures.seat_y_for_placement(
+				world.ground_height_at_world(
+					Vector3(world_xz.x, 0.0, world_xz.y)),
+				level),
 			world_xz.y),
 	}
 	if world.in_instance():
@@ -451,7 +454,9 @@ func builder_target(
 			if String(structure["type"]) == "root_tile_floor":
 				height = 0.15
 			var target_at := center + Vector3(pos.x,
-				float(level) * BioForgeStructures.STORY_HEIGHT
+				BioForgeStructures.seat_y(structure,
+					world.ground_height_at_world(
+						center + Vector3(pos.x, 0.0, pos.y)))
 					+ height, pos.y)
 			if target_at.distance_to(player_pos) > 5.5:
 				continue
@@ -564,7 +569,9 @@ func _special_spot(
 		spot["level"] = level
 		spot["world_position"] = Vector3(
 			spot["world_position"].x,
-			float(level) * BioForgeStructures.STORY_HEIGHT,
+			BioForgeStructures.seat_y_for_placement(
+				world.ground_height_at_world(
+					spot["world_position"]), level),
 			spot["world_position"].z)
 		spot["rotation"] = rotation
 		return spot
@@ -875,8 +882,10 @@ func nearest_interactable(
 				continue
 			var pos: Vector2 = structure["local_position"]
 			var at := center + Vector3(pos.x,
-				float(int(structure.get("level", 0)))
-					* BioForgeStructures.STORY_HEIGHT, pos.y)
+				BioForgeStructures.seat_y(structure,
+					world.ground_height_at_world(
+						center + Vector3(pos.x, 0.0, pos.y))),
+				pos.y)
 			var dist := Vector2(player_pos.x, player_pos.z) \
 				.distance_to(Vector2(at.x, at.z))
 			if dist > best_dist:
@@ -900,8 +909,10 @@ func structure_world_position(
 	var center: Vector3 = (record["node"] as Node3D).position
 	var pos: Vector2 = structure["local_position"]
 	return center + Vector3(pos.x,
-		float(int(structure.get("level", 0)))
-			* BioForgeStructures.STORY_HEIGHT, pos.y)
+		BioForgeStructures.seat_y(structure,
+			world.ground_height_at_world(
+				center + Vector3(pos.x, 0.0, pos.y))),
+		pos.y)
 
 
 # ---------------------------------------------------------------------
@@ -1756,15 +1767,14 @@ func climb_ladder(
 						.distance_to(local_cell) < 0.01:
 				return true
 		return false
-	# Landing seat: the player's own XZ at the new
-	# story above the landform (parity fidelity; main
-	# writes this teleport — it always expected a
-	# position the verb never returned).
+	# Landing seat: the player's own XZ on the snapped
+	# floor of the new story (the floor there seats on
+	# the same increment), a hair above its top.
 	var seat := func(level: int) -> Vector3:
 		return Vector3(player_pos.x,
-			world.ground_height_at_world(player_pos)
-				+ float(level)
-				* BioForgeStructures.STORY_HEIGHT + 0.05,
+			BioForgeStructures.seat_y_for_placement(
+				world.ground_height_at_world(player_pos),
+				level) + 0.15,
 			player_pos.z)
 	if player_level == ladder_level:
 		if not has_footing.call(ladder_level + 1):
