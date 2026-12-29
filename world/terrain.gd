@@ -46,8 +46,8 @@ const VERTS := SEGMENTS + 1
 ## Web slope budget: rise/run <= 0.5 reads buildable
 ## (terrain.ts header; >=90% of home country qualifies).
 const BUILDABLE_SLOPE := 0.5
-## Cave stamp (Adam sketch 2026-12-27, proceed
-## 2026-12-28): a cave mouth staples to the terrain
+## Cave stamp (Adam sketch 2026-12-27; nine-point
+## rebuild 2026-12-28): a cave mouth staples to the terrain
 ## the way a floor pad does — derived from its record
 ## every build, nothing stored. The hill rises behind
 ## and beside a 2.5 m arched mouth, the approach cuts
@@ -113,11 +113,19 @@ static func cave_stamps_for(
 		var local: Vector2 = structure["local_position"]
 		var wx := center.x + local.x
 		var wz := center.z + local.y
+		# Seeded variation: crest height and crest
+		# side-shift derive from the mouth id, so no
+		# two cave hills share a silhouette.
+		var phase := float(BioForgeWorldGen.hash_text(\
+			"cave-stamp:" + String(structure.get("id", "")))) \
+			/ 4294967295.0
 		stamps.append({
 			"x": wx, "z": wz,
 			"facing": float(structure["rotation"]),
 			"sill": height_at(world_seed, wx, wz),
 			"id": String(structure.get("id", "")),
+			"crest": CAVE_STAMP_CREST * (0.88 + phase * 0.26),
+			"shift": (phase - 0.5) * 2.4,
 		})
 	return stamps
 
@@ -134,11 +142,13 @@ static func cave_stamps_for(
 ## eases across the corridor edge so no cliff seam
 ## stands where hill meets throat.
 static func cave_stamp_profile(
-	forward: float, side: float
+	forward: float, side: float,
+	crest: float = CAVE_STAMP_CREST, shift: float = 0.0
 ) -> float:
 	var dist := Vector2(forward, side).length()
 	var crest_dist := Vector2(
-		forward + CAVE_STAMP_CREST_BEHIND, side).length()
+		forward + CAVE_STAMP_CREST_BEHIND,
+		side - shift).length()
 	if crest_dist > CAVE_STAMP_CONE_RADIUS:
 		return -INF
 	var fall := 1.0 - crest_dist / CAVE_STAMP_CONE_RADIUS
@@ -164,7 +174,7 @@ static func cave_stamp_profile(
 		corridor *= smoothstep(wedge, wedge + 2.2, absf(side))
 	if corridor <= 0.001:
 		return -INF
-	return CAVE_STAMP_CREST * fall * angular * corridor
+	return crest * fall * angular * corridor
 
 
 ## Stamped ground height at a world point: the natural
@@ -196,7 +206,9 @@ static func stamped_height_at(
 		var forward := rel.dot(out)
 		var side := rel.dot(side_vec)
 		var sill := float(stamp["sill"])
-		var profile := cave_stamp_profile(forward, side)
+		var profile := cave_stamp_profile(forward, side,
+			float(stamp.get("crest", CAVE_STAMP_CREST)),
+			float(stamp.get("shift", 0.0)))
 		if profile > -INF:
 			result = maxf(result, sill + profile)
 		# Approach cut: notch a walkable throat where
@@ -209,6 +221,13 @@ static func stamped_height_at(
 				var cut := minf(result, cap)
 				result = maxf(cut,
 					natural - CAVE_APPROACH_CUT_CAP)
+		# Sill wins, protected, never lowered (point 4):
+		# in the mouth corridor the ground never drops
+		# below sill height, whatever the cut or the
+		# natural field does beside it.
+		if forward > -1.6 and forward < 1.6 \
+				and absf(side) < 1.45:
+			result = maxf(result, sill)
 	return result
 
 

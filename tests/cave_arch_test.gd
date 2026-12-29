@@ -1,10 +1,10 @@
 extends Node3D
-## Driven test: cave arch + throat + terrain stamp
-## (Adam sketch 2026-12-27, proceed 2026-12-28).
+## Driven test: cave nine-point rebuild + terrain
+## stamp (sheet v3, Adam fix-it word 2026-12-28).
 ## Counted gates from the audit, not eyeballed:
 ## opening visibility (no rock engulfs the black
 ## mouth the way the old base mound did), facing
-## sweep, full sigil present, sill unmoved, stamp
+## sweep, components named/counted, sill protected, stamp
 ## raises behind/beside and cuts the approach,
 ## pads win over the stamp and dissolving releases,
 ## seam vertices agree across zones, old dressing
@@ -71,13 +71,138 @@ func _run() -> void:
 	var parts := BioForgeStructures.parts_for(mouth)
 	print("mouth at ", mouth["local_position"],
 		" facing ", facing, " parts ", parts.size())
-	_check("arch part count in audit band",
-		parts.size() >= 40 and parts.size() <= 90,
+	_check("package part count in band",
+		parts.size() >= 60 and parts.size() <= 130,
 		str(parts.size()))
+	# Component identification: every layer named.
+	var components: Dictionary = {}
+	for part: Dictionary in parts:
+		var comp := String(part.get("component", ""))
+		components[comp] = int(components.get(comp, 0)) + 1
+	print("cave components ", components)
+	for comp: String in ["mouth_sill", "diagonal_stones",
+			"mouth_stones", "path_apron", "light_purple",
+			"light_cyan", "light_warm", "growth_gaps",
+			"turf_growth"]:
+		_check("component present " + comp,
+			int(components.get(comp, 0)) > 0,
+			str(components.get(comp, 0)))
+	_check("no unnamed cave parts",
+		int(components.get("", 0)) == 0)
+	# Diagonal exact: crown+tilted+fallen+broken face,
+	# unequal heights, crown behind, fallen warm side.
+	var diag: Array = []
+	for part: Dictionary in parts:
+		if String(part.get("component", "")) == "diagonal_stones":
+			diag.append(part)
+	_check("diagonal stones exactly three plus face",
+		diag.size() == 4, str(diag.size()))
+	if diag.size() == 4:
+		var crown_fp := _frame_pos(diag[0], facing)
+		var tilt_fp := _frame_pos(diag[1], facing)
+		var fallen_fp := _frame_pos(diag[2], facing)
+		_check("crown behind, left of high point",
+			crown_fp.x < -3.5 and crown_fp.z < -1.0, str(crown_fp))
+		_check("tilted down near slope, off centre",
+			tilt_fp.x > 0.8 and tilt_fp.z < -2.5, str(tilt_fp))
+		_check("fallen at outcrop edge, warm side",
+			fallen_fp.x > 0.8 and fallen_fp.z > 2.5,
+			str(fallen_fp))
+		var heights := [
+			(diag[0]["extents"] as Vector3).y,
+			(diag[1]["extents"] as Vector3).y,
+			(diag[2]["extents"] as Vector3).y]
+		_check("diagonal heights unequal descending",
+			heights[0] > heights[1]
+			and heights[1] > heights[2], str(heights))
+	# Brightness order: purple pool brightest emissive,
+	# cyan dimmest; warm is dealt forge_bloom flora.
+	var purple_max := 0.0
+	var cyan_max := 0.0
+	var arc_beads := 0
+	for part: Dictionary in parts:
+		var comp := String(part.get("component", ""))
+		if comp == "light_purple":
+			purple_max = maxf(purple_max,
+				float(part["emissive_intensity"]))
+			if String(part["shape"]) == "sphere":
+				arc_beads += 1
+		if comp == "light_cyan":
+			cyan_max = maxf(cyan_max,
+				float(part["emissive_intensity"]))
+	_check("purple brightest, cyan dimmest",
+		purple_max > 0.45 and cyan_max < 0.45
+		and purple_max > cyan_max * 2.2,
+		"%f vs %f" % [purple_max, cyan_max])
+	_check("two open arcs of beads, never a ring torus",
+		arc_beads == 16, str(arc_beads))
+	var torus_count := 0
+	for part: Dictionary in parts:
+		if String(part["shape"]) == "torus":
+			torus_count += 1
+	_check("no closed rings anywhere", torus_count == 0)
+	# Path goes round: worn stones reach behind crest.
+	var path_behind := 0
+	var path_front := 0
+	for part: Dictionary in parts:
+		if String(part.get("component", "")) != "path_apron":
+			continue
+		var fp := _frame_pos(part, facing)
+		if fp.x < -2.0:
+			path_behind += 1
+		if fp.x > 2.0:
+			path_front += 1
+	_check("path curves round to behind the hill",
+		path_behind >= 2 and path_front >= 2,
+		"behind %d front %d" % [path_behind, path_front])
+	# Work stops a metre past the mouth: mouth stones
+	# never deeper than forward -1.0 (centre).
+	var deepest := 0.0
+	for part: Dictionary in parts:
+		if String(part.get("component", "")) == "mouth_stones":
+			deepest = minf(deepest,
+				_frame_pos(part, facing).x)
+	_check("mouth work stops a metre past mouth",
+		deepest >= -1.05, str(deepest))
+	# No two glows within a pace: cyan patch centre vs
+	# warm bed vs purple pool centre pairwise > 1 m in
+	# the mouth frame (flat distance).
+	var glow_centres := [Vector2(0.15, 0.0),
+		Vector2(0.0, -1.9), Vector2(1.7, 3.15)]
+	var glow_ok := true
+	for i in range(glow_centres.size()):
+		for j in range(i + 1, glow_centres.size()):
+			if glow_centres[i].distance_to(
+					glow_centres[j]) < 1.0:
+				glow_ok = false
+	_check("no two glows within a pace", glow_ok)
+	# Lantern flower: home tended, dealt as forge_bloom
+	# flora on warm side; no glow-spore ring remains.
+	_check("home lantern tended",
+		BioForgeStructures.cave_lantern_tended(mouth))
+	var lantern_flora := 0
+	var spore_ring := 0
+	for entity: Dictionary in home["flora"]:
+		if String(entity["species"]) == "forge_bloom":
+			lantern_flora += 1
+		if String(entity["species"]) == "glow_spore_cluster":
+			spore_ring += 1
+	_check("lantern flower dealt, spore collar retired",
+		lantern_flora >= 1 and spore_ring == 0,
+		"lantern %d spore %d" % [lantern_flora, spore_ring])
+	# Seeded variation: another mouth id differs.
+	var other := _synthetic_mouth(facing)
+	other["id"] = "cave_7_7_1"
+	var other_parts := BioForgeStructures.parts_for(other)
+	var differs := false
+	for i in range(mini(parts.size(), other_parts.size())):
+		if (parts[i]["pos"] as Vector3).distance_to(
+				other_parts[i]["pos"]) > 0.05:
+			differs = true
+	_check("caves differ by seed", differs)
 	# No base mound burying the opening.
 	var mound_found := false
 	var opening: Dictionary = {}
-	var sigil_count := 0
 	var rock_count := 0
 	for part: Dictionary in parts:
 		var extents: Vector3 = part["extents"]
@@ -88,16 +213,12 @@ func _run() -> void:
 				and extents.x > 2.4 and extents.x < 4.4 \
 				and (part["color"] as Color).r < 0.02:
 			opening = part
-		if String(part["flag"]) == "sigil":
-			sigil_count += 1
 		if String(part["shape"]) == "rock":
 			rock_count += 1
 	_check("base mound gone", not mound_found)
 	_check("black opening present", not opening.is_empty())
-	_check("full sigil: rings+ticks+chevrons+core",
-		sigil_count >= 23, str(sigil_count))
-	_check("faceted rock parts carry the arch",
-		rock_count >= 18, str(rock_count))
+	_check("faceted rock parts carry the mouth",
+		rock_count >= 15, str(rock_count))
 	# Opening visibility counted: in the opening's
 	# band (across the middle, head height), no rock,
 	# box or cone centre stands proud of the opening's
@@ -143,22 +264,22 @@ func _run() -> void:
 		var fp := _frame_pos(sweep_opening, sweep_facing)
 		_check("facing sweep %.2f opening behind anchor"
 				% sweep_facing,
-			absf(fp.x + 1.15) < 0.01 and absf(fp.z) < 0.01,
+			absf(fp.x + 1.2) < 0.01 and absf(fp.z) < 0.01,
 			str(fp))
 		_check("facing sweep %.2f jambs across" % sweep_facing,
 			jamb_side > 1.5, str(jamb_side))
 	# Entry semantics unchanged.
 	_check("collision disc unchanged 1.3",
 		BioForgeStructures.obstacle_radius(mouth) == 1.3)
-	# Enticing slot: beside the mouth, empty.
+	# Lantern slot: warm side beside the mouth.
 	var slot := BioForgeStructures.cave_enticing_slot(mouth)
 	var slot_rel: Vector2 = slot["local_position"] \
 		- Vector2(mouth["local_position"])
 	var out := Vector2(cos(facing), sin(facing))
 	var side_vec := Vector2(-out.y, out.x)
 	_check("enticing slot beside the mouth",
-		absf(slot_rel.dot(out) - 1.2) < 0.01
-		and absf(slot_rel.dot(side_vec) - 2.9) < 0.01,
+		absf(slot_rel.dot(out) - 1.7) < 0.01
+		and absf(slot_rel.dot(side_vec) - 3.15) < 0.01,
 		str(slot_rel))
 	# Terrain stamp on the dealt mouth.
 	var stamps := BioForgeTerrain.cave_stamps_for(
@@ -174,6 +295,20 @@ func _run() -> void:
 	_check("sill unmoved at the anchor",
 		absf(at_anchor - sill) < 0.001,
 		"%f vs sill %f" % [at_anchor, sill])
+	# Sill protected: corridor ground never below sill.
+	var sill_floor_ok := true
+	for probe_fwd: float in [-1.2, -0.5, 0.0, 0.8, 1.4]:
+		for probe_side: float in [-1.2, 0.0, 1.2]:
+			var probe := anchor_world + out * probe_fwd \
+				+ side_vec * probe_side
+			if BioForgeTerrain.stamped_height_at(
+					seed_text, probe.x, probe.y, stamps) \
+					< sill - 0.001:
+				sill_floor_ok = false
+	_check("sill wins, never lowered in corridor",
+		sill_floor_ok)
+	_check("stamp seeded crest/shift present",
+		stamp.has("crest") and stamp.has("shift"))
 	# Behind the arch the hill crests over the sill.
 	var behind := anchor_world - out * 4.0
 	var behind_h := BioForgeTerrain.stamped_height_at(

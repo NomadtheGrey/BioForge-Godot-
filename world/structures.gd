@@ -11,11 +11,11 @@ extends RefCounted
 ##   cave_mouth (+ generated dressing, caveSurface.ts; spawn
 ##     zone guaranteed exactly one, presence by biome, second
 ##     mouth far/fungal/ember; footprint 5.2 m, portal 1.4 m,
-##     exit anchor +2 m facing; glow_spore_cluster flora ring
-##     dealt around every mouth, outside the census; look
-##     rebuilt 2026-12-28 per Adam's sketch — arch + throat
-##     in a terrain-stamped hill, full web sigil, dealing
-##     untouched so old saves render the new mouth)
+##     exit anchor +2 m facing; lantern flower tended only where residents used
+##     the door; look rebuilt 2026-12-28 nine-point
+##     package — natural hole in rocky turf rise,
+##     diagonal stones, path round, purple/warm/cyan
+##     light order, old saves render the new mouth)
 ##   ruin_landmark (+ dressing + gate, ruins.ts; world fate
 ##     from seed alone picks variant/tint; tier by hops
 ##     traces/small/medium/grand, footprint 3/5.5/8/10.5 m;
@@ -639,50 +639,45 @@ static func _dress_mouth(
 	return pieces
 
 
-## Glow spore clusters ring every mouth (worldGen.ts): real
-## harvestable flora, outside the census, never in the doorway.
+## Residents' lantern flower (nine-point package
+## points 5+7, 2026-12-28): the old glow-spore ring
+## collared every mouth in cyan and is retired. In
+## its place, only where residents used the door, a
+## tended clump of forge_bloom — a warm world species
+## — stands on the warm side only, opposite the
+## cave's dim fungus wall. Its pooled warm light
+## (light_pool forge_bloom row) sits second to the
+## mouth's purple. The eye is not dealt here: rare,
+## hand-placed, never every cave.
 static func _deal_cave_flora(
 	world_seed: String, coords: Vector2i, info: Dictionary,
 	flora: Array, mouths: Array
 ) -> Array[Dictionary]:
-	var rng := _web_stream(world_seed, "cave:flora", coords)
 	var out: Array[Dictionary] = []
 	for mouth: Dictionary in mouths:
-		var anchor: Vector2 = mouth["local_position"]
-		var facing := float(mouth["rotation"])
-		for k in range(4):
-			for attempt in range(12):
-				var angle := rng.next_float() * TAU
-				var rel := absf(wrapf(
-					angle - facing, -PI, PI))
-				if rel < 0.6:
-					continue
-				var r := 3.0 + rng.next_float() * 1.8
-				var pos := anchor + Vector2(cos(angle), sin(angle)) * r
-				if absf(pos.x) > 48.0 or absf(pos.y) > 48.0:
-					continue
-				var crowded := false
-				for entity: Dictionary in flora:
-					if Vector2(entity["local_position"]) \
-							.distance_to(pos) < 1.0:
-						crowded = true
-				for entity: Dictionary in out:
-					if Vector2(entity["local_position"]) \
-							.distance_to(pos) < 1.0:
-						crowded = true
-				if crowded:
-					continue
-				out.append({
-					"id": "flora_cave_" + str(coords.x) + "_"
-						+ str(coords.y) + "_" + str(out.size()),
-					"species": "glow_spore_cluster",
-					"local_position": pos,
-					"rotation": rng.next_float() * TAU,
-					"scale": 0.9 + rng.next_float() * 0.4,
-					"def": BioForgeSpeciesData.flora_def(
-						"glow_spore_cluster"),
-				})
-				break
+		if not cave_lantern_tended(mouth):
+			continue
+		var slot := cave_enticing_slot(mouth)
+		var pos: Vector2 = slot["local_position"]
+		if absf(pos.x) > 48.0 or absf(pos.y) > 48.0:
+			continue
+		var rng := _web_stream(world_seed,
+			"cave:lantern:" + String(mouth.get("id", "")), coords)
+		# A tended clump, not a lone specimen: three
+		# blooms in the one bed, warm side only.
+		for i in range(3):
+			var jittered := pos + Vector2(
+				(rng.next_float() - 0.5) * 0.9,
+				(rng.next_float() - 0.5) * 0.9)
+			out.append({
+				"id": "flora_cave_lantern_" + str(coords.x) + "_"
+					+ str(coords.y) + "_" + str(out.size()),
+				"species": "forge_bloom",
+				"local_position": jittered,
+				"rotation": rng.next_float() * TAU,
+				"scale": 1.05 + rng.next_float() * 0.35,
+				"def": BioForgeSpeciesData.flora_def("forge_bloom"),
+			})
 	return out
 
 
@@ -1500,7 +1495,7 @@ static func _pen_parts(
 			sin(a) * radius)
 		var basis := Basis(Vector3(-sin(a), 0, cos(a)), lean)
 		parts.append(_p("cone",
-			Vector3(0.17, height, 0.17), at, "4d7c0f",
+			Vector3(0.17, height, 0.17), at, "3d621f",
 			basis))
 		parts.append(_p("sphere",
 			Vector3(0.16, 0.16, 0.16),
@@ -1729,13 +1724,53 @@ static func _run(
 		mid, color_hex, basis)
 
 
-## The enticing slot (Adam sketch 2026-12-27: "Put
-## some thing Here to look enticing"): a named anchor
-## beside the mouth, at stamped height in the view.
-## EMPTY until Adam picks the lure — blinking eye,
-## single alien flower, invent stuff, all unpinned.
-## Nothing renders here yet; the glow-spore ring,
-## path stones and sigil carry the marking meanwhile.
+## Cave nine-point rebuild (Buffy/Marlowe agreed sheet
+## v3 + both-pleased settled list, Adam fix-it word
+## 2026-12-28 Common Room). Layered on component
+## identification so every layer is named and countable
+## in tests: terrain_stamp (world/terrain.gd, derived
+## hill, sill protected), mouth_sill, diagonal_stones,
+## mouth_stones, path_apron, light_purple, light_cyan,
+## light_warm, growth_gaps, turf_growth. Build order
+## per point 9: stones first, path curve second, lights
+## after. The mouth is a natural hole in a rocky turf
+## rise, gently coerced: stones as found, order only
+## where a body meets it, work stopping a metre past
+## the mouth, growth in the gaps. No built courses, no
+## twins, no repeated arch template, no sigil, no
+## bookending, no stripe, no spore trail, no purple
+## cracks, no floating rocks. Seeded irregularity from
+## the mouth id, so caves differ and old saves render
+## the new look with no migration. Numbers DRAFT.
+static func _cp(
+	component: String, shape: String, extents: Vector3,
+	pos: Vector3, color_hex: String,
+	basis: Basis = Basis.IDENTITY, alpha: float = 1.0,
+	flag: String = "dressing", emissive_hex: String = "",
+	emissive_intensity: float = 0.0
+) -> Dictionary:
+	var part := _p(shape, extents, pos, color_hex, basis,
+		alpha, flag, emissive_hex, emissive_intensity)
+	part["component"] = component
+	return part
+
+
+## The residents' lantern flower (forge_bloom, a world
+## species) is tended only where they used the door:
+## the home mouth always, other mouths seeded. The eye
+## is rare and hand-placed — deliberately NOT built
+## here, and never on every cave.
+static func cave_lantern_tended(structure: Dictionary) -> bool:
+	var id := String(structure.get("id", ""))
+	if id == "cave_0_0_0":
+		return true
+	return BioForgeWorldGen.hash_text("cave-lantern:" + id) % 100 < 45
+
+
+## Lantern-flower anchor beside the mouth, warm side
+## only (side +), opposite the fungus wall (side -).
+## Kept under its old name: the enticing slot Adam
+## sketched is now the tended clump's bed.
 static func cave_enticing_slot(
 	structure: Dictionary
 ) -> Dictionary:
@@ -1744,31 +1779,12 @@ static func cave_enticing_slot(
 	var out := Vector2(cos(facing), sin(facing))
 	var side := Vector2(-out.y, out.x)
 	return {
-		"local_position": anchor + out * 1.2 + side * 2.9,
+		"local_position": anchor + out * 1.7 + side * 3.15,
 		"facing": facing,
 	}
 
 
-## Arch + recessed throat (Adam sketch + proceed
-## 2026-12-28): faceted jamb stones and a lintel arc
-## frame a black opening one story (2.5 m) tall,
-## inner depth rings and a descending threshold sell
-## the throat, overhang and buttress stones borrow
-## the hillside read, and the full web descend sigil
-## — rings, radial ticks, two chevrons, core dot,
-## cyan-to-violet — stands small above the lintel,
-## breathing (flag "sigil", stepped in the view).
-## Authored in the mouth's facing frame: forward is
-## out of the mouth, side across it; parts carry
-## anchor-relative world offsets (flag "dressing"),
-## so the view must not yaw them again. Seeded
-## irregularity derives from the mouth id, so old
-## saves and parked snapshots render the new look
-## with no migration. The opening sits proud of
-## every rock along the approach — counted in
-## tests/cave_arch_test.gd, because the old base
-## mound buried the black dome whole.
-static func _cave_arch_parts(
+static func _cave_ninepoint_parts(
 	structure: Dictionary
 ) -> Array[Dictionary]:
 	var parts: Array[Dictionary] = []
@@ -1781,217 +1797,293 @@ static func _cave_arch_parts(
 		Vector3(-out.x, 0.0, -out.y))
 	var rng := BioForgeWorldGen.WebRng.new(
 		BioForgeWorldGen.hash_text(
-			"cave-arch:" + String(structure.get("id", ""))))
+			"cave-ninepoint:" + String(structure.get("id", ""))))
 	var at := func(forward: float, side: float, y: float) -> Vector3:
 		var p := out * forward + side_vec * side
 		return Vector3(p.x, y, p.y)
 	var jitter := func(amount: float) -> float:
 		return (rng.next_float() * 2.0 - 1.0) * amount
-	# The black opening, recessed behind the arch face:
-	# front surface about 0.85 m behind the anchor, top
-	# at the 2.5 m story line, sill buried below grade.
-	# Emissive black rides the glow bucket: the pooled
-	# violet light's specular turned a lit black dome
-	# into a purple ball in frame (2026-12-28).
-	parts.append(_p("sphere", Vector3(4.2, 3.1, 1.0),
-		at.call(-1.15, 0.0, 1.3), "010103",
+
+	# --- mouth_sill: black throat, proud lip, sill wins.
+	# Opening recessed, top at the 2.5 m story line,
+	# back properly dark (emissive near zero). The lip
+	# stands proud by a shadow line, never a porch: a
+	# dark shadow band behind a thin stone lip at the
+	# top and fungus-side cheek only (asymmetric, as
+	# found). Sill slab top sits at sill height and is
+	# never lowered (terrain stamp protects it too).
+	parts.append(_cp("mouth_sill", "sphere",
+		Vector3(4.3, 3.2, 1.1),
+		at.call(-1.2, 0.0, 1.22), "010103",
 		frame, 1.0, "dressing", "000000", 0.01))
-	# Inner depth rings, shrinking into the throat,
-	# violet deepening — depth visible before entering.
-	for depth in range(3):
-		var ring_w := 3.3 - float(depth) * 0.42
-		var ring_h := 3.3 - float(depth) * 0.42
-		parts.append(_p("torus",
-			Vector3(ring_w, ring_h, 0.1),
-			at.call(-0.55 - float(depth) * 0.42, 0.0, 1.42),
-			"1c1822", frame, 1.0, "dressing",
-			"7c3aed", 0.05 + float(depth) * 0.04))
-	# Jamb stacks: faceted stones, seeded sizes/tilts,
-	# leaning in as they rise toward the lintel.
-	for side_sign: float in [-1.0, 1.0]:
-		for row in range(4):
-			var stone := 1.15 + rng.next_float() * 0.45
-			parts.append(_p("rock",
-				Vector3(stone, stone * 1.1, stone * 1.25),
-				at.call(-0.3 + jitter.call(0.1),
-					side_sign * (2.2 - float(row) * 0.09)
-						+ jitter.call(0.06),
-					0.5 + float(row) * 0.62),
-				"7a7268",
-				frame * Basis(Vector3.UP, jitter.call(0.5))
-					* Basis(Vector3.BACK,
-						side_sign * 0.08 + jitter.call(0.08)),
-				1.0, "dressing"))
-		# Buttress shoulder where arch meets hill.
-		parts.append(_p("rock", Vector3(1.5, 2.3, 1.9),
-			at.call(-0.75, side_sign * 2.5, 0.85),
-			"6f675e",
-			frame * Basis(Vector3.UP, jitter.call(0.4))
-				* Basis(Vector3.BACK, side_sign * 0.12),
-			1.0, "dressing"))
-	# Lintel arc over the story line.
+	parts.append(_cp("mouth_sill", "box",
+		Vector3(2.5, 0.16, 3.4),
+		at.call(0.35, 0.0, -0.02), "3a2f24",
+		frame * Basis(Vector3.RIGHT, -0.03)))
+	# Shadow line: dark band tucked behind the lip.
+	parts.append(_cp("mouth_sill", "box",
+		Vector3(3.1, 0.5, 0.18),
+		at.call(0.02, -0.25, 2.42), "14100d",
+		frame * Basis(Vector3.BACK, 0.06)))
+	# Proud lip stones, top only, unequal, forward of
+	# the mouth face by a hand's breadth.
+	for lip: Array in [[-1.15, 2.62, 1.15], [0.05, 2.78, 1.45],
+			[1.2, 2.55, 0.95]]:
+		var ls := float(lip[2]) * (0.9 + rng.next_float() * 0.25)
+		parts.append(_cp("mouth_sill", "rock",
+			Vector3(ls * 1.25, ls * 0.62, ls * 0.9),
+			at.call(0.3 + jitter.call(0.05),
+				float(lip[0]) + jitter.call(0.08),
+				float(lip[1]) + jitter.call(0.05)),
+			"6e655a",
+			frame * Basis(Vector3.BACK, jitter.call(0.22))
+				* Basis(Vector3.UP, jitter.call(0.4))))
+
+	# --- diagonal_stones (point 2, built first): exactly
+	# three, unequal height/depth/angle, never tidied
+	# onto the crest. Crown alone on the skyline left of
+	# the high point; tilted stone down the near slope
+	# off centre; fallen chunky half-buried at the edge
+	# of the outcrop, broken face to the path. Each
+	# seats on its own stamped ground.
+	parts.append(_cp("diagonal_stones", "rock",
+		Vector3(0.95, 2.7 + rng.next_float() * 0.5, 1.05),
+		at.call(-4.7 + jitter.call(0.3), -1.85 + jitter.call(0.25),
+			1.05),
+		"7d766c",
+		frame * Basis(Vector3.BACK, 0.05 + jitter.call(0.05))
+			* Basis(Vector3.UP, jitter.call(0.5)),
+		1.0, "dressing_ground"))
+	parts.append(_cp("diagonal_stones", "rock",
+		Vector3(0.85, 1.85 + rng.next_float() * 0.35, 0.95),
+		at.call(1.9 + jitter.call(0.3), -3.55 + jitter.call(0.25),
+			0.62),
+		"756c60",
+		frame * Basis(Vector3.BACK, -0.38 + jitter.call(0.07))
+			* Basis(Vector3.RIGHT, 0.14)
+			* Basis(Vector3.UP, jitter.call(0.5)),
+		1.0, "dressing_ground"))
+	# Fallen: chunky, half-buried, plus a pale broken
+	# face slab turned toward the path (warm side).
+	parts.append(_cp("diagonal_stones", "rock",
+		Vector3(1.55, 1.05, 1.3),
+		at.call(2.15 + jitter.call(0.25), 3.85 + jitter.call(0.2),
+			0.18),
+		"6a6257",
+		frame * Basis(Vector3.BACK, 0.5 + jitter.call(0.1))
+			* Basis(Vector3.UP, jitter.call(0.6)),
+		1.0, "dressing_ground"))
+	parts.append(_cp("diagonal_stones", "box",
+		Vector3(0.8, 0.66, 0.14),
+		at.call(2.75, 3.55, 0.36), "7d7264",
+		frame * Basis(Vector3.BACK, 0.5)
+			* Basis(Vector3.UP, -0.35),
+		1.0, "dressing_ground"))
+
+	# --- mouth_stones: as found around the hole, order
+	# only where a body meets it. Irregular sizes and
+	# depths, gaps left for growth, nothing built in
+	# courses, no twin pair, work stops a metre past
+	# the mouth (forward >= -1.0 for every stone).
+	var ring_angles := [0.35, 0.85, 1.3, 1.75, 2.15, 2.6,
+		3.05, 3.55, 4.05, 4.6, 5.15, 5.7]
+	for a_value: float in ring_angles:
+		var a: float = a_value + jitter.call(0.13)
+		# Skip the bottom arc: the sill is the floor.
+		if sin(a) < -0.55:
+			continue
+		var stone := 0.75 + rng.next_float() * 0.75
+		var rx: float = 2.05 + jitter.call(0.22)
+		var ry: float = 1.55 + jitter.call(0.18)
+		parts.append(_cp("mouth_stones", "rock",
+			Vector3(stone * (0.9 + rng.next_float() * 0.5),
+				stone * (0.85 + rng.next_float() * 0.45),
+				stone * (0.9 + rng.next_float() * 0.4)),
+			at.call(-0.25 + jitter.call(0.35),
+				cos(a) * rx, 1.28 + sin(a) * ry),
+			"4f483f" if rng.next_float() < 0.5 else "5a5248",
+			frame * Basis(Vector3.BACK, jitter.call(0.6))
+				* Basis(Vector3.UP, jitter.call(0.7))
+				* Basis(Vector3.RIGHT, jitter.call(0.3))))
+	# Two shoulder rocks where hill meets mouth, unequal
+	# and at unequal depths — not bookends.
+	parts.append(_cp("mouth_stones", "rock",
+		Vector3(1.7, 2.0, 1.8),
+		at.call(-0.85, -2.75 + jitter.call(0.2), 0.7),
+		"675e53",
+		frame * Basis(Vector3.UP, jitter.call(0.5))
+			* Basis(Vector3.BACK, -0.1),
+		1.0, "dressing_ground"))
+	parts.append(_cp("mouth_stones", "rock",
+		Vector3(1.35, 1.45, 1.5),
+		at.call(-0.45, 2.85 + jitter.call(0.2), 0.5),
+		"6f675e",
+		frame * Basis(Vector3.UP, jitter.call(0.5))
+			* Basis(Vector3.BACK, 0.16),
+		1.0, "dressing_ground"))
+
+	# --- path_apron (point 3, built second): the path
+	# goes round the hill. Worn stones curve from the
+	# approach, around the warm side, to behind the
+	# crest — the stones say here, the road says this
+	# way round. Sparse, jittered, no stripe: gaps of
+	# plain turf between worn patches.
+	var path_steps := 15
+	for i in range(path_steps):
+		var t := float(i) / float(path_steps - 1)
+		# Angle in the mouth frame: starts out front,
+		# sweeps round the warm side to behind.
+		var ang := lerpf(-0.25, PI * 1.04, t)
+		var radius: float = 4.2 + sin(t * PI) * 2.2 \
+			+ jitter.call(0.35)
+		var fwd: float = cos(ang) * radius + 1.4
+		var sd: float = sin(ang) * radius * 0.92
+		if i == 0:
+			fwd = 3.1
+			sd = 0.35 + jitter.call(0.2)
+		var worn := 0.8 + rng.next_float() * 0.35
+		parts.append(_cp("path_apron", "disc",
+			Vector3(worn * 1.15, 0.03, worn * 0.9),
+			at.call(fwd, sd, -0.13), "453a2c",
+			frame * Basis(Vector3.UP, jitter.call(0.8)),
+			0.5, "dressing_ground"))
+		if i % 3 == 1:
+			parts.append(_cp("path_apron", "rock",
+				Vector3.ONE * (0.32 + rng.next_float() * 0.2),
+				at.call(fwd + jitter.call(0.5),
+					sd + jitter.call(0.5), 0.08),
+				"5f574d",
+				frame * Basis(Vector3.UP, jitter.call(0.8)),
+				1.0, "dressing_ground"))
+
+	# --- light_purple (points 5+6): brightest, owns the
+	# mouth. Floor pool carrying the purple, two open
+	# arcs dying up the fungus-side wall, never closing
+	# into a ring; throat dark at the back. Arc beads
+	# fade in intensity as they rise.
+	parts.append(_cp("light_purple", "disc",
+		Vector3(1.9, 0.06, 2.6),
+		at.call(0.15, 0.0, 0.09), "2e1065",
+		frame, 0.78, "dressing", "6d28d9", 0.48))
+	for arc in range(2):
+		var arc_r := 1.55 - float(arc) * 0.38
+		var beads := 9 - arc * 2
+		for i in range(beads):
+			var t := float(i) / float(beads - 1)
+			# Open arc on the fungus-side wall only:
+			# from low beside the pool, dying upward.
+			var a: float = lerpf(PI * 1.08, PI * 0.52, t)
+			parts.append(_cp("light_purple", "sphere",
+				Vector3.ONE * (0.17 - t * 0.07),
+				at.call(-0.62 - float(arc) * 0.34,
+					cos(a) * arc_r,
+					1.3 + sin(a) * arc_r * 0.82),
+				"7c3aed", frame, 1.0, "dressing",
+				"a855f7", lerpf(1.0, 0.14, t)
+					* (1.0 - float(arc) * 0.3)))
+
+	# --- light_cyan (points 5+7): the cave's fungus,
+	# dimmest, low, one wall patch going in, off the
+	# path, never a collar. Opposite the lantern side,
+	# more than a pace from purple pool edge and warm.
 	for i in range(7):
-		var a := lerpf(0.14, PI - 0.14, float(i) / 6.0)
-		var stone := 0.95 + rng.next_float() * 0.4
-		parts.append(_p("rock",
-			Vector3(stone * 1.2, stone * 0.9, stone * 1.25),
-			at.call(-0.32 + jitter.call(0.08),
-				cos(a) * 2.12, 2.18 + sin(a) * 1.02),
-			"847a6e",
-			frame * Basis(Vector3.BACK, a - PI / 2.0
-				+ jitter.call(0.1)),
-			1.0, "dressing"))
-	# Overhang slabs: dirt-over-the-arch read, sigil
-	# stands proud of these.
-	for side_off: float in [-1.25, 0.0, 1.25]:
-		parts.append(_p("rock", Vector3(1.65, 0.55, 1.55),
-			at.call(-0.6 + jitter.call(0.1),
-				side_off + jitter.call(0.1), 3.38),
-			"5d564d",
-			frame * Basis(Vector3.RIGHT, 0.1 + jitter.call(0.06))
-				* Basis(Vector3.UP, jitter.call(0.3)),
-			1.0, "dressing"))
-	# Stalactite teeth under the lintel, tips above
-	# head height.
-	for side_off: float in [-1.0, -0.42, 0.28, 0.95]:
-		var tooth := 0.4 + rng.next_float() * 0.25
-		parts.append(_p("cone", Vector3(0.32, tooth, 0.32),
-			at.call(-0.28, side_off, 2.8 - tooth * 0.5),
-			"4c4741",
-			frame * Basis(Vector3.RIGHT, PI)
-				* Basis(Vector3.BACK, jitter.call(0.1)),
-			1.0, "dressing"))
-	# Descending threshold: the floor falls away into
-	# the throat instead of stepping up to a door.
-	parts.append(_p("box", Vector3(2.4, 0.14, 3.3),
-		at.call(0.5, 0.0, 0.03), "33291f",
-		frame * Basis(Vector3.RIGHT, -0.055),
-		1.0, "dressing"))
-	# The full web sigil above the lintel: two rings,
-	# sixteen ticks, two descend chevrons, core dot.
-	# Cyan outside, violet at the heart of it.
-	var sigil_y := 4.05
-	var sigil_r := 0.58
-	for ring: Array in [[sigil_r, "38bdf8", 1.5],
-			[sigil_r * 0.8, "67e8f9", 1.35]]:
-		var ring_d := float(ring[0]) * 2.0
-		parts.append(_p("torus", Vector3(ring_d, ring_d, 0.07),
-			at.call(0.28, 0.0, sigil_y), String(ring[1]),
-			frame, 0.92, "sigil", "22d3ee", float(ring[2])))
+		var fr := rng.next_float()
+		parts.append(_cp("light_cyan", "sphere",
+			Vector3.ONE * (0.14 + fr * 0.16),
+			at.call(0.55 - fr * 1.15,
+				-1.78 - rng.next_float() * 0.3,
+				0.22 + rng.next_float() * 0.55),
+			"155e6b", frame, 1.0, "dressing",
+			"22d3ee", 0.32))
+
+	# --- light_warm bed (points 5+7): tended soil and
+	# edging stones on the warm side only; the flower
+	# itself is a dealt forge_bloom flora entity (world
+	# species, pooled warm light second to purple).
+	# Only where residents used the door.
+	if cave_lantern_tended(structure):
+		parts.append(_cp("light_warm", "disc",
+			Vector3(1.7, 0.05, 1.7),
+			at.call(1.7, 3.15, 0.04), "4a3826",
+			frame, 1.0, "dressing_ground"))
+		# Flower heads authored after forge_bloom so
+		# parked old-save zones (old flora snapshot)
+		# still show the tended clump; fresh zones
+		# deal the species itself into the same bed.
+		for i in range(5):
+			var fx: float = 1.7 + jitter.call(0.42)
+			var fz: float = 3.15 + jitter.call(0.42)
+			var fh: float = 0.42 + rng.next_float() * 0.25
+			parts.append(_cp("light_warm", "cylinder",
+				Vector3(0.05, fh, 0.05),
+				at.call(fx, fz, fh * 0.5), "3d621f",
+				frame, 1.0, "dressing_ground"))
+			parts.append(_cp("light_warm", "cone",
+				Vector3(0.26, 0.24, 0.26),
+				at.call(fx, fz, fh + 0.1), "92400e",
+				frame * Basis(Vector3.RIGHT, PI),
+				1.0, "dressing_ground", "d97706", 0.55))
+			parts.append(_cp("light_warm", "sphere",
+				Vector3.ONE * 0.12,
+				at.call(fx, fz, fh + 0.17), "f59e0b",
+				frame, 1.0, "dressing_ground",
+				"d97706", 0.65))
+		for i in range(5):
+			var a: float = float(i) / 5.0 * TAU + jitter.call(0.3)
+			parts.append(_cp("light_warm", "rock",
+				Vector3.ONE * (0.3 + rng.next_float() * 0.16),
+				at.call(1.7 + cos(a) * 0.82,
+					3.15 + sin(a) * 0.82, 0.1),
+				"7a7268",
+				frame * Basis(Vector3.UP, jitter.call(0.8)),
+				1.0, "dressing_ground"))
+
+	# --- growth_gaps + turf_growth (point 1): growth in
+	# the gaps between mouth stones, and sparse turf
+	# tufts on the rocky rise. Never a stripe, never a
+	# trail: seeded scatter, denser near the mouth.
+	for i in range(10):
+		var a: float = rng.next_float() * TAU
+		if sin(a) < -0.4:
+			continue
+		parts.append(_cp("growth_gaps", "cone",
+			Vector3(0.34, 0.5 + rng.next_float() * 0.35, 0.34),
+			at.call(-0.1 + jitter.call(0.25),
+				cos(a) * (2.0 + jitter.call(0.25)),
+				1.3 + sin(a) * 1.5),
+			"4d7c0f",
+			frame * Basis(Vector3.BACK, jitter.call(0.45)),
+			1.0, "dressing", "3f6212", 0.12))
 	for i in range(16):
-		var a := float(i) / 16.0 * TAU
-		parts.append(_p("box", Vector3(0.045, 0.16, 0.04),
-			at.call(0.3, cos(a) * sigil_r * 0.9,
-				sigil_y + sin(a) * sigil_r * 0.9),
-			"67e8f9",
-			frame * Basis(Vector3.BACK, a - PI / 2.0),
-			0.92, "sigil", "22d3ee", 1.4))
-	for row in range(2):
-		var chev_y := sigil_y + sigil_r * (0.3 - float(row) * 0.36)
-		for side_sign: float in [-1.0, 1.0]:
-			parts.append(_p("box",
-				Vector3(sigil_r * 0.55, 0.075, 0.04),
-				at.call(0.32, side_sign * sigil_r * 0.23,
-					chev_y),
-				"a855f7",
-				frame * Basis(Vector3.BACK, side_sign * 0.72),
-				0.95, "sigil", "a855f7", 1.5))
-	parts.append(_p("sphere", Vector3.ONE * 0.15,
-		at.call(0.32, 0.0, sigil_y - sigil_r * 0.55),
-		"a855f7", frame, 1.0, "sigil", "a855f7", 1.7))
+		var ang := rng.next_float() * TAU
+		var rad := 3.4 + rng.next_float() * 4.6
+		var fwd: float = cos(ang) * rad
+		var sd: float = sin(ang) * rad
+		# Keep the approach corridor and path side clear
+		# of tuft clutter where feet go.
+		if fwd > 1.5 and absf(sd) < 2.2:
+			continue
+		parts.append(_cp("turf_growth", "cone",
+			Vector3(0.42, 0.45 + rng.next_float() * 0.3, 0.42),
+			at.call(fwd, sd, 0.24),
+			"36491f" if rng.next_float() < 0.6 else "425e28",
+			frame * Basis(Vector3.BACK, jitter.call(0.35))
+				* Basis(Vector3.UP, jitter.call(0.8)),
+			1.0, "dressing_ground"))
 	return parts
 
 
-## Cave dressing parts: arch + throat at the anchor
-## (above), then the dealt dressing around it — soil
-## patch, rock lips, faceted boulders, rubble, path
-## stones, biome accents. Ground-seated pieces carry
-## flag "dressing_ground": the view seats each on its
-## own stamped ground instead of the anchor's sill,
-## so side pieces stop floating/burying on slopes
-## and on the cave hill itself.
+## Cave dressing: the nine-point package at the anchor
+## only. Dealt dressing records (boulders, rubble, rock
+## lips, path stones, biome accents, glow clusters)
+## are retired from rendering — they bookended the
+## mouth, collared it with cyan, and striped the slope
+## (points 7+8). Records stay in saves untouched; old
+## saves render the package with no migration.
 static func _cave_dressing_parts(
 	structure: Dictionary
 ) -> Array[Dictionary]:
-	var parts: Array[Dictionary] = []
-	var anchor: Vector2 = structure["local_position"]
-	var facing := float(structure["rotation"])
-	var out := Vector2(cos(facing), sin(facing))
-	for piece: Dictionary in structure["cave"]["dressing"]:
-		var at: Vector2 = piece["local_position"]
-		var d := at - anchor
-		var s := float(piece["scale"])
-		var rot := float(piece["rotation"])
-		var yaw := Basis(Vector3.UP, rot)
-		match String(piece["type"]):
-			"cave_mouth":
-				parts.append_array(_cave_arch_parts(structure))
-			"dark_soil_patch":
-				parts.append(_p("disc",
-					Vector3(3.6 * s, 0.04, 3.6 * s),
-					Vector3(d.x, 0.03, d.y), "292019",
-					Basis.IDENTITY, 1.0, "dressing_ground"))
-			"rock_lip":
-				parts.append(_p("rock",
-					Vector3(1.7 * s, 1.5 * s, 1.7 * s),
-					Vector3(d.x, 0.42 * s, d.y), "6f675e",
-					yaw, 1.0, "dressing_ground"))
-			"boulder":
-				# Faceted, and no longer a 10 m egg: the
-				# hill carries the silhouette now.
-				parts.append(_p("rock",
-					Vector3(0.95 * s, 1.2 * s, 0.95 * s),
-					Vector3(d.x, 0.36 * s, d.y), "7d766c",
-					yaw * Basis(Vector3.RIGHT, 0.12),
-					1.0, "dressing_ground"))
-			"rubble":
-				parts.append(_p("rock",
-					Vector3(0.8 * s, 0.62 * s, 0.8 * s),
-					Vector3(d.x, 0.14, d.y), "44403c",
-					yaw, 1.0, "dressing_ground"))
-			"heat_cracked_stone":
-				parts.append(_p("rock",
-					Vector3(1.5 * s, 1.25 * s, 1.5 * s),
-					Vector3(d.x, 0.38 * s, d.y), "571f1f",
-					yaw, 1.0, "dressing_ground", "7c2d12", 0.25))
-			"path_stone":
-				parts.append(_p("cylinder",
-					Vector3(1.24 * s, 0.09, 1.24 * s),
-					Vector3(d.x, 0.045, d.y), "9c958c",
-					yaw, 1.0, "dressing_ground"))
-			"glow_fungus_cluster", "glow_spore_cluster":
-				var glow_hex := "a855f7"
-				if String(piece["type"]) == "glow_spore_cluster":
-					glow_hex = "06b6d4"
-				for i in range(3):
-					var r := (0.09 + float(i) * 0.035) * 2.0 * s
-					parts.append(_p("sphere", Vector3(r, r, r),
-						Vector3(d.x + float(i - 1) * 0.22,
-							(0.12 + float(i) * 0.09) * s,
-							d.y + (0.14 if i % 2 == 0 else -0.12)),
-						glow_hex, Basis.IDENTITY, 1.0,
-						"dressing_ground", glow_hex, 0.85))
-			"reed_cluster":
-				for i in range(4):
-					parts.append(_p("cylinder",
-						Vector3(0.09 * s, (1.1 + float(i) * 0.12) * s,
-							0.09 * s),
-						Vector3(d.x + (float(i) - 1.5) * 0.16,
-							0.55 * s, d.y + (0.1 if i % 2 == 0 else -0.1)),
-						"3f6212",
-						Basis(Vector3.BACK, (float(i) - 1.5) * 0.06),
-						1.0, "dressing_ground"))
-			"ember_vent":
-				parts.append(_p("cone",
-					Vector3(0.64 * s, 0.7 * s, 0.64 * s),
-					Vector3(d.x, 0.3 * s, d.y), "44403c",
-					Basis.IDENTITY, 1.0, "dressing_ground"))
-				parts.append(_p("sphere",
-					Vector3(0.26 * s, 0.26 * s, 0.26 * s),
-					Vector3(d.x, 0.62 * s, d.y), "f59e0b",
-					Basis.IDENTITY, 1.0, "dressing_ground",
-					"f59e0b", 0.8))
-	return parts
+	return _cave_ninepoint_parts(structure)
 
 
 ## Ruin dressing + gate (landmarkDressing.ts buildRuinDressing):
