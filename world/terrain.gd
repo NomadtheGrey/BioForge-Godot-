@@ -47,7 +47,8 @@ const VERTS := SEGMENTS + 1
 ## (terrain.ts header; >=90% of home country qualifies).
 const BUILDABLE_SLOPE := 0.5
 ## Cave stamp (Adam sketch 2026-12-27; nine-point
-## rebuild 2026-12-28): a cave mouth staples to the terrain
+## rebuild 2026-12-28; clay work 2026-12-29): a cave
+## mouth staples to the terrain
 ## the way a floor pad does — derived from its record
 ## every build, nothing stored. The hill rises behind
 ## and beside a 2.5 m arched mouth, the approach cuts
@@ -56,7 +57,7 @@ const BUILDABLE_SLOPE := 0.5
 ## and exit spawn keep their heights. Numbers DRAFT:
 ## crest over run 3.5/7.5 stays inside the buildable
 ## slope budget, so the hill is climbable country.
-const CAVE_STAMP_RADIUS := 11.5
+const CAVE_STAMP_RADIUS := 15.0
 const CAVE_STAMP_CREST := 3.75
 ## Crest centre sits this far behind the mouth; the
 ## cone falls linearly from it, so outer slope is
@@ -116,16 +117,41 @@ static func cave_stamps_for(
 		# Seeded variation: crest height and crest
 		# side-shift derive from the mouth id, so no
 		# two cave hills share a silhouette.
-		var phase := float(BioForgeWorldGen.hash_text(\
-			"cave-stamp:" + String(structure.get("id", "")))) \
-			/ 4294967295.0
+		var mouth_id := String(structure.get("id", ""))
+		var phase := float(BioForgeWorldGen.hash_text(
+			"cave-stamp:" + mouth_id)) / 4294967295.0
+		# Clay work (Adam 2026-12-29: "Think the hill
+		# needs more clay work?"): seeded ridge tail,
+		# unequal shoulders and a directional slope, so
+		# the behind silhouette is a shaped rise with a
+		# direction, not a smooth cone. Independent hash
+		# streams so crest, ridge and shoulders do not
+		# march in lockstep across caves.
+		var clay_a := float(BioForgeWorldGen.hash_text(
+			"cave-clay-ridge:" + mouth_id)) / 4294967295.0
+		var clay_b := float(BioForgeWorldGen.hash_text(
+			"cave-clay-shoulder:" + mouth_id)) / 4294967295.0
+		var clay_c := float(BioForgeWorldGen.hash_text(
+			"cave-clay-slope:" + mouth_id)) / 4294967295.0
+		var strong_side := 0.62 + clay_b * 0.12
+		var weak_side := 0.38 + clay_c * 0.1
 		stamps.append({
 			"x": wx, "z": wz,
 			"facing": float(structure["rotation"]),
 			"sill": height_at(world_seed, wx, wz),
-			"id": String(structure.get("id", "")),
+			"id": mouth_id,
 			"crest": CAVE_STAMP_CREST * (0.88 + phase * 0.26),
 			"shift": (phase - 0.5) * 2.4,
+			"clay": {
+				"crest_behind": 2.4 + clay_a * 1.2,
+				"ridge_angle": (clay_a - 0.5) * 1.3,
+				"ridge_len": 1.18 + clay_b * 0.2,
+				"shoulder_neg": strong_side if clay_c < 0.5
+					else weak_side,
+				"shoulder_pos": weak_side if clay_c < 0.5
+					else strong_side,
+				"slope_power": 0.88 + clay_c * 0.3,
+			},
 		})
 	return stamps
 
@@ -143,23 +169,49 @@ static func cave_stamps_for(
 ## stands where hill meets throat.
 static func cave_stamp_profile(
 	forward: float, side: float,
-	crest: float = CAVE_STAMP_CREST, shift: float = 0.0
+	crest: float = CAVE_STAMP_CREST, shift: float = 0.0,
+	clay: Dictionary = {}
 ) -> float:
 	var dist := Vector2(forward, side).length()
-	var crest_dist := Vector2(
-		forward + CAVE_STAMP_CREST_BEHIND,
-		side - shift).length()
-	if crest_dist > CAVE_STAMP_CONE_RADIUS:
+	# Clay-shaped fall (Adam 2026-12-29): an elliptical
+	# ridge running off behind the mouth at a seeded
+	# angle, longer and gentler down its tail, steeper
+	# across and toward the mouth — a directional
+	# slope, not a cone. Bare calls (tests, old stamps)
+	# keep the plain cone numbers.
+	var crest_behind := float(clay.get(
+		"crest_behind", CAVE_STAMP_CREST_BEHIND))
+	var ridge_angle := float(clay.get("ridge_angle", 0.0))
+	var ridge_len := float(clay.get("ridge_len", 1.0))
+	var slope_power := float(clay.get("slope_power", 1.0))
+	var rel := Vector2(forward + crest_behind, side - shift)
+	var ridge_dir := Vector2(-cos(ridge_angle), sin(ridge_angle))
+	var ridge_side := Vector2(-ridge_dir.y, ridge_dir.x)
+	var u := rel.dot(ridge_dir)
+	var v := rel.dot(ridge_side)
+	var radius_u := CAVE_STAMP_CONE_RADIUS \
+		* (ridge_len if u > 0.0 else 0.92)
+	var radius_v := CAVE_STAMP_CONE_RADIUS * 0.94
+	if clay.is_empty():
+		radius_u = CAVE_STAMP_CONE_RADIUS
+		radius_v = CAVE_STAMP_CONE_RADIUS
+	var ellip := sqrt((u / radius_u) * (u / radius_u)
+		+ (v / radius_v) * (v / radius_v))
+	if ellip > 1.0:
 		return -INF
-	var fall := 1.0 - crest_dist / CAVE_STAMP_CONE_RADIUS
-	# Angular weight: full behind, shoulder beside,
-	# nothing in the approach wedge.
+	var fall := pow(1.0 - ellip, slope_power)
+	# Angular weight: full behind, unequal shoulders
+	# beside (clay: one shoulder carries, the other
+	# eases away), nothing in the approach wedge.
 	var behindness := 0.0
 	if dist > 0.001:
 		behindness = clampf(-forward / dist, -1.0, 1.0)
-	var angular := lerpf(0.55, 1.0, maxf(behindness, 0.0))
+	var shoulder := float(clay.get(
+		"shoulder_neg" if side < 0.0 else "shoulder_pos",
+		0.55))
+	var angular := lerpf(shoulder, 1.0, maxf(behindness, 0.0))
 	if behindness < 0.0:
-		angular = lerpf(0.55, 0.0, -behindness)
+		angular = lerpf(shoulder, 0.0, -behindness)
 	# Throat corridor mask: clear within the opening's
 	# width from the approach back to just behind the
 	# arch; deeper behind, the hill closes over.
@@ -208,7 +260,8 @@ static func stamped_height_at(
 		var sill := float(stamp["sill"])
 		var profile := cave_stamp_profile(forward, side,
 			float(stamp.get("crest", CAVE_STAMP_CREST)),
-			float(stamp.get("shift", 0.0)))
+			float(stamp.get("shift", 0.0)),
+			stamp.get("clay", {}))
 		if profile > -INF:
 			result = maxf(result, sill + profile)
 		# Approach cut: notch a walkable throat where

@@ -1755,16 +1755,38 @@ static func _cp(
 	return part
 
 
-## The residents' lantern flower (forge_bloom, a world
-## species) is tended only where they used the door:
-## the home mouth always, other mouths seeded. The eye
-## is rare and hand-placed — deliberately NOT built
-## here, and never on every cave.
-static func cave_lantern_tended(structure: Dictionary) -> bool:
+## Both cave variants (Adam 2026-12-29: "There's no
+## reason we can't have both"). The ornamental archway
+## stones of the first arch build and the natural
+## nine-point mouth now carry meaning instead of
+## competing: a TENDED cave is one residents used —
+## ornamental arch stones (jamb stacks, lintel arc,
+## buttresses, overhang, seeded so no two arches are
+## the same template) plus the warm lantern flower.
+## A WILD cave keeps the natural hole, irregular
+## mouth stones, and the cave's own cyan fungus.
+## One assignment law for both signs of residents:
+## the home mouth always tended, other mouths seeded
+## under 45% (DRAFT) — the same roll that already
+## dealt the lantern flower, so arch and flower can
+## never disagree about whether somebody lived here.
+## The eye is rare and hand-placed — deliberately NOT
+## built here, and never on every cave.
+static func cave_tended(structure: Dictionary) -> bool:
 	var id := String(structure.get("id", ""))
 	if id == "cave_0_0_0":
 		return true
 	return BioForgeWorldGen.hash_text("cave-lantern:" + id) % 100 < 45
+
+
+static func cave_variant(structure: Dictionary) -> String:
+	return "tended" if cave_tended(structure) else "wild"
+
+
+## Back-compat name: the lantern flower rides the
+## same tended assignment as the arch.
+static func cave_lantern_tended(structure: Dictionary) -> bool:
+	return cave_tended(structure)
 
 
 ## Lantern-flower anchor beside the mouth, warm side
@@ -1839,6 +1861,114 @@ static func _cave_ninepoint_parts(
 			frame * Basis(Vector3.BACK, jitter.call(0.22))
 				* Basis(Vector3.UP, jitter.call(0.4))))
 
+	# --- ornamental_arch (tended variant only, Adam
+	# 2026-12-29 both): the first arch build's doorway
+	# stones, returned where residents used the door.
+	# Jamb stacks, lintel arc, buttresses, overhang
+	# slabs and stalactite teeth — every count, size,
+	# lean and depth seeded from the mouth id, sides
+	# unequal, so the arch is a family resemblance,
+	# never a repeated template and never bookend
+	# twins. No sigil and no depth rings return: the
+	# purple arcs own the mouth (points 5+6), and a
+	# closed ring would break arcs-never-close.
+	var tended := cave_tended(structure)
+	if tended:
+		var arch_rng := BioForgeWorldGen.WebRng.new(
+			BioForgeWorldGen.hash_text(
+				"cave-arch:" + String(structure.get("id", ""))))
+		var ajitter := func(amount: float) -> float:
+			return (arch_rng.next_float() * 2.0 - 1.0) * amount
+		for side_sign: float in [-1.0, 1.0]:
+			var rows := 3 + int(arch_rng.next_float() * 2.0)
+			var jamb_side: float = side_sign * (2.08
+				+ arch_rng.next_float() * 0.22)
+			var lean: float = 0.05 + arch_rng.next_float() * 0.09
+			for row in range(rows):
+				var stone := 1.05 + arch_rng.next_float() * 0.5
+				parts.append(_cp("ornamental_arch", "rock",
+					Vector3(stone * (0.9 + arch_rng.next_float() * 0.3),
+						stone * (1.0 + arch_rng.next_float() * 0.3),
+						stone * (1.1 + arch_rng.next_float() * 0.35)),
+					at.call(-0.32 + ajitter.call(0.12),
+						jamb_side - side_sign * float(row) * lean
+							+ ajitter.call(0.07),
+						0.48 + float(row) * (2.05 / float(rows))
+							+ ajitter.call(0.05)),
+					"7a7268" if arch_rng.next_float() < 0.6 else "847a6e",
+					frame * Basis(Vector3.UP, ajitter.call(0.55))
+						* Basis(Vector3.BACK,
+							side_sign * lean + ajitter.call(0.09)),
+					1.0, "dressing", "5a5044", 0.35))
+			# Buttress shoulder where arch meets hill,
+			# unequal by side in size and depth.
+			var butt := 1.35 + arch_rng.next_float() * 0.45
+			parts.append(_cp("ornamental_arch", "rock",
+				Vector3(butt, butt * (1.35 + arch_rng.next_float() * 0.4),
+					butt * 1.25),
+				at.call(-0.8 + ajitter.call(0.15),
+					side_sign * (2.45 + arch_rng.next_float() * 0.3),
+					0.75 + ajitter.call(0.1)),
+				"6f675e",
+				frame * Basis(Vector3.UP, ajitter.call(0.45))
+					* Basis(Vector3.BACK,
+						side_sign * (0.08 + arch_rng.next_float() * 0.1)),
+				1.0, "dressing_ground", "4a4238", 0.3))
+		# Lintel arc over the story line: seeded count,
+		# radius and crown height.
+		var lintel_n := 6 + int(arch_rng.next_float() * 3.0)
+		var arc_rx := 2.0 + arch_rng.next_float() * 0.28
+		var arc_ry := 0.88 + arch_rng.next_float() * 0.26
+		var arc_base := 2.12 + arch_rng.next_float() * 0.16
+		for i in range(lintel_n):
+			var a := lerpf(0.12, PI - 0.12,
+				float(i) / float(lintel_n - 1))
+			var stone := 0.88 + arch_rng.next_float() * 0.45
+			parts.append(_cp("ornamental_arch", "rock",
+				Vector3(stone * 1.2, stone * 0.9, stone * 1.25),
+				at.call(-0.34 + ajitter.call(0.09),
+					cos(a) * arc_rx + ajitter.call(0.05),
+					arc_base + sin(a) * arc_ry + ajitter.call(0.05)),
+				"847a6e" if arch_rng.next_float() < 0.6 else "7a7268",
+				frame * Basis(Vector3.BACK, a - PI / 2.0
+					+ ajitter.call(0.12))
+					* Basis(Vector3.UP, ajitter.call(0.25)),
+				1.0, "dressing", "5a5044", 0.35))
+		# Overhang slabs: dirt-over-the-arch read,
+		# seeded count and offsets, never a porch roof.
+		var slabs := 2 + int(arch_rng.next_float() * 2.0)
+		for i in range(slabs):
+			var slab_side: float = lerpf(-1.25, 1.25,
+				float(i) / float(maxi(slabs - 1, 1))) \
+				+ ajitter.call(0.22)
+			parts.append(_cp("ornamental_arch", "rock",
+				Vector3(1.45 + arch_rng.next_float() * 0.45,
+					0.5 + arch_rng.next_float() * 0.18,
+					1.4 + arch_rng.next_float() * 0.35),
+				at.call(-0.62 + ajitter.call(0.12), slab_side,
+					3.3 + arch_rng.next_float() * 0.22),
+				"5d564d",
+				frame * Basis(Vector3.RIGHT,
+						0.08 + ajitter.call(0.07))
+					* Basis(Vector3.UP, ajitter.call(0.35)),
+				1.0, "dressing", "4a4238", 0.3))
+		# Stalactite teeth under the lintel, tips above
+		# head height, seeded count and spacing.
+		var teeth := 3 + int(arch_rng.next_float() * 3.0)
+		for i in range(teeth):
+			var tooth := 0.36 + arch_rng.next_float() * 0.3
+			parts.append(_cp("ornamental_arch", "cone",
+				Vector3(0.3, tooth, 0.3),
+				at.call(-0.3 + ajitter.call(0.06),
+					lerpf(-1.05, 1.05,
+						float(i) / float(maxi(teeth - 1, 1)))
+						+ ajitter.call(0.14),
+					2.78 - tooth * 0.5),
+				"4c4741",
+				frame * Basis(Vector3.RIGHT, PI)
+					* Basis(Vector3.BACK, ajitter.call(0.12)),
+				1.0, "dressing"))
+
 	# --- diagonal_stones (point 2, built first): exactly
 	# three, unequal height/depth/angle, never tidied
 	# onto the crest. Crown alone on the skyline left of
@@ -1890,42 +2020,46 @@ static func _cave_ninepoint_parts(
 	# depths, gaps left for growth, nothing built in
 	# courses, no twin pair, work stops a metre past
 	# the mouth (forward >= -1.0 for every stone).
-	var ring_angles := [0.35, 0.85, 1.3, 1.75, 2.15, 2.6,
-		3.05, 3.55, 4.05, 4.6, 5.15, 5.7]
-	for a_value: float in ring_angles:
-		var a: float = a_value + jitter.call(0.13)
-		# Skip the bottom arc: the sill is the floor.
-		if sin(a) < -0.55:
-			continue
-		var stone := 0.62 + rng.next_float() * 0.55
-		var rx: float = 2.05 + jitter.call(0.22)
-		var ry: float = 1.55 + jitter.call(0.18)
+	# Wild variant only: tended mouths wear the
+	# ornamental arch above instead of as-found
+	# stones — both, with meaning (Adam 2026-12-29).
+	if not tended:
+		var ring_angles := [0.35, 0.85, 1.3, 1.75, 2.15, 2.6,
+			3.05, 3.55, 4.05, 4.6, 5.15, 5.7]
+		for a_value: float in ring_angles:
+			var a: float = a_value + jitter.call(0.13)
+			# Skip the bottom arc: the sill is the floor.
+			if sin(a) < -0.55:
+				continue
+			var stone := 0.62 + rng.next_float() * 0.55
+			var rx: float = 2.05 + jitter.call(0.22)
+			var ry: float = 1.55 + jitter.call(0.18)
+			parts.append(_cp("mouth_stones", "rock",
+				Vector3(stone * (0.9 + rng.next_float() * 0.5),
+					stone * (0.85 + rng.next_float() * 0.45),
+					stone * (0.9 + rng.next_float() * 0.4)),
+				at.call(-0.25 + jitter.call(0.35),
+					cos(a) * rx, 1.28 + sin(a) * ry),
+				"453e35" if rng.next_float() < 0.5 else "50483e",
+				frame * Basis(Vector3.BACK, jitter.call(0.6))
+					* Basis(Vector3.UP, jitter.call(0.7))
+					* Basis(Vector3.RIGHT, jitter.call(0.3))))
+		# Two shoulder rocks where hill meets mouth, unequal
+		# and at unequal depths — not bookends.
 		parts.append(_cp("mouth_stones", "rock",
-			Vector3(stone * (0.9 + rng.next_float() * 0.5),
-				stone * (0.85 + rng.next_float() * 0.45),
-				stone * (0.9 + rng.next_float() * 0.4)),
-			at.call(-0.25 + jitter.call(0.35),
-				cos(a) * rx, 1.28 + sin(a) * ry),
-			"453e35" if rng.next_float() < 0.5 else "50483e",
-			frame * Basis(Vector3.BACK, jitter.call(0.6))
-				* Basis(Vector3.UP, jitter.call(0.7))
-				* Basis(Vector3.RIGHT, jitter.call(0.3))))
-	# Two shoulder rocks where hill meets mouth, unequal
-	# and at unequal depths — not bookends.
-	parts.append(_cp("mouth_stones", "rock",
-		Vector3(1.7, 2.0, 1.8),
-		at.call(-0.85, -2.75 + jitter.call(0.2), 0.7),
-		"675e53",
-		frame * Basis(Vector3.UP, jitter.call(0.5))
-			* Basis(Vector3.BACK, -0.1),
-		1.0, "dressing_ground"))
-	parts.append(_cp("mouth_stones", "rock",
-		Vector3(1.35, 1.45, 1.5),
-		at.call(-0.45, 2.85 + jitter.call(0.2), 0.5),
-		"6f675e",
-		frame * Basis(Vector3.UP, jitter.call(0.5))
-			* Basis(Vector3.BACK, 0.16),
-		1.0, "dressing_ground"))
+			Vector3(1.7, 2.0, 1.8),
+			at.call(-0.85, -2.75 + jitter.call(0.2), 0.7),
+			"675e53",
+			frame * Basis(Vector3.UP, jitter.call(0.5))
+				* Basis(Vector3.BACK, -0.1),
+			1.0, "dressing_ground"))
+		parts.append(_cp("mouth_stones", "rock",
+			Vector3(1.35, 1.45, 1.5),
+			at.call(-0.45, 2.85 + jitter.call(0.2), 0.5),
+			"6f675e",
+			frame * Basis(Vector3.UP, jitter.call(0.5))
+				* Basis(Vector3.BACK, 0.16),
+			1.0, "dressing_ground"))
 
 	# --- path_apron (point 3, built second): the path
 	# goes round the hill. Worn stones curve from the

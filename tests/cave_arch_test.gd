@@ -72,7 +72,7 @@ func _run() -> void:
 	print("mouth at ", mouth["local_position"],
 		" facing ", facing, " parts ", parts.size())
 	_check("package part count in band",
-		parts.size() >= 60 and parts.size() <= 130,
+		parts.size() >= 60 and parts.size() <= 145,
 		str(parts.size()))
 	# Component identification: every layer named.
 	var components: Dictionary = {}
@@ -81,7 +81,7 @@ func _run() -> void:
 		components[comp] = int(components.get(comp, 0)) + 1
 	print("cave components ", components)
 	for comp: String in ["mouth_sill", "diagonal_stones",
-			"mouth_stones", "path_apron", "light_purple",
+			"ornamental_arch", "path_apron", "light_purple",
 			"light_cyan", "light_warm", "growth_gaps",
 			"turf_growth"]:
 		_check("component present " + comp,
@@ -89,6 +89,77 @@ func _run() -> void:
 			str(components.get(comp, 0)))
 	_check("no unnamed cave parts",
 		int(components.get("", 0)) == 0)
+	# Both variants (Adam 2026-12-29): home tended
+	# wears ornamental arch + warm flower and no
+	# as-found mouth stones; a wild mouth keeps the
+	# natural hole, mouth stones and cyan, with no
+	# arch and no warm bed. One assignment law.
+	_check("home cave tended variant",
+		BioForgeStructures.cave_variant(mouth) == "tended"
+		and BioForgeStructures.cave_tended(mouth))
+	_check("tended home has no mouth_stones",
+		int(components.get("mouth_stones", 0)) == 0)
+	var arch_count := int(components.get("ornamental_arch", 0))
+	_check("ornamental arch counted in band",
+		arch_count >= 15 and arch_count <= 30, str(arch_count))
+	var wild := _synthetic_mouth(facing)
+	_check("synthetic cave wild variant",
+		BioForgeStructures.cave_variant(wild) == "wild")
+	var wild_components: Dictionary = {}
+	for part: Dictionary in BioForgeStructures.parts_for(wild):
+		var wcomp := String(part.get("component", ""))
+		wild_components[wcomp] = \
+			int(wild_components.get(wcomp, 0)) + 1
+	print("wild cave components ", wild_components)
+	_check("wild keeps natural mouth stones, no arch",
+		int(wild_components.get("mouth_stones", 0)) > 0
+		and int(wild_components.get("ornamental_arch", 0)) == 0)
+	_check("wild cyan present, warm absent",
+		int(wild_components.get("light_cyan", 0)) > 0
+		and int(wild_components.get("light_warm", 0)) == 0)
+	# Assignment proportion over synthetic ids: home
+	# always, others seeded under the 45% DRAFT line,
+	# and arch/flower assignment never disagrees.
+	var tended_seen := 0
+	var assign_agree := true
+	for i in range(200):
+		var probe := _synthetic_mouth(0.0)
+		probe["id"] = "cave_probe_" + str(i)
+		if BioForgeStructures.cave_tended(probe):
+			tended_seen += 1
+		if BioForgeStructures.cave_tended(probe) \
+				!= BioForgeStructures.cave_lantern_tended(probe):
+			assign_agree = false
+	print("tended proportion probe: ", tended_seen, " of 200")
+	_check("tended proportion near DRAFT 45%",
+		tended_seen > 55 and tended_seen < 125, str(tended_seen))
+	_check("arch and flower assignment agree", assign_agree)
+	# Arch is a family resemblance, not a template:
+	# another tended mouth differs in arch count or
+	# stone positions/sizes.
+	var arch_other := _synthetic_mouth(facing)
+	arch_other["id"] = "cave_1_0_0"
+	_check("second tended probe is tended",
+		BioForgeStructures.cave_tended(arch_other))
+	var arch_differs := false
+	var arch_a: Array = []
+	var arch_b: Array = []
+	for part: Dictionary in parts:
+		if String(part.get("component", "")) == "ornamental_arch":
+			arch_a.append(part)
+	for part: Dictionary in BioForgeStructures.parts_for(arch_other):
+		if String(part.get("component", "")) == "ornamental_arch":
+			arch_b.append(part)
+	if arch_a.size() != arch_b.size():
+		arch_differs = true
+	for i in range(mini(arch_a.size(), arch_b.size())):
+		if (arch_a[i]["pos"] as Vector3).distance_to(
+				arch_b[i]["pos"]) > 0.05 \
+				or (arch_a[i]["extents"] as Vector3).distance_to(
+					arch_b[i]["extents"]) > 0.05:
+			arch_differs = true
+	_check("arches differ by seed, no template", arch_differs,
+		"counts %d vs %d" % [arch_a.size(), arch_b.size()])
 	# Diagonal exact: crown+tilted+fallen+broken face,
 	# unequal heights, crown behind, fallen warm side.
 	var diag: Array = []
@@ -355,6 +426,47 @@ func _run() -> void:
 		sill_floor_ok)
 	_check("stamp seeded crest/shift present",
 		stamp.has("crest") and stamp.has("shift"))
+	# Clay work counted: stamp carries seeded ridge,
+	# unequal shoulders, directional slope; profile
+	# behind differs side to side and tail outruns
+	# the across fall, so behind is not a cone.
+	var clay: Dictionary = stamp.get("clay", {})
+	_check("clay fields seeded on stamp",
+		clay.has("ridge_angle") and clay.has("ridge_len")
+		and clay.has("shoulder_neg")
+		and clay.has("shoulder_pos")
+		and clay.has("slope_power"), str(clay))
+	_check("clay shoulders unequal",
+		absf(float(clay.get("shoulder_neg", 0.0))
+			- float(clay.get("shoulder_pos", 0.0))) > 0.12,
+		str(clay))
+	var clay_crest := float(stamp["crest"])
+	var clay_shift := float(stamp["shift"])
+	var shoulder_l := BioForgeTerrain.cave_stamp_profile(
+		0.0, -4.5, clay_crest, clay_shift, clay)
+	var shoulder_r := BioForgeTerrain.cave_stamp_profile(
+		0.0, 4.5, clay_crest, clay_shift, clay)
+	_check("clay shoulder profiles asymmetric",
+		absf(shoulder_l - shoulder_r) > 0.08,
+		"%f vs %f" % [shoulder_l, shoulder_r])
+	var ridge_dir := Vector2(
+		-cos(float(clay["ridge_angle"])),
+		sin(float(clay["ridge_angle"])))
+	var crest_centre := Vector2(
+		-float(clay["crest_behind"]), clay_shift)
+	var tail_pt := crest_centre + ridge_dir * 9.5
+	var across_pt := crest_centre \
+		+ Vector2(-ridge_dir.y, ridge_dir.x) * 9.5
+	var tail_profile := BioForgeTerrain.cave_stamp_profile(
+		tail_pt.x, tail_pt.y, clay_crest, clay_shift, clay)
+	var across_profile := BioForgeTerrain.cave_stamp_profile(
+		across_pt.x, across_pt.y, clay_crest, clay_shift, clay)
+	_check("ridge tail outruns across fall",
+		tail_profile > across_profile + 0.05,
+		"tail %f across %f" % [tail_profile, across_profile])
+	print("clay stamp ", clay, " shoulders ",
+		shoulder_l, "/", shoulder_r,
+		" tail/across ", tail_profile, "/", across_profile)
 	# Behind the arch the hill crests over the sill.
 	var behind := anchor_world - out * 4.0
 	var behind_h := BioForgeTerrain.stamped_height_at(
