@@ -1831,7 +1831,7 @@ static func _cave_ninepoint_parts(
 			[1.2, 2.55, 0.95]]:
 		var ls := float(lip[2]) * (0.9 + rng.next_float() * 0.25)
 		parts.append(_cp("mouth_sill", "rock",
-			Vector3(ls * 1.25, ls * 0.62, ls * 0.9),
+			Vector3(ls * 1.15, ls * 0.9, ls * 0.95),
 			at.call(0.3 + jitter.call(0.05),
 				float(lip[0]) + jitter.call(0.08),
 				float(lip[1]) + jitter.call(0.05)),
@@ -1846,40 +1846,45 @@ static func _cave_ninepoint_parts(
 	# off centre; fallen chunky half-buried at the edge
 	# of the outcrop, broken face to the path. Each
 	# seats on its own stamped ground.
+	# Buffy fix 2026-12-28: diagonal must read from
+	# BEHIND (stranger test), not only approach. All
+	# three stand on the behind slope descending across
+	# it, chunky enough to break the cone line; no thin
+	# slab, no signpost crown, no crest pair.
 	parts.append(_cp("diagonal_stones", "rock",
-		Vector3(0.95, 2.7 + rng.next_float() * 0.5, 1.05),
-		at.call(-4.7 + jitter.call(0.3), -1.85 + jitter.call(0.25),
-			1.05),
-		"7d766c",
-		frame * Basis(Vector3.BACK, 0.05 + jitter.call(0.05))
-			* Basis(Vector3.UP, jitter.call(0.5)),
-		1.0, "dressing_ground"))
+		Vector3(1.5, 1.95 + rng.next_float() * 0.3, 1.35),
+		at.call(-4.4 + jitter.call(0.2), -2.4 + jitter.call(0.2),
+			0.38),
+		"8a8175",
+		frame * Basis(Vector3.BACK, 0.14 + jitter.call(0.05))
+			* Basis(Vector3.UP, jitter.call(0.25)),
+		1.0, "dressing_ground", "5a5044", 0.55))
 	parts.append(_cp("diagonal_stones", "rock",
-		Vector3(0.85, 1.85 + rng.next_float() * 0.35, 0.95),
-		at.call(1.9 + jitter.call(0.3), -3.55 + jitter.call(0.25),
-			0.62),
-		"756c60",
-		frame * Basis(Vector3.BACK, -0.38 + jitter.call(0.07))
-			* Basis(Vector3.RIGHT, 0.14)
-			* Basis(Vector3.UP, jitter.call(0.5)),
-		1.0, "dressing_ground"))
-	# Fallen: chunky, half-buried, plus a pale broken
-	# face slab turned toward the path (warm side).
+		Vector3(1.35, 1.8 + rng.next_float() * 0.25, 1.25),
+		at.call(-7.2 + jitter.call(0.25), 1.8 + jitter.call(0.2),
+			1.0),
+		"7e7568",
+		frame * Basis(Vector3.BACK, -0.42 + jitter.call(0.06))
+			* Basis(Vector3.RIGHT, 0.18)
+			* Basis(Vector3.UP, jitter.call(0.25)),
+		1.0, "dressing_ground", "5a5044", 0.55))
+	# Fallen: chunky, half-buried at the path-side
+	# outcrop edge behind the shoulder, plus a thick
+	# broken face turned toward the path (warm side).
 	parts.append(_cp("diagonal_stones", "rock",
-		Vector3(1.55, 1.05, 1.3),
-		at.call(2.15 + jitter.call(0.25), 3.85 + jitter.call(0.2),
-			0.18),
-		"6a6257",
-		frame * Basis(Vector3.BACK, 0.5 + jitter.call(0.1))
-			* Basis(Vector3.UP, jitter.call(0.6)),
-		1.0, "dressing_ground"))
+		Vector3(1.75, 1.0, 1.45),
+		at.call(-3.6 + jitter.call(0.2), 4.3 + jitter.call(0.2),
+			-0.02),
+		"71685c",
+		frame * Basis(Vector3.BACK, 0.48 + jitter.call(0.08))
+			* Basis(Vector3.UP, jitter.call(0.3)),
+		1.0, "dressing_ground", "4a4238", 0.3))
 	parts.append(_cp("diagonal_stones", "box",
-		Vector3(0.8, 0.66, 0.14),
-		at.call(2.75, 3.55, 0.36), "7d7264",
-		frame * Basis(Vector3.BACK, 0.5)
-			* Basis(Vector3.UP, -0.35),
+		Vector3(0.9, 0.72, 0.38),
+		at.call(-2.9, 4.75, 0.18), "8d8071",
+		frame * Basis(Vector3.BACK, 0.45)
+			* Basis(Vector3.UP, -0.4),
 		1.0, "dressing_ground"))
-
 	# --- mouth_stones: as found around the hole, order
 	# only where a body meets it. Irregular sizes and
 	# depths, gaps left for growth, nothing built in
@@ -1892,7 +1897,7 @@ static func _cave_ninepoint_parts(
 		# Skip the bottom arc: the sill is the floor.
 		if sin(a) < -0.55:
 			continue
-		var stone := 0.75 + rng.next_float() * 0.75
+		var stone := 0.62 + rng.next_float() * 0.55
 		var rx: float = 2.05 + jitter.call(0.22)
 		var ry: float = 1.55 + jitter.call(0.18)
 		parts.append(_cp("mouth_stones", "rock",
@@ -1901,7 +1906,7 @@ static func _cave_ninepoint_parts(
 				stone * (0.9 + rng.next_float() * 0.4)),
 			at.call(-0.25 + jitter.call(0.35),
 				cos(a) * rx, 1.28 + sin(a) * ry),
-			"4f483f" if rng.next_float() < 0.5 else "5a5248",
+			"453e35" if rng.next_float() < 0.5 else "50483e",
 			frame * Basis(Vector3.BACK, jitter.call(0.6))
 				* Basis(Vector3.UP, jitter.call(0.7))
 				* Basis(Vector3.RIGHT, jitter.call(0.3))))
@@ -1928,60 +1933,64 @@ static func _cave_ninepoint_parts(
 	# crest — the stones say here, the road says this
 	# way round. Sparse, jittered, no stripe: gaps of
 	# plain turf between worn patches.
-	var path_steps := 15
+	# Buffy fix: ONE worn line only — discs close
+	# enough to read as a road at a walk, sunk into
+	# turf so no disc floats as a plank on the crest,
+	# no scattered side rocks, none off the curve.
+	var path_steps := 24
 	for i in range(path_steps):
 		var t := float(i) / float(path_steps - 1)
-		# Angle in the mouth frame: starts out front,
-		# sweeps round the warm side to behind.
-		var ang := lerpf(-0.25, PI * 1.04, t)
-		var radius: float = 4.2 + sin(t * PI) * 2.2 \
-			+ jitter.call(0.35)
-		var fwd: float = cos(ang) * radius + 1.4
-		var sd: float = sin(ang) * radius * 0.92
+		var ang := lerpf(-0.12, PI * 1.03, t)
+		var radius: float = 4.9 + sin(t * PI) * 1.25 \
+			+ smoothstep(0.75, 1.0, t) * 2.6 + jitter.call(0.1)
+		var fwd: float = cos(ang) * radius + 1.2
+		var sd: float = sin(ang) * radius * 0.94
 		if i == 0:
-			fwd = 3.1
-			sd = 0.35 + jitter.call(0.2)
-		var worn := 0.8 + rng.next_float() * 0.35
+			fwd = 5.2
+			sd = -0.2 + jitter.call(0.1)
+		var worn := 0.72 + rng.next_float() * 0.15
 		parts.append(_cp("path_apron", "disc",
-			Vector3(worn * 1.15, 0.03, worn * 0.9),
-			at.call(fwd, sd, -0.13), "453a2c",
-			frame * Basis(Vector3.UP, jitter.call(0.8)),
-			0.5, "dressing_ground"))
-		if i % 3 == 1:
-			parts.append(_cp("path_apron", "rock",
-				Vector3.ONE * (0.32 + rng.next_float() * 0.2),
-				at.call(fwd + jitter.call(0.5),
-					sd + jitter.call(0.5), 0.08),
-				"5f574d",
-				frame * Basis(Vector3.UP, jitter.call(0.8)),
-				1.0, "dressing_ground"))
-
+			Vector3(worn * 1.3, 0.08, worn),
+			at.call(fwd, sd, -0.03), "3d3122",
+			frame * Basis(Vector3.UP, jitter.call(0.35)),
+			0.6, "dressing_ground"))
 	# --- light_purple (points 5+6): brightest, owns the
 	# mouth. Floor pool carrying the purple, two open
 	# arcs dying up the fungus-side wall, never closing
 	# into a ring; throat dark at the back. Arc beads
 	# fade in intensity as they rise.
+	# Pool: smaller, darker, sunk — a stain of light
+	# on the sill, not a plate in daylight (Buffy 4th).
 	parts.append(_cp("light_purple", "disc",
-		Vector3(1.9, 0.06, 2.6),
-		at.call(0.15, 0.0, 0.09), "2e1065",
-		frame, 0.78, "dressing", "6d28d9", 0.48))
+		Vector3(1.35, 0.05, 1.9),
+		at.call(-0.05, -0.15, 0.04), "1e0a45",
+		frame, 0.62, "dressing", "6d28d9", 0.42))
+	# Two wide STROKES dying up the fungus-side wall,
+	# never closing, clean space between, no dots:
+	# cylinder runs between arc points, diameter and
+	# emissive fading as each stroke climbs.
 	for arc in range(2):
-		var arc_r := 1.55 - float(arc) * 0.38
-		var beads := 9 - arc * 2
-		for i in range(beads):
-			var t := float(i) / float(beads - 1)
-			# Open arc on the fungus-side wall only:
-			# from low beside the pool, dying upward.
-			var a: float = lerpf(PI * 1.08, PI * 0.52, t)
-			parts.append(_cp("light_purple", "sphere",
-				Vector3.ONE * (0.17 - t * 0.07),
-				at.call(-0.62 - float(arc) * 0.34,
-					cos(a) * arc_r,
-					1.3 + sin(a) * arc_r * 0.82),
-				"7c3aed", frame, 1.0, "dressing",
-				"a855f7", lerpf(1.0, 0.14, t)
-					* (1.0 - float(arc) * 0.3)))
-
+		var arc_r := 1.62 - float(arc) * 0.42
+		var segs := 7
+		var prev := Vector3.ZERO
+		for i in range(segs + 1):
+			var t := float(i) / float(segs)
+			var a: float = lerpf(PI * 1.06, PI * 0.55, t)
+			var pt: Vector3 = at.call(
+				0.02 - float(arc) * 0.28,
+				cos(a) * arc_r,
+				1.28 + sin(a) * arc_r * 0.8)
+			if i > 0:
+				var stroke := _run(prev, pt,
+					lerpf(0.27, 0.1, t), "7c3aed")
+				stroke["component"] = "light_purple"
+				stroke["flag"] = "dressing"
+				stroke["emissive"] = Color.html("a855f7")
+				stroke["emissive_intensity"] = \
+					lerpf(1.0, 0.16, t) \
+					* (1.0 - float(arc) * 0.3)
+				parts.append(stroke)
+			prev = pt
 	# --- light_cyan (points 5+7): the cave's fungus,
 	# dimmest, low, one wall patch going in, off the
 	# path, never a collar. Opposite the lantern side,
@@ -2054,9 +2063,9 @@ static func _cave_ninepoint_parts(
 			"4d7c0f",
 			frame * Basis(Vector3.BACK, jitter.call(0.45)),
 			1.0, "dressing", "3f6212", 0.12))
-	for i in range(16):
+	for i in range(8):
 		var ang := rng.next_float() * TAU
-		var rad := 3.4 + rng.next_float() * 4.6
+		var rad := 5.6 + rng.next_float() * 3.4
 		var fwd: float = cos(ang) * rad
 		var sd: float = sin(ang) * rad
 		# Keep the approach corridor and path side clear

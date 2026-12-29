@@ -101,13 +101,27 @@ func _run() -> void:
 		var crown_fp := _frame_pos(diag[0], facing)
 		var tilt_fp := _frame_pos(diag[1], facing)
 		var fallen_fp := _frame_pos(diag[2], facing)
+		# Buffy silhouette gates, not positions alone:
+		# all three behind, descending across the slope,
+		# chunky (no signpost, no thin slab/plank).
 		_check("crown behind, left of high point",
 			crown_fp.x < -3.5 and crown_fp.z < -1.0, str(crown_fp))
-		_check("tilted down near slope, off centre",
-			tilt_fp.x > 0.8 and tilt_fp.z < -2.5, str(tilt_fp))
-		_check("fallen at outcrop edge, warm side",
-			fallen_fp.x > 0.8 and fallen_fp.z > 2.5,
+		_check("tilted on behind slope, off centre",
+			tilt_fp.x < -5.5 and tilt_fp.z > 1.0 and tilt_fp.z < 2.6, str(tilt_fp))
+		_check("fallen behind shoulder, path side",
+			fallen_fp.x < -3.0 and fallen_fp.z > 3.0,
 			str(fallen_fp))
+		_check("diagonal descends across behind slope",
+			crown_fp.z < tilt_fp.z and tilt_fp.z < fallen_fp.z)
+		var chunky := true
+		for dpart: Dictionary in diag:
+			var de: Vector3 = dpart["extents"]
+			if minf(de.x, minf(de.y, de.z)) < 0.35:
+				chunky = false
+		_check("no thin slab in diagonal stones", chunky)
+		_check("crown chunky, not a signpost",
+			(diag[0]["extents"] as Vector3).x >= 1.3
+			and (diag[0]["extents"] as Vector3).y <= 2.3)
 		var heights := [
 			(diag[0]["extents"] as Vector3).y,
 			(diag[1]["extents"] as Vector3).y,
@@ -120,6 +134,8 @@ func _run() -> void:
 	var purple_max := 0.0
 	var cyan_max := 0.0
 	var arc_beads := 0
+	var arc_strokes := 0
+	var pool_extents := Vector3.ZERO
 	for part: Dictionary in parts:
 		var comp := String(part.get("component", ""))
 		if comp == "light_purple":
@@ -127,6 +143,12 @@ func _run() -> void:
 				float(part["emissive_intensity"]))
 			if String(part["shape"]) == "sphere":
 				arc_beads += 1
+			if String(part["shape"]) == "cylinder":
+				arc_strokes += 1
+				_check("arc stroke wide, fading",
+					(part["extents"] as Vector3).x >= 0.06)
+			if String(part["shape"]) == "disc":
+				pool_extents = part["extents"]
 		if comp == "light_cyan":
 			cyan_max = maxf(cyan_max,
 				float(part["emissive_intensity"]))
@@ -134,8 +156,12 @@ func _run() -> void:
 		purple_max > 0.45 and cyan_max < 0.45
 		and purple_max > cyan_max * 2.2,
 		"%f vs %f" % [purple_max, cyan_max])
-	_check("two open arcs of beads, never a ring torus",
-		arc_beads == 16, str(arc_beads))
+	_check("two open arc strokes, no dot coil",
+		arc_beads == 0 and arc_strokes == 14,
+		"beads %d strokes %d" % [arc_beads, arc_strokes])
+	_check("pool is a stain, not a plate",
+		pool_extents.x <= 1.4 and pool_extents.z <= 2.0,
+		str(pool_extents))
 	var torus_count := 0
 	for part: Dictionary in parts:
 		if String(part["shape"]) == "torus":
@@ -155,6 +181,26 @@ func _run() -> void:
 	_check("path curves round to behind the hill",
 		path_behind >= 2 and path_front >= 2,
 		"behind %d front %d" % [path_behind, path_front])
+	# One worn line: discs only, consecutive spacing
+	# close enough to read as a road, none scattered.
+	var path_pts: Array = []
+	var path_rocks := 0
+	for part: Dictionary in parts:
+		if String(part.get("component", "")) != "path_apron":
+			continue
+		if String(part["shape"]) == "rock":
+			path_rocks += 1
+		path_pts.append(_frame_pos(part, facing))
+	var max_gap := 0.0
+	for i in range(1, path_pts.size()):
+		var a3: Vector3 = path_pts[i - 1]
+		var b3: Vector3 = path_pts[i]
+		max_gap = maxf(max_gap,
+			Vector2(a3.x, a3.z).distance_to(Vector2(b3.x, b3.z)))
+	_check("path one worn line, close spacing",
+		path_pts.size() >= 20 and max_gap < 1.45
+		and path_rocks == 0,
+		"n %d gap %f rocks %d" % [path_pts.size(), max_gap, path_rocks])
 	# Work stops a metre past the mouth: mouth stones
 	# never deeper than forward -1.0 (centre).
 	var deepest := 0.0

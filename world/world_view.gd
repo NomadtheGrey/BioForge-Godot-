@@ -2291,13 +2291,20 @@ func _build_structures(parent: Node3D, data: Dictionary) -> Dictionary:
 			# the approach cut. Arch/throat/sigil keep
 			# sill heights (flag "dressing"/"sigil").
 			var sill := _ground_local(coords, pos)
+			# Seat on the terrain GRID the mesh draws,
+			# not the analytic stamp: the cone query
+			# stands above the 2.5 m mesh between
+			# vertices, and discs seated on it floated
+			# as planks on the crest (Buffy 2026-12-28).
+			var dress_grid := BioForgeTerrain.flattened_grid(
+				world_seed, coords, [], _cave_stamps(coords))
 			var seated: Array[Dictionary] = []
 			for part: Dictionary in structure_parts:
 				if String(part["flag"]) == "dressing_ground":
 					var adjusted := part.duplicate()
 					var part_pos: Vector3 = adjusted["pos"]
-					part_pos.y += _ground_local_stamped(
-						coords,
+					part_pos.y += BioForgeTerrain.grid_height_at(
+						dress_grid,
 						pos + Vector2(part_pos.x, part_pos.z)) - sill
 					adjusted["pos"] = part_pos
 					seated.append(adjusted)
