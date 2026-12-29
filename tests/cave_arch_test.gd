@@ -72,7 +72,7 @@ func _run() -> void:
 	print("mouth at ", mouth["local_position"],
 		" facing ", facing, " parts ", parts.size())
 	_check("package part count in band",
-		parts.size() >= 60 and parts.size() <= 145,
+		parts.size() >= 60 and parts.size() <= 195,
 		str(parts.size()))
 	# Component identification: every layer named.
 	var components: Dictionary = {}
@@ -83,7 +83,7 @@ func _run() -> void:
 	for comp: String in ["mouth_sill", "diagonal_stones",
 			"ornamental_arch", "path_apron", "light_purple",
 			"light_cyan", "light_warm", "growth_gaps",
-			"turf_growth"]:
+			"backyard_garden", "turf_growth"]:
 		_check("component present " + comp,
 			int(components.get(comp, 0)) > 0,
 			str(components.get(comp, 0)))
@@ -117,6 +117,12 @@ func _run() -> void:
 	_check("wild cyan present, warm absent",
 		int(wild_components.get("light_cyan", 0)) > 0
 		and int(wild_components.get("light_warm", 0)) == 0)
+	_check("wild has no backyard, tended reclaimed yard",
+		int(wild_components.get("backyard_garden", 0)) == 0
+		and int(components.get("backyard_garden", 0)) >= 20,
+		"wild %d home %d" % [
+			int(wild_components.get("backyard_garden", 0)),
+			int(components.get("backyard_garden", 0))])
 	# Assignment proportion over synthetic ids: home
 	# always, others seeded under the 45% DRAFT line,
 	# and arch/flower assignment never disagrees.
@@ -175,24 +181,30 @@ func _run() -> void:
 		# Buffy silhouette gates, not positions alone:
 		# all three behind, descending across the slope,
 		# chunky (no signpost, no thin slab/plank).
-		_check("crown behind, left of high point",
-			crown_fp.x < -3.5 and crown_fp.z < -1.0, str(crown_fp))
-		_check("tilted on behind slope, off centre",
-			tilt_fp.x < -6.5 and tilt_fp.z > 0.0 and tilt_fp.z < 1.6, str(tilt_fp))
-		_check("fallen behind shoulder, path side",
-			fallen_fp.x < -5.0 and fallen_fp.z > 3.0,
+		# Buffy third read: fall line down near slope,
+		# lead top 2-3 own heights below crest (stamp
+		# profile counted in terrain section), smaller
+		# below it, all left of centre, no crest row.
+		_check("lead stone down near behind slope",
+			crown_fp.x < -7.0 and crown_fp.x > -8.2
+			and crown_fp.z < -3.0 and crown_fp.z > -4.2,
+			str(crown_fp))
+		_check("second smaller below in fall line",
+			tilt_fp.x < crown_fp.x - 0.8
+			and tilt_fp.z < crown_fp.z - 0.5, str(tilt_fp))
+		_check("third smallest below in fall line",
+			fallen_fp.x < tilt_fp.x - 0.8
+			and fallen_fp.z < tilt_fp.z - 0.5,
 			str(fallen_fp))
-		_check("diagonal descends across behind slope",
-			crown_fp.z < tilt_fp.z and tilt_fp.z < fallen_fp.z)
 		var chunky := true
 		for dpart: Dictionary in diag:
 			var de: Vector3 = dpart["extents"]
-			if minf(de.x, minf(de.y, de.z)) < 0.35:
+			if minf(de.x, minf(de.y, de.z)) < 0.3:
 				chunky = false
 		_check("no thin slab in diagonal stones", chunky)
-		_check("crown chunky, not a signpost",
+		_check("lead chunky, not a signpost",
 			(diag[0]["extents"] as Vector3).x >= 1.3
-			and (diag[0]["extents"] as Vector3).y <= 2.3)
+			and (diag[0]["extents"] as Vector3).y <= 1.25)
 		var heights := [
 			(diag[0]["extents"] as Vector3).y,
 			(diag[1]["extents"] as Vector3).y,
@@ -233,6 +245,48 @@ func _run() -> void:
 	_check("pool is a stain, not a plate",
 		pool_extents.x <= 1.4 and pool_extents.z <= 2.0,
 		str(pool_extents))
+	# Night order checked, not luck (Buffy third read):
+	# purple brightest, warm second, cyan dimmest.
+	var warm_max := 0.0
+	var slab_count := 0
+	var green_high := 0
+	var path_min_worn := 99.0
+	for part: Dictionary in parts:
+		var comp2 := String(part.get("component", ""))
+		if comp2 == "light_warm":
+			warm_max = maxf(warm_max,
+				float(part["emissive_intensity"]))
+		if comp2 == "ornamental_arch" \
+				and _frame_pos(part, facing).y > 2.85 \
+				and (part["extents"] as Vector3).y < 0.65:
+			slab_count += 1
+		if comp2 == "growth_gaps" \
+				and _frame_pos(part, facing).y > 0.6:
+			green_high += 1
+		if comp2 == "path_apron":
+			path_min_worn = minf(path_min_worn,
+				(part["extents"] as Vector3).z)
+	_check("night order purple > warm > cyan",
+		purple_max > warm_max * 2.2 and warm_max > cyan_max,
+		"purple %f warm %f cyan %f" % [
+			purple_max, warm_max, cyan_max])
+	_check("crest slabs exactly two, no row", slab_count == 2,
+		str(slab_count))
+	_check("no greenery seated on bare arch stone",
+		green_high == 0, str(green_high))
+	_check("path discs out of litter fleck band",
+		path_min_worn >= 0.85, str(path_min_worn))
+	# Wild stones weathered grey-brown, never gems:
+	# no purple cast (blue never above red).
+	var gem_stones := 0
+	for part: Dictionary in BioForgeStructures.parts_for(wild):
+		if String(part.get("component", "")) in [
+				"mouth_stones", "diagonal_stones"]:
+			var c: Color = part["color"]
+			if c.b > c.r + 0.02:
+				gem_stones += 1
+	_check("wild stones dull, no cut crystal", gem_stones == 0,
+		str(gem_stones))
 	var torus_count := 0
 	for part: Dictionary in parts:
 		if String(part["shape"]) == "torus":

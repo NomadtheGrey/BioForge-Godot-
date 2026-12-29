@@ -309,7 +309,7 @@ const STRUCTURE_LIGHT_BASE := {
 	"culture_vat": [Color(0.204, 0.827, 0.600), 6.5, 3.4, 1.0],
 	"biotunnel_mouth": [Color(0.176, 0.831, 0.749), 6, 3.2, 1.2],
 	"vine_ladder": [Color(0.290, 0.871, 0.502), 5, 2.5, 1.2],
-	"cave_mouth": [Color(0.659, 0.333, 0.969), 8.5, 4.2, 1.0],
+	"cave_mouth": [Color(0.659, 0.333, 0.969), 8.5, 4.2, 1.45],
 	"cave_exit": [Color(0.659, 0.333, 0.969), 9, 4.5, 1.4],
 	"cave_descent": [Color(0.486, 0.227, 0.929), 9, 4.5, 0.8],
 	"vine_shaft": [Color(0.204, 0.827, 0.600), 8.5, 4.5, 2.0],
