@@ -178,9 +178,9 @@ func _run() -> void:
 		_check("crown behind, left of high point",
 			crown_fp.x < -3.5 and crown_fp.z < -1.0, str(crown_fp))
 		_check("tilted on behind slope, off centre",
-			tilt_fp.x < -5.5 and tilt_fp.z > 1.0 and tilt_fp.z < 2.6, str(tilt_fp))
+			tilt_fp.x < -6.5 and tilt_fp.z > 0.0 and tilt_fp.z < 1.6, str(tilt_fp))
 		_check("fallen behind shoulder, path side",
-			fallen_fp.x < -3.0 and fallen_fp.z > 3.0,
+			fallen_fp.x < -5.0 and fallen_fp.z > 3.0,
 			str(fallen_fp))
 		_check("diagonal descends across behind slope",
 			crown_fp.z < tilt_fp.z and tilt_fp.z < fallen_fp.z)
@@ -269,7 +269,7 @@ func _run() -> void:
 		max_gap = maxf(max_gap,
 			Vector2(a3.x, a3.z).distance_to(Vector2(b3.x, b3.z)))
 	_check("path one worn line, close spacing",
-		path_pts.size() >= 20 and max_gap < 1.45
+		path_pts.size() >= 34 and max_gap < 0.95
 		and path_rocks == 0,
 		"n %d gap %f rocks %d" % [path_pts.size(), max_gap, path_rocks])
 	# Work stops a metre past the mouth: mouth stones

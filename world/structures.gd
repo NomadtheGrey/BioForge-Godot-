@@ -1976,42 +1976,46 @@ static func _cave_ninepoint_parts(
 	# off centre; fallen chunky half-buried at the edge
 	# of the outcrop, broken face to the path. Each
 	# seats on its own stamped ground.
+	# Buffy crest verdict 2026-12-29: plan is not
+	# silhouette — stones descend the near (behind)
+	# slope at separated top heights, sunk to side
+	# faces, duller weathered blocks, no lit strip.
 	# Buffy fix 2026-12-28: diagonal must read from
 	# BEHIND (stranger test), not only approach. All
 	# three stand on the behind slope descending across
 	# it, chunky enough to break the cone line; no thin
 	# slab, no signpost crown, no crest pair.
 	parts.append(_cp("diagonal_stones", "rock",
-		Vector3(1.5, 1.95 + rng.next_float() * 0.3, 1.35),
-		at.call(-4.4 + jitter.call(0.2), -2.4 + jitter.call(0.2),
-			0.38),
-		"8a8175",
+		Vector3(1.6, 1.62 + rng.next_float() * 0.22, 1.45),
+		at.call(-4.6 + jitter.call(0.2), -2.6 + jitter.call(0.2),
+			0.12),
+		"6b6257",
 		frame * Basis(Vector3.BACK, 0.14 + jitter.call(0.05))
 			* Basis(Vector3.UP, jitter.call(0.25)),
-		1.0, "dressing_ground", "5a5044", 0.55))
+		1.0, "dressing_ground", "4a4238", 0.18))
 	parts.append(_cp("diagonal_stones", "rock",
-		Vector3(1.35, 1.8 + rng.next_float() * 0.25, 1.25),
-		at.call(-7.2 + jitter.call(0.25), 1.8 + jitter.call(0.2),
-			1.0),
-		"7e7568",
+		Vector3(1.38, 1.38 + rng.next_float() * 0.2, 1.28),
+		at.call(-7.8 + jitter.call(0.25), 0.7 + jitter.call(0.2),
+			0.42),
+		"655c50",
 		frame * Basis(Vector3.BACK, -0.42 + jitter.call(0.06))
 			* Basis(Vector3.RIGHT, 0.18)
 			* Basis(Vector3.UP, jitter.call(0.25)),
-		1.0, "dressing_ground", "5a5044", 0.55))
+		1.0, "dressing_ground", "4a4238", 0.18))
 	# Fallen: chunky, half-buried at the path-side
 	# outcrop edge behind the shoulder, plus a thick
 	# broken face turned toward the path (warm side).
 	parts.append(_cp("diagonal_stones", "rock",
-		Vector3(1.75, 1.0, 1.45),
-		at.call(-3.6 + jitter.call(0.2), 4.3 + jitter.call(0.2),
-			-0.02),
-		"71685c",
+		Vector3(1.65, 0.88, 1.4),
+		at.call(-6.4 + jitter.call(0.2), 3.9 + jitter.call(0.2),
+			0.0),
+		"5f564b",
 		frame * Basis(Vector3.BACK, 0.48 + jitter.call(0.08))
 			* Basis(Vector3.UP, jitter.call(0.3)),
 		1.0, "dressing_ground", "4a4238", 0.3))
 	parts.append(_cp("diagonal_stones", "box",
 		Vector3(0.9, 0.72, 0.38),
-		at.call(-2.9, 4.75, 0.18), "8d8071",
+		at.call(-5.6, 4.35, 0.14), "776c5e",
 		frame * Basis(Vector3.BACK, 0.45)
 			* Basis(Vector3.UP, -0.4),
 		1.0, "dressing_ground"))
@@ -2071,7 +2075,7 @@ static func _cave_ninepoint_parts(
 	# enough to read as a road at a walk, sunk into
 	# turf so no disc floats as a plank on the crest,
 	# no scattered side rocks, none off the curve.
-	var path_steps := 24
+	var path_steps := 56
 	for i in range(path_steps):
 		var t := float(i) / float(path_steps - 1)
 		var ang := lerpf(-0.12, PI * 1.03, t)
@@ -2079,13 +2083,10 @@ static func _cave_ninepoint_parts(
 			+ smoothstep(0.75, 1.0, t) * 2.6 + jitter.call(0.1)
 		var fwd: float = cos(ang) * radius + 1.2
 		var sd: float = sin(ang) * radius * 0.94
-		if i == 0:
-			fwd = 5.2
-			sd = -0.2 + jitter.call(0.1)
-		var worn := 0.72 + rng.next_float() * 0.15
+		var worn := 0.6 + rng.next_float() * 0.12
 		parts.append(_cp("path_apron", "disc",
 			Vector3(worn * 1.3, 0.08, worn),
-			at.call(fwd, sd, -0.03), "3d3122",
+			at.call(fwd, sd, -0.03), "33291c",
 			frame * Basis(Vector3.UP, jitter.call(0.35)),
 			0.6, "dressing_ground"))
 	# --- light_purple (points 5+6): brightest, owns the
